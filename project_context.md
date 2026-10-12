@@ -15,23 +15,27 @@ El objetivo principal es resolver la "amnesia de contexto" y dar observabilidad 
 - **Terminal:** xterm.js en frontend conectado vía WebSockets a ptyprocess/Rich en el backend.
 - **Despliegue:** Totalmente dockerizado (Docker/Docker Compose) para ejecutarse en cualquier sitio con un único `docker compose up`. Requisitos:
   - Un `Dockerfile` multi-stage (build del frontend + backend FastAPI que sirve la SPA estática).
-  - Volúmenes persistentes para la base de datos SQLite, la base de conocimiento y los repositorios/workspaces de los proyectos.
+  - Volúmenes persistentes para la base de datos SQLite y la base de conocimiento.
+  - **Acceso a repos explícito:** los repos del host se montan uno a uno en `docker-compose.yml` bajo `/repos` (`WORKSPACE_REPOS_ROOT`). Solo lo montado es accesible. Un monorepo se monta entero (necesita su `.git`).
   - Configuración vía variables de entorno (`.env.example`), sin dependencias instaladas en el host.
-  - La terminal y la ejecución de comandos del agente corren dentro del contenedor, aisladas del host.
+  - La terminal y la ejecución de comandos del agente corren dentro del contenedor (que solo trae python y git; los comandos de verificación que necesiten otras herramientas fallarán).
 
 ## 3. Especificaciones Funcionales (Core Features)
 
 ### A. Motor Kanban y Contexto (El "Open-Spec")
 
-- **Multi-proyecto (Epics):** El workspace soporta múltiples proyectos simultáneos. Un proyecto funciona como una epic de Jira: agrupa varias tareas y tiene su propio tablero Kanban. Cada proyecto tiene nombre, descripción, estado (`ACTIVE`, `ARCHIVED`) y su propio contexto en Markdown. Todas las tareas pertenecen a exactamente un proyecto.
-- **CRUD de Proyectos:** Crear, listar, editar, archivar y eliminar proyectos. El humano (o el agente) puede cambiar entre proyectos sin perder el estado de los demás.
-- **Gestión de Estado:** Además de un contexto global del workspace (Markdown), cada proyecto mantiene su propio contexto, que se combina con el global al servir contexto al agente.
-- **CRUD de Tareas:** Las tareas pertenecen a un proyecto y tienen estado (`TODO`, `IN_PROGRESS`, `BLOCKED`, `IN_REVIEW`, `DONE`), prioridad y notas de ejecución.
-- **Criterios de aceptación / Definition of Done:** Cada tarea define criterios de aceptación verificables, para que el agente sepa cuándo ha terminado.
-- **Dependencias entre tareas:** Una tarea puede depender de otras y no puede iniciarse hasta que sus prerrequisitos estén en `DONE`.
-- **Verificación y revisión:** Una tarea solo pasa a `DONE` si la verificación automática (tests, linter, build) pasa y el humano aprueba desde `IN_REVIEW`. El agente no puede auto-aprobarse.
-- **Integración con git:** Cada proyecto/tarea puede tener su propia rama; los commits se enlazan a la tarea y los diffs se muestran en la UI.
-- **Historial y auditoría:** Se registran cambios de estado, comandos ejecutados y archivos modificados por el agente. Las decisiones técnicas se anotan como ADRs.
+- **Registro global de repos:** Los repos con los que se trabaja se registran una vez (nombre, path bajo `/repos`, comando de verificación opcional) y se seleccionan desde la UI. Un "repo" puede ser un repo suelto o una carpeta de un monorepo (`monorepo/service-search`); git, commits, diffs y verificación se limitan a esa carpeta, y las carpetas del mismo monorepo comparten rama de épica.
+- **Jerarquía Repo → Proyecto → Épica → Tarea:**
+  - **Proyecto:** asociado a un repo principal; tiene nombre, descripción, estado (`ACTIVE`, `ARCHIVED`) y su propio contexto en Markdown. Su tablero muestra las épicas.
+  - **Épica** (equivale a una feature / epic de Jira): columnas `TODO`, `IN_PROGRESS`, `DONE`. Puede asociar repos adicionales (multiselector) cuando la feature toca varios repos. Al hacer clic se abre su propio tablero de tareas, con navegación hacia atrás. Una épica solo pasa a `DONE` si todas sus tareas están `DONE`, y pasa sola a `IN_PROGRESS` cuando una tarea arranca.
+  - **Tarea:** desglose que crea el agente (definir alcance, implementar X, testear X…). Pertenece a exactamente una épica.
+- **CRUD:** Crear, listar, editar y eliminar repos, proyectos, épicas y tareas (los proyectos también se archivan). Un repo en uso no puede eliminarse.
+- **Gestión de Estado:** Además de un contexto global del workspace (Markdown), cada proyecto y cada épica aportan contexto; al servirlo al agente se combina global + proyecto + épica + repos (`GET /api/epics/{id}/context`).
+- **Tareas:** Estado (`TODO`, `IN_PROGRESS`, `BLOCKED`, `IN_REVIEW`, `DONE`), prioridad y notas de ejecución. `BLOCKED` exige un motivo.- **Criterios de aceptación / Definition of Done:** Cada tarea define criterios de aceptación verificables, para que el agente sepa cuándo ha terminado.
+- **Dependencias entre tareas:** Una tarea puede depender de otras de su misma épica (sin ciclos) y no puede iniciarse hasta que sus prerrequisitos estén en `DONE`.
+- **Verificación y revisión:** Al pasar a `IN_REVIEW` se ejecuta el comando de verificación de cada repo de la épica; si alguno falla, el cambio se rechaza. Una tarea solo pasa a `DONE` con la aprobación del humano (`POST /api/tasks/{id}/approve`); el agente no puede auto-aprobarse.
+- **Integración con git:** Una rama por repo afectado y por épica (`epic-<id>-<slug>`). Los commits se hacen por repo con el prefijo `[epic #id]` (y opcionalmente `[task #id]`, que deja una nota en la tarea) y los diffs por repo se muestran en la UI. Solo puede haber una rama de épica activa por working tree.
+- **Historial y auditoría:** Se registran cambios de estado, comandos ejecutados (git y verificación, con salida y duración) y notas. Las decisiones técnicas se anotan como ADRs.
 - **Real-time:** Cualquier cambio que haga el agente en la API backend debe reflejarse en la UI web mediante Server-Sent Events (SSE) o WebSockets al instante.
 
 ### B. Sistema de Skills (Gestor de Prompts)
@@ -47,13 +51,14 @@ El objetivo principal es resolver la "amnesia de contexto" y dar observabilidad 
 ### D. Terminal Integrada
 
 - **Ejecución Segura:** Una pseudo-terminal en el navegador (xterm.js).
+- **Agente en la terminal:** La terminal se abre con la CLI que tenga el usuario (GitHub Copilot CLI o Claude CLI), precargada con el contexto de la épica. Desde ahí el agente trabaja el kanban de la épica y mueve las tareas según su estado a través de la API.
 - **Control del Agente:** Un endpoint que permite al agente ejecutar comandos de bash (ej. correr tests, levantar contenedores) y recibir el stdout/stderr.
 
 ## 4. Flujo de Trabajo del Agente (Workflow Esperado)
 
-1. **Planificación:** El humano define un objetivo de alto nivel y selecciona (o crea con `POST /api/projects`) el proyecto. El agente llama a `POST /api/projects/{project_id}/tasks` para crear un desglose estructurado en el Kanban de ese proyecto.
+1. **Planificación:** El humano selecciona un proyecto (repo) y crea una épica (`POST /api/projects/{project_id}/epics`), indicando repos adicionales si hace falta. El agente lee el contexto (`GET /api/epics/{epic_id}/context`) y crea el desglose en tareas con `POST /api/epics/{epic_id}/tasks`.
 2. **Aprobación:** El humano revisa la UI. Si es correcto, da la orden de actuar.
-3. **Ejecución:** El agente toma la primera tarea (`GET /api/projects/{project_id}/board`), cambia su estado (`PATCH /api/tasks/{id}/status`), ejecuta acciones (código o terminal) y registra sus pasos (`POST /api/tasks/{id}/notes`).
+3. **Ejecución:** El agente crea las ramas (`POST /api/epics/{epic_id}/branch`), toma la primera tarea lista (`GET /api/epics/{epic_id}/board`, campo `ready_task_ids`), cambia su estado (`PATCH /api/tasks/{id}/status`), ejecuta acciones, hace commits (`POST /api/epics/{epic_id}/repos/{repo_id}/commit`) y registra sus pasos (`POST /api/tasks/{id}/notes`). Al pasar a `IN_REVIEW` se verifica y el humano aprueba.
 4. **Consulta:** Si el agente duda sobre una regla de refactorización, llama a `GET /api/knowledge/search`.
 
 ## 5. Directrices de Desarrollo (Instrucciones para el LLM)
@@ -62,6 +67,8 @@ El objetivo principal es resolver la "amnesia de contexto" y dar observabilidad 
 - **Modularidad:** Mantén la lógica de la terminal, el RAG y el Kanban en módulos de Python independientes.
 - **Sin sobreingeniería:** Es una herramienta local. Evita sistemas de autenticación complejos (JWT, OAuth) o microservicios innecesarios.
 
-## Misión Actual
+## Estado y próximos pasos
 
-Eres un Arquitecto de Software. Basándote en este documento, tu primera tarea es diseñar la especificación OpenAPI (los endpoints, métodos y payloads) para el bloque "A. Motor Kanban y Contexto" (incluyendo la jerarquía Proyecto → Tareas) y proponer la estructura de carpetas del backend en FastAPI.
+- **Hecho:** backend FastAPI (repos, proyectos, épicas, tareas, git, verificación, SSE), UI React con tema Rosé Pine y Docker.
+- **Siguiente:** terminal xterm.js (WebSocket + pty) que lanza Copilot CLI o Claude CLI con el contexto de la épica. Requiere tener la CLI instalada y autenticada dentro de la imagen, o un modo "host".
+- **Después:** Skills (gestor de prompts), base de conocimiento (RAG) y endurecimiento de seguridad (comandos permitidos, confirmación en operaciones destructivas).
