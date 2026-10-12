@@ -4,6 +4,7 @@ import { api } from "../api.js";
 import KanbanBoard from "./KanbanBoard.jsx";
 import GitView from "./GitView.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
+import TerminalView from "./TerminalView.jsx";
 import TaskDrawer from "./TaskDrawer.jsx";
 
 const COLUMNS = [
@@ -96,7 +97,7 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
         </div>
         <div className="row">
           <div className="tabs">
-            {tabBtn("tasks", "Tareas")}{tabBtn("git", "Git")}{tabBtn("details", "Detalles")}{tabBtn("agent", "Contexto agente")}
+            {tabBtn("tasks", "Tareas")}{tabBtn("terminal", "Terminal")}{tabBtn("git", "Git")}{tabBtn("details", "Detalles")}{tabBtn("agent", "Contexto agente")}
           </div>
           <button className="btn small danger" onClick={() => run(async () => {
             if (!window.confirm(`¿Eliminar la épica "${epic.title}" y sus tareas?`)) return;
@@ -128,6 +129,7 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
             </>
           )} />
       )}
+      <TerminalView epicId={epic.id} visible={tab === "terminal"} />
       {tab === "git" && <GitView epic={epic} version={version} onError={onError} />}
       {tab === "details" && <Details key={epic.updated_at} epic={epic} project={project} repos={repos} onError={onError} />}
       {tab === "agent" && <AgentContext epicId={epic.id} version={version} onError={onError} />}

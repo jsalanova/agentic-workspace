@@ -149,3 +149,11 @@ a { color: var(--foam); }
 .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--hl-med); display: flex; align-items: center; justify-content: center; font-weight: 700; color: var(--text); }
 .project-item.active .avatar { background: var(--iris); color: var(--base); }
 .sidebar.collapsed .sidebar-footer { align-items: center; }
+
+/* Terminal (xterm.js) */
+.terminal-wrap { flex-direction: column; gap: 10px; flex: 1; min-height: 0; padding: 0 24px 24px; }
+.terminal-bar { display: flex; align-items: center; gap: 10px; }
+.terminal-bar .input { width: auto; }
+.terminal-host { flex: 1; min-height: 420px; background: var(--base); border: 1px solid var(--hl-med); border-radius: 10px; padding: 8px; overflow: hidden; }
+.terminal-host .xterm { height: 100%; }
+.terminal-host .xterm-viewport { background-color: transparent !important; }
