@@ -1,50 +1,29 @@
-"""Workspace rules: repo per project, one branch per task, verification before review."""
+"""Workspace rules: one branch per (epic, repo), commits tied to epics, verification before review."""
+import os
 import re
 import threading
-from pathlib import Path
 from typing import Dict, List, Optional
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.modules.kanban.models import Project, Task, TaskNote
-from app.modules.kanban.service import Conflict
+from app.modules.kanban.models import Epic, Task, TaskNote
+from app.modules.kanban.service import Conflict, epic_repos
+from app.modules.repos.models import Repo
 from app.modules.workspace import git, schemas
-from app.modules.workspace.models import CommandRun
-from app.modules.workspace.runner import RunResult, run
+from app.modules.workspace.models import CommandRun, EpicBranch
+from app.modules.workspace.runner import run
 
-_locks: Dict[int, threading.Lock] = {}
+_locks: Dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
 
-def project_lock(project_id: int) -> threading.Lock:
-    """Serialises git/verify operations per repo so concurrent calls don't corrupt the working tree."""
+def repo_lock(repo: Repo) -> threading.Lock:
+    """Serialises git/verify operations per git root (folders of one monorepo share a working tree)."""
+    key = git.find_root(repo.path) or repo.path
     with _locks_guard:
-        return _locks.setdefault(project_id, threading.Lock())
-
-
-def _projects_root() -> Path:
-    return Path(settings.projects_dir).resolve()
-
-
-def repo_dir(project: Project) -> str:
-    if not project.repo_path:
-        raise Conflict("Project has no workspace configured (PUT /api/projects/{id}/workspace)")
-    root = _projects_root()
-    path = (root / project.repo_path).resolve()
-    if path == root or root not in path.parents:
-        raise Conflict("repo_path must be a folder inside the projects directory")
-    return str(path)
-
-
-def _log(db: Session, project: Project, task: Optional[Task], kind: str, command: str, exit_code: int,
-         output: str = "", duration_ms: int = 0) -> CommandRun:
-    row = CommandRun(project_id=project.id, task_id=task.id if task else None, kind=kind,
-                     command=command, exit_code=exit_code, output=output, duration_ms=duration_ms)
-    db.add(row)
-    db.commit()
-    return row
+        return _locks.setdefault(key, threading.Lock())
 
 
 def _git_call(fn, *args, **kwargs):
@@ -54,117 +33,182 @@ def _git_call(fn, *args, **kwargs):
         raise Conflict("git: {}".format(e))
 
 
-# ---------- Configuration ----------
-def configure(db: Session, project: Project, data: schemas.WorkspaceConfig) -> Project:
-    project.repo_path = data.repo_path
-    project.verify_command = data.verify_command or None
-    path = repo_dir(project)
-    with project_lock(project.id):
-        _git_call(git.ensure_repo, path, data.clone_url)
+def _ensure_dir(repo: Repo) -> None:
+    if not os.path.isdir(repo.path) or not git.is_repo(repo.path):
+        raise Conflict("Repo '{}' is not available at {} (is it mounted in docker-compose.yml?)".format(
+            repo.name, repo.path))
+
+
+def _log(db: Session, epic: Epic, task: Optional[Task], repo: Optional[Repo], kind: str, command: str,
+         exit_code: int, output: str = "", duration_ms: int = 0) -> CommandRun:
+    row = CommandRun(project_id=epic.project_id, epic_id=epic.id, task_id=task.id if task else None,
+                     repo_id=repo.id if repo else None, kind=kind, command=command, exit_code=exit_code,
+                     output=output, duration_ms=duration_ms)
+    db.add(row)
     db.commit()
-    _log(db, project, None, "git", "workspace configured: {}".format(data.repo_path), 0)
-    return project
+    return row
 
 
-def status(project: Project) -> schemas.WorkspaceStatus:
-    if not project.repo_path:
-        return schemas.WorkspaceStatus(configured=False)
-    path = repo_dir(project)
-    base = schemas.WorkspaceStatus(configured=True, repo_path=project.repo_path,
-                                   verify_command=project.verify_command)
-    if not git.is_repo(path):
-        return base
-    base.is_repo = True
-    base.current_branch = _git_call(git.current_branch, path)
-    base.clean = _git_call(git.is_clean, path)
-    return base
+def _branches(db: Session, epic: Epic) -> Dict[int, EpicBranch]:
+    return {b.repo_id: b for b in db.scalars(select(EpicBranch).where(EpicBranch.epic_id == epic.id))}
 
 
-# ---------- Branch / commit / diff ----------
 def _slug(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40] or "task"
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40] or "epic"
 
 
-def start_branch(db: Session, project: Project, task: Task) -> schemas.BranchOut:
-    """Create (or check out) the task branch from the current base branch."""
-    path = repo_dir(project)
-    with project_lock(project.id):
-        if task.branch and git.branch_exists(path, task.branch):
-            _git_call(git.checkout, path, task.branch)
-            _log(db, project, task, "git", "git checkout {}".format(task.branch), 0)
-            return schemas.BranchOut(branch=task.branch, base_branch=task.base_branch or "")
-        base = _git_call(git.current_branch, path)
-        if base.startswith("task-"):
-            raise Conflict("Currently on task branch '{}'. Check out the base branch first.".format(base))
-        name = task.branch or "task-{}-{}".format(task.id, _slug(task.title))
-        if git.branch_exists(path, name):
-            raise Conflict("Branch '{}' already exists".format(name))
-        _git_call(git.checkout, path, name, True)
-        task.branch, task.base_branch = name, base
+# ---------- Status ----------
+def status(db: Session, epic: Epic) -> List[schemas.RepoWorkspace]:
+    branches = _branches(db, epic)
+    out = []
+    for r in epic_repos(db, epic):
+        b = branches.get(r.id)
+        item = schemas.RepoWorkspace(
+            repo_id=r.id, repo_name=r.name, path=r.path, verify_command=r.verify_command, is_repo=False,
+            current_branch=None, clean=None, epic_branch=b.branch if b else None,
+            base_branch=b.base_branch if b else None)
+        if os.path.isdir(r.path) and git.is_repo(r.path):
+            try:
+                item.is_repo = True
+                item.current_branch = git.current_branch(r.path)
+                item.clean = git.is_clean(r.path)
+            except git.GitError:
+                item.is_repo = False
+        out.append(item)
+    return out
+
+
+# ---------- Branches ----------
+def start_branches(db: Session, epic: Epic) -> List[schemas.BranchOut]:
+    """Create (or check out) the epic branch in every repo of the epic. Idempotent."""
+    existing = _branches(db, epic)
+    result = []
+    by_root = {}  # folders of one monorepo share a working tree and therefore one epic branch
+    for repo in epic_repos(db, epic):
+        _ensure_dir(repo)
+        with repo_lock(repo):
+            rec = existing.get(repo.id)
+            root = git.find_root(repo.path)
+            name = "epic-{}-{}".format(epic.id, _slug(epic.title))
+            if root in by_root and git.current_branch(repo.path) == by_root[root][0]:
+                branch, base = by_root[root]
+                if rec:
+                    rec.branch, rec.base_branch = branch, base
+                else:
+                    rec = EpicBranch(epic_id=epic.id, repo_id=repo.id, branch=branch, base_branch=base)
+                    db.add(rec)
+                db.commit()
+            elif rec and git.branch_exists(repo.path, rec.branch):
+                _git_call(git.checkout, repo.path, rec.branch)
+                _log(db, epic, None, repo, "git", "git checkout {}".format(rec.branch), 0)
+            else:
+                base = _git_call(git.current_branch, repo.path)
+                if base.startswith("epic-"):
+                    raise Conflict("Repo '{}' is on epic branch '{}'. Check out its base branch first.".format(
+                        repo.name, base))
+                if git.branch_exists(repo.path, name):
+                    raise Conflict("Branch '{}' already exists in '{}'".format(name, repo.name))
+                _git_call(git.checkout, repo.path, name, True)
+                if rec:
+                    rec.branch, rec.base_branch = name, base
+                else:
+                    rec = EpicBranch(epic_id=epic.id, repo_id=repo.id, branch=name, base_branch=base)
+                    db.add(rec)
+                db.commit()
+                _log(db, epic, None, repo, "git", "git checkout -b {} (from {})".format(name, base), 0)
+            by_root[root] = (rec.branch, rec.base_branch)
+        result.append(schemas.BranchOut(repo_id=repo.id, repo_name=repo.name, branch=rec.branch,
+                                        base_branch=rec.base_branch))
+    return result
+
+
+def _repo_of_epic(db: Session, epic: Epic, repo_id: int) -> Repo:
+    for r in epic_repos(db, epic):
+        if r.id == repo_id:
+            return r
+    raise Conflict("Repo {} does not belong to this epic".format(repo_id))
+
+
+# ---------- Commit / diff ----------
+def commit(db: Session, epic: Epic, repo_id: int, data: schemas.CommitIn) -> schemas.CommitOut:
+    repo = _repo_of_epic(db, epic, repo_id)
+    rec = _branches(db, epic).get(repo.id)
+    if not rec:
+        raise Conflict("No branch for this epic in '{}': POST /api/epics/{{id}}/branch first".format(repo.name))
+    task = None
+    if data.task_id is not None:
+        task = db.get(Task, data.task_id)
+        if not task or task.epic_id != epic.id:
+            raise Conflict("Task {} does not belong to this epic".format(data.task_id))
+    _ensure_dir(repo)
+    full = "[epic #{}] {}".format(epic.id, data.message)
+    if task:
+        full = "[epic #{}][task #{}] {}".format(epic.id, task.id, data.message)
+    with repo_lock(repo):
+        if _git_call(git.current_branch, repo.path) != rec.branch:
+            raise Conflict("Repo '{}' is not on '{}'. POST /api/epics/{{id}}/branch to check it out.".format(
+                repo.name, rec.branch))
+        sha = _git_call(git.commit_all, repo.path, full)
+    _log(db, epic, task, repo, "git", "git commit: {}".format(full), 0, sha)
+    if task:
+        db.add(TaskNote(task_id=task.id, author="system", content="Commit {} in {}: {}".format(sha, repo.name, data.message)))
         db.commit()
-        _log(db, project, task, "git", "git checkout -b {} (from {})".format(name, base), 0)
-    return schemas.BranchOut(branch=name, base_branch=base)
-
-
-def _require_branch(task: Task) -> str:
-    if not task.branch or not task.base_branch:
-        raise Conflict("Task has no branch yet: POST /api/tasks/{id}/branch first")
-    return task.branch
-
-
-def commit(db: Session, project: Project, task: Task, message: str) -> schemas.CommitOut:
-    branch = _require_branch(task)
-    path = repo_dir(project)
-    full = "[task #{}] {}".format(task.id, message)
-    with project_lock(project.id):
-        if _git_call(git.current_branch, path) != branch:
-            raise Conflict("Not on task branch '{}'. POST /api/tasks/{{id}}/branch to check it out.".format(branch))
-        sha = _git_call(git.commit_all, path, full)
-        _log(db, project, task, "git", "git commit: {}".format(full), 0, sha)
-    db.add(TaskNote(task_id=task.id, author="system", content="Commit {}: {}".format(sha, message)))
-    db.commit()
     return schemas.CommitOut(sha=sha, message=full)
 
 
-def diff(project: Project, task: Task) -> schemas.DiffOut:
-    branch = _require_branch(task)
-    path = repo_dir(project)
-    with project_lock(project.id):
-        commits, patch, truncated = _git_call(git.committed_diff, path, task.base_branch, branch)
-        dirty = (_git_call(git.current_branch, path) == branch) and not _git_call(git.is_clean, path)
-    return schemas.DiffOut(
-        base_branch=task.base_branch, branch=branch, diff=patch, truncated=truncated, uncommitted_changes=dirty,
-        commits=[schemas.CommitInfo(sha=s, subject=m) for s, m in commits],
-    )
+def diff(db: Session, epic: Epic) -> List[schemas.RepoDiff]:
+    branches = _branches(db, epic)
+    out = []
+    for repo in epic_repos(db, epic):
+        rec = branches.get(repo.id)
+        if not rec:
+            continue
+        _ensure_dir(repo)
+        with repo_lock(repo):
+            commits, patch, truncated = _git_call(git.committed_diff, repo.path, rec.base_branch, rec.branch)
+            dirty = (_git_call(git.current_branch, repo.path) == rec.branch) and not _git_call(git.is_clean, repo.path)
+        out.append(schemas.RepoDiff(
+            repo_id=repo.id, repo_name=repo.name, base_branch=rec.base_branch, branch=rec.branch, diff=patch,
+            truncated=truncated, uncommitted_changes=dirty,
+            commits=[schemas.CommitInfo(sha=s, subject=m) for s, m in commits]))
+    return out
 
 
 # ---------- Verification ----------
-def verify(db: Session, project: Project, task: Optional[Task]) -> CommandRun:
-    if not project.verify_command:
-        raise Conflict("Project has no verify_command configured")
-    path = repo_dir(project)
-    with project_lock(project.id):
-        result: RunResult = run(project.verify_command, cwd=path, timeout=settings.command_timeout, shell=True)
-    return _log(db, project, task, "verify", project.verify_command, result.exit_code,
-                result.output, result.duration_ms)
+def verify(db: Session, epic: Epic, task: Optional[Task] = None) -> List[CommandRun]:
+    """Run each repo's verify_command in that repo. Repos without a command are skipped."""
+    repos = [r for r in epic_repos(db, epic) if r.verify_command]
+    if not repos:
+        raise Conflict("None of the epic's repos has a verify_command")
+    rows = []
+    for repo in repos:
+        _ensure_dir(repo)
+        with repo_lock(repo):
+            res = run(repo.verify_command, cwd=repo.path, timeout=settings.command_timeout, shell=True)
+        rows.append(_log(db, epic, task, repo, "verify", repo.verify_command, res.exit_code, res.output, res.duration_ms))
+    return rows
 
 
 def verify_for_review(db: Session, task: Task) -> None:
-    """Called when a task moves to IN_REVIEW: no verify_command means no gate."""
-    project = db.get(Project, task.project_id)
-    if not project.verify_command:
+    """Called when a task moves to IN_REVIEW: no verify_command in any repo means no gate."""
+    epic = task.epic
+    if not any(r.verify_command for r in epic_repos(db, epic)):
         return
-    row = verify(db, project, task)
-    if row.exit_code != 0:
-        raise Conflict("Verification failed (exit {}); fix it before review:\n{}".format(
-            row.exit_code, row.output[-2000:]))
-    db.add(TaskNote(task_id=task.id, author="system",
-                    content="Verification passed: `{}` ({} ms)".format(row.command, row.duration_ms)))
+    rows = verify(db, epic, task)
+    failed = [r for r in rows if r.exit_code != 0]
+    if failed:
+        detail = "\n".join("[{}] exit {}:\n{}".format(
+            db.get(Repo, r.repo_id).name, r.exit_code, r.output[-1500:]) for r in failed)
+        raise Conflict("Verification failed; fix it before review:\n" + detail)
+    db.add(TaskNote(task_id=task.id, author="system", content="Verification passed: {}".format(
+        ", ".join("`{}` ({} ms)".format(r.command, r.duration_ms) for r in rows))))
     db.commit()
 
 
-def history(db: Session, project: Project, task_id: Optional[int], limit: int) -> List[CommandRun]:
-    q = select(CommandRun).where(CommandRun.project_id == project.id)
+def history(db: Session, project_id: int, epic_id: Optional[int], task_id: Optional[int], limit: int) -> List[CommandRun]:
+    q = select(CommandRun).where(CommandRun.project_id == project_id)
+    if epic_id:
+        q = q.where(CommandRun.epic_id == epic_id)
     if task_id:
         q = q.where(CommandRun.task_id == task_id)
     return list(db.scalars(q.order_by(CommandRun.id.desc()).limit(limit)))

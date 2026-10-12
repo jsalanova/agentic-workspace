@@ -3,5 +3,57 @@ import tempfile
 
 # Must run before `app` is imported anywhere.
 os.environ["WORKSPACE_DATABASE_URL"] = "sqlite://"
-os.environ["WORKSPACE_PROJECTS_DIR"] = tempfile.mkdtemp(prefix="aw-projects-")
+os.environ["WORKSPACE_REPOS_ROOT"] = tempfile.mkdtemp(prefix="aw-repos-")
 os.environ["WORKSPACE_COMMAND_TIMEOUT"] = "10"
+
+import shutil
+
+import pytest
+from fastapi.testclient import TestClient
+
+import app.modules.kanban.models  # noqa: F401
+import app.modules.repos.models  # noqa: F401
+import app.modules.workspace.models  # noqa: F401
+from app.core.config import settings
+from app.core.database import Base, engine
+from app.main import app
+
+
+@pytest.fixture()
+def client():
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    for entry in os.listdir(settings.repos_root):
+        shutil.rmtree(os.path.join(settings.repos_root, entry), ignore_errors=True)
+    return TestClient(app)
+
+
+# ---- helpers ----
+def mk_repo(c, name="app", verify=None):
+    r = c.post("/api/repos", json={"name": name, "path": name, "verify_command": verify})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def mk_project(c, name="P", repo=None, **repo_kw):
+    repo = repo or mk_repo(c, name.lower() + "-repo", **repo_kw)
+    r = c.post("/api/projects", json={"name": name, "repo_id": repo})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def mk_epic(c, pid, title="Feature X", **kw):
+    r = c.post("/api/projects/{}/epics".format(pid), json=dict(title=title, **kw))
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def mk_task(c, eid, **kw):
+    r = c.post("/api/epics/{}/tasks".format(eid), json=dict(title="t", **kw))
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def write(repo_dir, name, content):
+    with open(os.path.join(settings.repos_root, repo_dir, name), "w") as f:
+        f.write(content)

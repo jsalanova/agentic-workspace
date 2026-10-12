@@ -1,0 +1,137 @@
+import React, { useEffect, useState } from "react";
+import { api } from "../api.js";
+import KanbanBoard from "./KanbanBoard.jsx";
+import GitView from "./GitView.jsx";
+import RepoMultiSelect from "./RepoMultiSelect.jsx";
+import TaskDrawer from "./TaskDrawer.jsx";
+
+const COLUMNS = [
+  ["TODO", "Por hacer"], ["IN_PROGRESS", "En curso"], ["BLOCKED", "Bloqueada"],
+  ["IN_REVIEW", "En revisión"], ["DONE", "Hecha"],
+];
+const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
+
+function Details({ epic, project, repos, onError }) {
+  const [form, setForm] = useState({ title: epic.title, description: epic.description, priority: epic.priority });
+  const [extra, setExtra] = useState(epic.repo_ids);
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+
+  const save = async () => {
+    try { onError(""); await api.updateEpic(epic.id, { ...form, repo_ids: extra }); } catch (e) { onError(e.message); }
+  };
+
+  return (
+    <div className="page">
+      <label className="field">Título<input className="input" value={form.title} onChange={set("title")} /></label>
+      <label className="field">Descripción / alcance
+        <textarea className="input tall" value={form.description} onChange={set("description")} />
+      </label>
+      <label className="field">Prioridad
+        <select className="input" value={form.priority} onChange={set("priority")}>
+          {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
+        </select>
+      </label>
+      <div className="field">Repos de la épica (principal: <b>{project.repo.name}</b>; marca los adicionales)
+        <RepoMultiSelect repos={repos} value={extra} onChange={setExtra} exclude={[project.repo_id]} />
+      </div>
+      <button className="btn primary" onClick={save}>Guardar</button>
+    </div>
+  );
+}
+
+function AgentContext({ epicId, version, onError }) {
+  const [ctx, setCtx] = useState(null);
+  useEffect(() => { api.epicContext(epicId).then(setCtx).catch((e) => onError(e.message)); }, [epicId, version]);
+  if (!ctx) return null;
+  return (
+    <div className="page">
+      <h4>Contexto que recibe el agente (global + proyecto + épica + repos)</h4>
+      <div className="combined">{ctx.combined}</div>
+    </div>
+  );
+}
+
+export default function EpicView({ epicId, project, repos, version, onBack, onDeleted, onError }) {
+  const [epic, setEpic] = useState(null);
+  const [board, setBoard] = useState(null);
+  const [tab, setTab] = useState("tasks");
+  const [taskId, setTaskId] = useState(null);
+
+  useEffect(() => {
+    Promise.all([api.epic(epicId), api.epicBoard(epicId)])
+      .then(([e, b]) => { setEpic(e); setBoard(b); })
+      .catch((e) => onError(e.message));
+  }, [epicId, version]);
+
+  const run = async (fn) => { try { onError(""); await fn(); } catch (e) { onError(e.message); } };
+
+  if (!epic || !board) return <div className="empty">Cargando…</div>;
+
+  const move = (task, target) => run(async () => {
+    if (target === "DONE") {
+      if (task.status !== "IN_REVIEW") throw new Error("Solo las tareas en revisión pueden aprobarse (DONE).");
+      return api.approve(task.id);
+    }
+    let reason;
+    if (target === "BLOCKED") {
+      reason = window.prompt("Motivo del bloqueo:");
+      if (!reason) return;
+    }
+    return api.setStatus(task.id, target, reason);
+  });
+
+  const allTasks = Object.values(board.columns).flat();
+  const tabBtn = (key, label) => (
+    <button className={`tab ${tab === key ? "active" : ""}`} onClick={() => setTab(key)}>{label}</button>
+  );
+
+  return (
+    <>
+      <div className="topbar">
+        <div>
+          <button className="btn small" onClick={onBack}>← {project.name}</button>
+          <h1>{epic.title} <span className="badge">{epic.status}</span></h1>
+          <div className="desc">🗂 {epic.repos.map((r) => r.name).join(", ")}</div>
+        </div>
+        <div className="row">
+          <div className="tabs">
+            {tabBtn("tasks", "Tareas")}{tabBtn("git", "Git")}{tabBtn("details", "Detalles")}{tabBtn("agent", "Contexto agente")}
+          </div>
+          <button className="btn small danger" onClick={() => run(async () => {
+            if (!window.confirm(`¿Eliminar la épica "${epic.title}" y sus tareas?`)) return;
+            await api.deleteEpic(epic.id);
+            onDeleted();
+          })}>Eliminar</button>
+        </div>
+      </div>
+
+      {tab === "tasks" && (
+        <KanbanBoard columns={COLUMNS} data={board.columns} readyIds={new Set(board.ready_task_ids)}
+          addPlaceholder="Nueva tarea…"
+          onAdd={(title) => run(() => api.createTask(epic.id, { title }))}
+          onOpen={(t) => setTaskId(t.id)} onMove={move}
+          renderCard={(t) => (
+            <>
+              <div className="title">{t.title}</div>
+              <div className="meta">
+                <span className={`badge prio-${t.priority}`}>{t.priority}</span>
+                {t.depends_on.length > 0 && <span>⛓ {t.depends_on.map((d) => `#${d}`).join(" ")}</span>}
+                {t.acceptance_criteria.length > 0 && <span>✓ {t.acceptance_criteria.length}</span>}
+                <span>#{t.id}</span>
+              </div>
+              {t.status === "BLOCKED" && t.blocked_reason && <div className="blocked-reason">{t.blocked_reason}</div>}
+              {t.status === "IN_REVIEW" && (
+                <button className="btn good small" style={{ marginTop: 8 }}
+                  onClick={(e) => { e.stopPropagation(); run(() => api.approve(t.id)); }}>Aprobar</button>
+              )}
+            </>
+          )} />
+      )}
+      {tab === "git" && <GitView epic={epic} version={version} onError={onError} />}
+      {tab === "details" && <Details key={epic.updated_at} epic={epic} project={project} repos={repos} onError={onError} />}
+      {tab === "agent" && <AgentContext epicId={epic.id} version={version} onError={onError} />}
+
+      {taskId && <TaskDrawer taskId={taskId} tasks={allTasks} version={version} onClose={() => setTaskId(null)} onError={onError} />}
+    </>
+  );
+}

@@ -6,6 +6,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.core.database import init_db
 from app.modules.kanban.router import router as kanban_router
+from app.modules.repos.router import router as repos_router
 from app.modules.workspace.router import router as workspace_router
 
 
@@ -19,12 +20,14 @@ app = FastAPI(
     title="Agentic Workspace",
     version="0.1.0",
     description=(
-        "Local API for human + LLM agent collaboration. Workflow: read context "
-        "(GET /api/projects/{id}/context), pick a task from GET /api/projects/{id}/board "
-        "(`ready_task_ids`), set IN_PROGRESS, log notes, move to IN_REVIEW; a human approves to DONE."
+        "Local API for human + LLM agent collaboration. Hierarchy: Repo registry -> Project (one primary repo) "
+        "-> Epic (may touch extra repos) -> Task. Workflow: read GET /api/epics/{id}/context, "
+        "POST /api/epics/{id}/branch, pick a task from GET /api/epics/{id}/board (`ready_task_ids`), "
+        "set IN_PROGRESS, commit, log notes, move to IN_REVIEW (runs verification); a human approves to DONE."
     ),
     lifespan=lifespan,
 )
+app.include_router(repos_router)
 app.include_router(kanban_router)
 app.include_router(workspace_router)
 

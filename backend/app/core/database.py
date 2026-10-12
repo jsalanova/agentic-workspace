@@ -45,10 +45,21 @@ def _add_missing_columns() -> None:
                     conn.execute(text("ALTER TABLE {} ADD COLUMN {} {}".format(table.name, col.name, ctype)))
 
 
+def _check_legacy_schema() -> None:
+    insp = inspect(engine)
+    if insp.has_table("tasks") and "project_id" in {c["name"] for c in insp.get_columns("tasks")}:
+        raise RuntimeError(
+            "Database uses the old Project->Task schema (before epics/repos). "
+            "Reset it: `docker compose down -v` (or delete the sqlite file)."
+        )
+
+
 def init_db() -> None:
-    import app.modules.kanban.models  # noqa: F401  (registers tables)
+    import app.modules.repos.models  # noqa: F401  (registers tables)
+    import app.modules.kanban.models  # noqa: F401
     import app.modules.workspace.models  # noqa: F401
 
+    _check_legacy_schema()
     Base.metadata.create_all(engine)
     _add_missing_columns()
 

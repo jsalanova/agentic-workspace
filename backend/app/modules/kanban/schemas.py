@@ -3,40 +3,15 @@ from typing import Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.modules.kanban.models import Priority, ProjectStatus, TaskStatus
+from app.modules.kanban.models import EpicStatus, Priority, ProjectStatus, TaskStatus
+from app.modules.repos.schemas import RepoOut
 
 
 class ORM(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-# ---------- Projects ----------
-class ProjectCreate(BaseModel):
-    name: str = Field(..., min_length=1, max_length=200, description="Unique project (epic) name.")
-    description: str = Field("", description="Short description of the project goal.")
-    context_md: str = Field("", description="Project-specific context in Markdown.")
-
-
-class ProjectUpdate(BaseModel):
-    name: Optional[str] = Field(None, min_length=1, max_length=200)
-    description: Optional[str] = None
-    status: Optional[ProjectStatus] = Field(None, description="Use ARCHIVED to hide a finished project.")
-
-
-class ProjectOut(ORM):
-    id: int
-    name: str
-    description: str
-    status: ProjectStatus
-    created_at: datetime
-    updated_at: datetime
-
-
-class ProjectDetail(ProjectOut):
-    context_md: str
-    task_counts: Dict[str, int] = Field(..., description="Number of tasks per status.")
-
-
+# ---------- Context ----------
 class ContextBody(BaseModel):
     content: str = Field(..., description="Markdown content.")
 
@@ -46,11 +21,90 @@ class ContextOut(BaseModel):
 
 
 class AgentContext(BaseModel):
-    """Combined context the agent should read before working on a project."""
+    """Everything an agent should read before working on an epic."""
 
     global_context: str
     project_context: str
-    combined: str = Field(..., description="Global + project context, ready to paste into a prompt.")
+    epic_title: str
+    epic_description: str
+    repos: List[RepoOut] = Field(..., description="Repos the epic may touch. The first is the project's primary repo.")
+    combined: str = Field(..., description="All of the above as one Markdown document, ready to paste into a prompt.")
+
+
+# ---------- Projects ----------
+class ProjectCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200, description="Unique project name.")
+    description: str = ""
+    repo_id: int = Field(..., description="Primary repo of the project (from GET /api/repos).")
+    context_md: str = Field("", description="Project-wide context in Markdown.")
+
+
+class ProjectUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=200)
+    description: Optional[str] = None
+    status: Optional[ProjectStatus] = Field(None, description="Use ARCHIVED to hide a finished project.")
+    repo_id: Optional[int] = None
+
+
+class ProjectOut(ORM):
+    id: int
+    name: str
+    description: str
+    status: ProjectStatus
+    repo_id: int
+    repo: RepoOut
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProjectDetail(ProjectOut):
+    context_md: str
+    epic_counts: Dict[str, int] = Field(..., description="Number of epics per status.")
+
+
+# ---------- Epics ----------
+class EpicCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=300)
+    description: str = Field("", description="Requirements / scope of the epic.")
+    priority: Priority = Priority.MEDIUM
+    repo_ids: List[int] = Field(
+        default_factory=list, description="EXTRA repos this epic touches (the project's repo is always included)."
+    )
+
+
+class EpicUpdate(BaseModel):
+    title: Optional[str] = Field(None, min_length=1, max_length=300)
+    description: Optional[str] = None
+    priority: Optional[Priority] = None
+    repo_ids: Optional[List[int]] = None
+
+
+class EpicStatusChange(BaseModel):
+    status: EpicStatus = Field(
+        ..., description="DONE is rejected while any task of the epic is not DONE."
+    )
+
+
+class EpicOut(ORM):
+    id: int
+    project_id: int
+    title: str
+    description: str
+    status: EpicStatus
+    priority: Priority
+    repo_ids: List[int]
+    task_counts: Dict[str, int]
+    created_at: datetime
+    updated_at: datetime
+
+
+class EpicDetail(EpicOut):
+    repos: List[RepoOut] = Field(..., description="All repos of the epic; first is the project's primary repo.")
+
+
+class EpicBoard(BaseModel):
+    project_id: int
+    columns: Dict[EpicStatus, List[EpicOut]]
 
 
 # ---------- Tasks ----------
@@ -62,9 +116,8 @@ class TaskCreate(BaseModel):
         default_factory=list, description="Verifiable conditions that define when the task is done."
     )
     depends_on: List[int] = Field(
-        default_factory=list, description="IDs of tasks (same project) that must be DONE before this one starts."
+        default_factory=list, description="IDs of tasks (same epic) that must be DONE before this one starts."
     )
-    branch: Optional[str] = Field(None, description="Git branch associated with the task.")
 
 
 class TaskUpdate(BaseModel):
@@ -73,7 +126,6 @@ class TaskUpdate(BaseModel):
     priority: Optional[Priority] = None
     acceptance_criteria: Optional[List[str]] = None
     depends_on: Optional[List[int]] = None
-    branch: Optional[str] = None
 
 
 class StatusChange(BaseModel):
@@ -82,7 +134,8 @@ class StatusChange(BaseModel):
         description=(
             "New status. Agents may set IN_PROGRESS, BLOCKED, IN_REVIEW or TODO. "
             "DONE is rejected here: it requires human approval via POST /api/tasks/{id}/approve. "
-            "IN_PROGRESS is rejected while any dependency is not DONE."
+            "IN_PROGRESS is rejected while any dependency is not DONE. "
+            "IN_REVIEW runs the verify command of the epic's repos and is rejected if it fails."
         ),
     )
     reason: Optional[str] = Field(None, description="Required when status is BLOCKED.")
@@ -103,15 +156,13 @@ class NoteOut(ORM):
 
 class TaskOut(ORM):
     id: int
-    project_id: int
+    epic_id: int
     title: str
     description: str
     status: TaskStatus
     priority: Priority
     acceptance_criteria: List[str]
     depends_on: List[int]
-    branch: Optional[str]
-    base_branch: Optional[str]
     blocked_reason: Optional[str]
     created_at: datetime
     updated_at: datetime
@@ -122,7 +173,7 @@ class TaskDetail(TaskOut):
 
 
 class Board(BaseModel):
-    project_id: int
+    epic_id: int
     columns: Dict[TaskStatus, List[TaskOut]]
     ready_task_ids: List[int] = Field(
         ..., description="TODO tasks whose dependencies are all DONE, ordered by priority: pick the first."

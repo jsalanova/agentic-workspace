@@ -1,46 +1,35 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 
-export default function ContextView({ projectId, global: isGlobal, version, onError }) {
+// kind: "global" | "project"; the epic's combined view lives in EpicView.
+export default function ContextView({ kind, projectId, version, onError }) {
   const [text, setText] = useState("");
-  const [combined, setCombined] = useState("");
   const [dirty, setDirty] = useState(false);
 
-  useEffect(() => { setDirty(false); }, [projectId, isGlobal]);
-
+  useEffect(() => { setDirty(false); }, [kind, projectId]);
   useEffect(() => {
     if (dirty) return;
-    const p = isGlobal
-      ? api.globalContext().then((c) => { setText(c.content); setCombined(""); })
-      : api.projectContext(projectId).then((c) => { setText(c.project_context); setCombined(c.combined); });
-    p.catch((e) => onError(e.message));
-  }, [projectId, isGlobal, version, dirty]);
+    const p = kind === "global" ? api.globalContext() : api.projectContext(projectId);
+    p.then((c) => setText(c.content)).catch((e) => onError(e.message));
+  }, [kind, projectId, version, dirty]);
 
   const save = async () => {
     try {
       onError("");
-      if (isGlobal) await api.saveGlobalContext(text); else await api.saveProjectContext(projectId, text);
+      if (kind === "global") await api.saveGlobalContext(text); else await api.saveProjectContext(projectId, text);
       setDirty(false);
     } catch (e) { onError(e.message); }
   };
 
   return (
-    <div className="context">
-      <div>
-        <h4>{isGlobal ? "Contexto global (todos los proyectos)" : "Contexto del proyecto"}</h4>
-        <textarea className="input" value={text} placeholder="Markdown…"
-          onChange={(e) => { setText(e.target.value); setDirty(true); }} />
-        <div className="row" style={{ marginTop: 8 }}>
-          <button className="btn primary" onClick={save} disabled={!dirty}>Guardar</button>
-          {dirty && <span style={{ color: "var(--gold)" }}>Cambios sin guardar</span>}
-        </div>
+    <div className="page">
+      <h4>{kind === "global" ? "Contexto global (todos los proyectos)" : "Contexto del proyecto"}</h4>
+      <textarea className="input tall" value={text} placeholder="Markdown…"
+        onChange={(e) => { setText(e.target.value); setDirty(true); }} />
+      <div className="row" style={{ marginTop: 8 }}>
+        <button className="btn primary" onClick={save} disabled={!dirty}>Guardar</button>
+        {dirty && <span style={{ color: "var(--gold)" }}>Cambios sin guardar</span>}
       </div>
-      {!isGlobal && (
-        <div>
-          <h4>Vista que recibe el agente (global + proyecto)</h4>
-          <div className="combined">{combined}</div>
-        </div>
-      )}
     </div>
   );
 }

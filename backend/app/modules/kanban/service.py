@@ -1,5 +1,5 @@
 """Kanban business rules. Independent from FastAPI so it can be reused/tested alone."""
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -7,6 +7,9 @@ from sqlalchemy.orm import Session
 
 from app.modules.kanban import schemas
 from app.modules.kanban.models import (
+    Epic,
+    EpicRepo,
+    EpicStatus,
     Priority,
     Project,
     Setting,
@@ -15,6 +18,7 @@ from app.modules.kanban.models import (
     TaskNote,
     TaskStatus,
 )
+from app.modules.repos.models import Repo
 
 GLOBAL_CONTEXT_KEY = "global_context"
 PRIORITY_ORDER = {Priority.CRITICAL: 0, Priority.HIGH: 1, Priority.MEDIUM: 2, Priority.LOW: 3}
@@ -42,10 +46,28 @@ def set_global_context(db: Session, content: str) -> str:
     return content
 
 
-def agent_context(db: Session, project: Project) -> schemas.AgentContext:
-    g, p = get_global_context(db), project.context_md
-    combined = "# Global context\n\n{}\n\n# Project context: {}\n\n{}".format(g, project.name, p)
-    return schemas.AgentContext(global_context=g, project_context=p, combined=combined)
+def epic_repos(db: Session, epic: Epic) -> List[Repo]:
+    """Project's primary repo first, then the epic's extra repos."""
+    primary = epic.project.repo
+    extras = [db.get(Repo, i) for i in epic.repo_ids if i != primary.id]
+    return [primary] + [r for r in extras if r]
+
+
+def agent_context(db: Session, epic: Epic) -> schemas.AgentContext:
+    project = epic.project
+    repos = epic_repos(db, epic)
+    g = get_global_context(db)
+    repo_lines = "\n".join("- {}{}: `{}`{}".format(
+        r.name, " (primary)" if i == 0 else "", r.path,
+        " — verify: `{}`".format(r.verify_command) if r.verify_command else "") for i, r in enumerate(repos))
+    combined = (
+        "# Global context\n\n{g}\n\n# Project: {pn}\n\n{pc}\n\n# Epic #{eid}: {et}\n\n{ed}\n\n# Repositories\n\n{rl}\n"
+    ).format(g=g, pn=project.name, pc=project.context_md, eid=epic.id, et=epic.title, ed=epic.description, rl=repo_lines)
+    return schemas.AgentContext(
+        global_context=g, project_context=project.context_md, epic_title=epic.title,
+        epic_description=epic.description, repos=[schemas.RepoOut.model_validate(r) for r in repos],
+        combined=combined,
+    )
 
 
 # ---------- Projects ----------
@@ -56,7 +78,13 @@ def get_project(db: Session, project_id: int) -> Project:
     return project
 
 
+def _require_repo(db: Session, repo_id: int) -> None:
+    if not db.get(Repo, repo_id):
+        raise Conflict("Repo {} is not registered (see GET /api/repos)".format(repo_id))
+
+
 def create_project(db: Session, data: schemas.ProjectCreate) -> Project:
+    _require_repo(db, data.repo_id)
     project = Project(**data.model_dump())
     db.add(project)
     try:
@@ -68,22 +96,89 @@ def create_project(db: Session, data: schemas.ProjectCreate) -> Project:
 
 
 def update_project(db: Session, project: Project, data: schemas.ProjectUpdate) -> Project:
-    for k, v in data.model_dump(exclude_unset=True).items():
-        if v is not None:
-            setattr(project, k, v)
+    changes = {k: v for k, v in data.model_dump(exclude_unset=True).items() if v is not None}
+    if "repo_id" in changes:
+        _require_repo(db, changes["repo_id"])
+    for k, v in changes.items():
+        setattr(project, k, v)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         raise Conflict("A project with that name already exists")
+    db.refresh(project)
     return project
 
 
-def task_counts(project: Project) -> Dict[str, int]:
-    counts = {s.value: 0 for s in TaskStatus}
-    for t in project.tasks:
-        counts[t.status.value] += 1
+def epic_counts(project: Project) -> Dict[str, int]:
+    counts = {s.value: 0 for s in EpicStatus}
+    for e in project.epics:
+        counts[e.status.value] += 1
     return counts
+
+
+# ---------- Epics ----------
+def get_epic(db: Session, epic_id: int) -> Epic:
+    epic = db.get(Epic, epic_id)
+    if not epic:
+        raise NotFound("Epic {} not found".format(epic_id))
+    return epic
+
+
+def _set_epic_repos(db: Session, epic: Epic, repo_ids: List[int]) -> None:
+    ids = sorted(set(repo_ids) - {epic.project.repo_id})
+    for rid in ids:
+        _require_repo(db, rid)
+    epic.repo_links = [EpicRepo(repo_id=r) for r in ids]
+
+
+def create_epic(db: Session, project: Project, data: schemas.EpicCreate) -> Epic:
+    epic = Epic(project_id=project.id, title=data.title, description=data.description, priority=data.priority)
+    db.add(epic)
+    db.flush()
+    try:
+        _set_epic_repos(db, epic, data.repo_ids)
+    except Conflict:
+        db.rollback()
+        raise
+    db.commit()
+    return epic
+
+
+def update_epic(db: Session, epic: Epic, data: schemas.EpicUpdate) -> Epic:
+    changes = data.model_dump(exclude_unset=True)
+    repo_ids = changes.pop("repo_ids", None)
+    for k, v in changes.items():
+        if v is not None:
+            setattr(epic, k, v)
+    if repo_ids is not None:
+        try:
+            _set_epic_repos(db, epic, repo_ids)
+        except Conflict:
+            db.rollback()
+            raise
+    db.commit()
+    return epic
+
+
+def change_epic_status(db: Session, epic: Epic, status: EpicStatus) -> Epic:
+    if status == EpicStatus.DONE:
+        pending = [t.id for t in epic.tasks if t.status != TaskStatus.DONE]
+        if pending:
+            raise Conflict("Cannot close the epic: tasks not DONE: {}".format(pending))
+    epic.status = status
+    db.commit()
+    return epic
+
+
+def build_epic_board(project: Project) -> schemas.EpicBoard:
+    columns: Dict[EpicStatus, List[Epic]] = {s: [] for s in EpicStatus}
+    for e in sorted(project.epics, key=lambda e: (PRIORITY_ORDER[e.priority], e.id)):
+        columns[e.status].append(e)
+    return schemas.EpicBoard(
+        project_id=project.id,
+        columns={s: [schemas.EpicOut.model_validate(e) for e in es] for s, es in columns.items()},
+    )
 
 
 # ---------- Tasks ----------
@@ -114,16 +209,15 @@ def _set_dependencies(db: Session, task: Task, deps: List[int]) -> None:
     deps = sorted(set(deps))
     for dep_id in deps:
         dep = db.get(Task, dep_id)
-        if not dep or dep.project_id != task.project_id:
-            raise Conflict("Dependency {} does not exist in this project".format(dep_id))
+        if not dep or dep.epic_id != task.epic_id:
+            raise Conflict("Dependency {} does not exist in this epic".format(dep_id))
     if task.id is not None and _would_cycle(db, task.id, deps):
         raise Conflict("Dependencies would create a cycle")
     task.dependencies = [TaskDependency(depends_on_id=d) for d in deps]
 
 
-def create_task(db: Session, project: Project, data: schemas.TaskCreate) -> Task:
-    payload = data.model_dump(exclude={"depends_on"})
-    task = Task(project_id=project.id, **payload)
+def create_task(db: Session, epic: Epic, data: schemas.TaskCreate) -> Task:
+    task = Task(epic_id=epic.id, **data.model_dump(exclude={"depends_on"}))
     db.add(task)
     db.flush()
     try:
@@ -139,7 +233,7 @@ def update_task(db: Session, task: Task, data: schemas.TaskUpdate) -> Task:
     changes = data.model_dump(exclude_unset=True)
     deps = changes.pop("depends_on", None)
     for k, v in changes.items():
-        if v is not None or k == "branch":
+        if v is not None:
             setattr(task, k, v)
     if deps is not None:
         try:
@@ -167,6 +261,8 @@ def change_status(db: Session, task: Task, data: schemas.StatusChange) -> Task:
         unmet = _unmet_dependencies(db, task)
         if unmet:
             raise Conflict("Cannot start: dependencies not DONE: {}".format(unmet))
+        if task.epic.status == EpicStatus.TODO:
+            task.epic.status = EpicStatus.IN_PROGRESS
     if new == TaskStatus.BLOCKED and not data.reason:
         raise Conflict("A 'reason' is required when status is BLOCKED")
     task.status = new
@@ -191,15 +287,14 @@ def add_note(db: Session, task: Task, data: schemas.NoteCreate) -> TaskNote:
     return note
 
 
-def build_board(db: Session, project: Project) -> schemas.Board:
-    tasks = db.scalars(select(Task).where(Task.project_id == project.id).order_by(Task.id)).all()
+def build_board(db: Session, epic: Epic) -> schemas.Board:
     columns: Dict[TaskStatus, List[Task]] = {s: [] for s in TaskStatus}
-    for t in tasks:
+    for t in epic.tasks:
         columns[t.status].append(t)
     ready = [t for t in columns[TaskStatus.TODO] if not _unmet_dependencies(db, t)]
     ready.sort(key=lambda t: (PRIORITY_ORDER[t.priority], t.id))
     return schemas.Board(
-        project_id=project.id,
+        epic_id=epic.id,
         columns={s: [schemas.TaskOut.model_validate(t) for t in ts] for s, ts in columns.items()},
         ready_task_ids=[t.id for t in ready],
     )

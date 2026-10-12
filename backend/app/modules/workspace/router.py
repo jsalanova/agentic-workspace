@@ -20,70 +20,59 @@ def _call(fn, *args, **kwargs):
         raise HTTPException(409, str(e))
 
 
-@router.get("/projects/{project_id}/workspace", response_model=schemas.WorkspaceStatus, tags=["workspace"],
-            summary="Workspace status")
-def get_workspace(project_id: int, db: Session = Depends(get_db)):
-    """Repo folder, verify command, current git branch and whether the working tree is clean."""
-    return _call(service.status, _call(kanban.get_project, db, project_id))
+@router.get("/epics/{epic_id}/workspace", response_model=List[schemas.RepoWorkspace], tags=["git"],
+            summary="Git state of every repo of the epic")
+def get_workspace(epic_id: int, db: Session = Depends(get_db)):
+    """For each repo of the epic: path, verify command, current branch, clean/dirty and the epic branch."""
+    return service.status(db, _call(kanban.get_epic, db, epic_id))
 
 
-@router.put("/projects/{project_id}/workspace", response_model=schemas.WorkspaceStatus, tags=["workspace"],
-            summary="Configure project workspace")
-def put_workspace(project_id: int, body: schemas.WorkspaceConfig, db: Session = Depends(get_db)):
-    """Link the project to a git repo folder (created with `git init` or cloned) and set the verify command."""
-    project = _call(kanban.get_project, db, project_id)
-    _call(service.configure, db, project, body)
-    bus.publish("workspace.updated", project_id, {})
-    return _call(service.status, project)
-
-
-@router.post("/tasks/{task_id}/branch", response_model=schemas.BranchOut, tags=["git"],
-             summary="Create or check out the task branch")
-def task_branch(task_id: int, db: Session = Depends(get_db)):
-    """Creates `task-<id>-<slug>` from the current branch and checks it out; idempotent.
-    Call this before editing files for a task."""
-    task = _call(kanban.get_task, db, task_id)
-    project = kanban.get_project(db, task.project_id)
-    out = _call(service.start_branch, db, project, task)
-    bus.publish("task.updated", project.id, {"id": task.id})
+@router.post("/epics/{epic_id}/branch", response_model=List[schemas.BranchOut], tags=["git"],
+             summary="Create or check out the epic branch in all its repos")
+def epic_branch(epic_id: int, db: Session = Depends(get_db)):
+    """Creates `epic-<id>-<slug>` from each repo's current branch and checks it out; idempotent.
+    Call this before editing files for an epic."""
+    epic = _call(kanban.get_epic, db, epic_id)
+    out = _call(service.start_branches, db, epic)
+    bus.publish("workspace.updated", epic.project_id, {"epic_id": epic.id})
     return out
 
 
-@router.post("/tasks/{task_id}/commit", response_model=schemas.CommitOut, status_code=201, tags=["git"],
-             summary="Commit all changes on the task branch")
-def task_commit(task_id: int, body: schemas.CommitIn, db: Session = Depends(get_db)):
-    """Stages everything and commits on the task branch with the prefix `[task #id]`.
-    Fails if there is nothing to commit or the repo is on another branch."""
-    task = _call(kanban.get_task, db, task_id)
-    project = kanban.get_project(db, task.project_id)
-    out = _call(service.commit, db, project, task, body.message)
-    bus.publish("task.note_added", project.id, {"id": task.id})
+@router.post("/epics/{epic_id}/repos/{repo_id}/commit", response_model=schemas.CommitOut, status_code=201,
+             tags=["git"], summary="Commit all changes of a repo on the epic branch")
+def epic_commit(epic_id: int, repo_id: int, body: schemas.CommitIn, db: Session = Depends(get_db)):
+    """Stages everything in that repo and commits on the epic branch with the prefix `[epic #id]`
+    (and `[task #id]` if `task_id` is given). Fails if there is nothing to commit or the repo is on another branch."""
+    epic = _call(kanban.get_epic, db, epic_id)
+    out = _call(service.commit, db, epic, repo_id, body)
+    bus.publish("workspace.updated", epic.project_id, {"epic_id": epic.id})
+    if body.task_id:
+        bus.publish("task.note_added", epic.project_id, {"id": body.task_id, "epic_id": epic.id})
     return out
 
 
-@router.get("/tasks/{task_id}/diff", response_model=schemas.DiffOut, tags=["git"],
-            summary="Committed changes of the task branch vs its base")
-def task_diff(task_id: int, db: Session = Depends(get_db)):
-    """Commits and patch of the task branch relative to the branch it was created from."""
-    task = _call(kanban.get_task, db, task_id)
-    return _call(service.diff, kanban.get_project(db, task.project_id), task)
+@router.get("/epics/{epic_id}/diff", response_model=List[schemas.RepoDiff], tags=["git"],
+            summary="Committed changes of the epic branch in each repo")
+def epic_diff(epic_id: int, db: Session = Depends(get_db)):
+    """Commits and patch of the epic branch relative to its base, per repo that has an epic branch."""
+    return _call(service.diff, db, _call(kanban.get_epic, db, epic_id))
 
 
-@router.post("/tasks/{task_id}/verify", response_model=schemas.CommandRunOut, tags=["verification"],
-             summary="Run the project's verify command")
-def task_verify(task_id: int, db: Session = Depends(get_db)):
-    """Runs the project's verify_command in the repo and returns exit code and output (200 even if it fails:
-    check `exit_code`). Moving the task to IN_REVIEW runs this automatically."""
-    task = _call(kanban.get_task, db, task_id)
-    project = kanban.get_project(db, task.project_id)
-    row = _call(service.verify, db, project, task)
-    bus.publish("task.updated", project.id, {"id": task.id})
-    return row
+@router.post("/epics/{epic_id}/verify", response_model=List[schemas.CommandRunOut], tags=["verification"],
+             summary="Run the verify commands of the epic's repos")
+def epic_verify(epic_id: int, db: Session = Depends(get_db)):
+    """Runs each repo's verify_command in that repo and returns exit code and output (200 even if one fails:
+    check `exit_code`). Moving a task to IN_REVIEW runs this automatically."""
+    epic = _call(kanban.get_epic, db, epic_id)
+    rows = _call(service.verify, db, epic)
+    bus.publish("workspace.updated", epic.project_id, {"epic_id": epic.id})
+    return rows
 
 
 @router.get("/projects/{project_id}/commands", response_model=List[schemas.CommandRunOut], tags=["verification"],
             summary="Command history")
-def command_history(project_id: int, task_id: Optional[int] = None, limit: int = Query(50, le=200),
-                    db: Session = Depends(get_db)):
+def command_history(project_id: int, epic_id: Optional[int] = None, task_id: Optional[int] = None,
+                    limit: int = Query(50, le=200), db: Session = Depends(get_db)):
     """Audit log of git operations and verification runs, newest first."""
-    return service.history(db, _call(kanban.get_project, db, project_id), task_id, limit)
+    _call(kanban.get_project, db, project_id)
+    return service.history(db, project_id, epic_id, task_id, limit)

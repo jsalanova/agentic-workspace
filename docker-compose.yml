@@ -5,10 +5,12 @@ services:
       - "${WORKSPACE_PORT:-8000}:8000"
     environment:
       WORKSPACE_DATABASE_URL: sqlite:////data/workspace.db
-      WORKSPACE_PROJECTS_DIR: /projects
+      WORKSPACE_REPOS_ROOT: /repos
     volumes:
       - workspace-data:/data
-      - ./projects:/projects
+      # Monorepo: se monta entero (necesita su .git) y se registran sus carpetas como repos.
+      - ~/Dev/my-org/monorepo:/repos/monorepo
+      # Repo suelto: - ~/Dev/otro-repo:/repos/otro-repo
     restart: unless-stopped
 
 volumes:

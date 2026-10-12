@@ -4,39 +4,28 @@ from typing import List, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class WorkspaceConfig(BaseModel):
-    repo_path: str = Field(
-        ..., min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._-][A-Za-z0-9._/-]*$",
-        description="Folder name of the repo inside the projects directory (e.g. 'my-app'). Created if missing.",
-    )
-    verify_command: Optional[str] = Field(
-        None,
-        description=(
-            "Shell command run inside the repo to verify a task (e.g. 'pytest -q && ruff check .'). "
-            "Exit code 0 = pass. When set, moving a task to IN_REVIEW runs it and is rejected on failure."
-        ),
-    )
-    clone_url: Optional[str] = Field(
-        None, description="If the folder is not a git repo yet, clone this URL (https/ssh) instead of git init."
-    )
-
-
-class WorkspaceStatus(BaseModel):
-    configured: bool
-    repo_path: Optional[str] = None
-    verify_command: Optional[str] = None
-    is_repo: bool = False
-    current_branch: Optional[str] = None
-    clean: Optional[bool] = None
+class RepoWorkspace(BaseModel):
+    repo_id: int
+    repo_name: str
+    path: str
+    verify_command: Optional[str]
+    is_repo: bool
+    current_branch: Optional[str]
+    clean: Optional[bool]
+    epic_branch: Optional[str] = Field(None, description="Branch created for this epic in this repo, if any.")
+    base_branch: Optional[str] = None
 
 
 class BranchOut(BaseModel):
+    repo_id: int
+    repo_name: str
     branch: str
     base_branch: str
 
 
 class CommitIn(BaseModel):
-    message: str = Field(..., min_length=1, max_length=500, description="Commit message. Prefixed with '[task #id]'.")
+    message: str = Field(..., min_length=1, max_length=500, description="Commit message; prefixed with '[epic #id]'.")
+    task_id: Optional[int] = Field(None, description="Task of this epic the commit belongs to (adds a note to it).")
 
 
 class CommitOut(BaseModel):
@@ -49,7 +38,9 @@ class CommitInfo(BaseModel):
     subject: str
 
 
-class DiffOut(BaseModel):
+class RepoDiff(BaseModel):
+    repo_id: int
+    repo_name: str
     base_branch: str
     branch: str
     commits: List[CommitInfo]
@@ -63,7 +54,9 @@ class CommandRunOut(BaseModel):
 
     id: int
     project_id: int
+    epic_id: Optional[int]
     task_id: Optional[int]
+    repo_id: Optional[int]
     kind: str
     command: str
     exit_code: int

@@ -1,7 +1,7 @@
 """Thin wrapper over the git CLI (argv lists only, never a shell)."""
 import os
 import re
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from app.core.config import settings
 from app.modules.workspace.runner import RunResult, run
@@ -23,13 +23,30 @@ def _git(repo: str, *args: str, limit: int = 20000) -> RunResult:
     return result
 
 
+def is_root(path: str) -> bool:
+    return os.path.exists(os.path.join(path, ".git"))
+
+
+def find_root(path: str) -> Optional[str]:
+    """Git root containing `path` (the path itself or a parent inside the repos root). Monorepo folders resolve to the parent."""
+    stop = os.path.realpath(settings.repos_root)
+    cur = os.path.realpath(path)
+    while cur != stop and cur != os.path.dirname(cur):
+        if is_root(cur):
+            return cur
+        cur = os.path.dirname(cur)
+    return None
+
+
 def is_repo(path: str) -> bool:
-    return os.path.isdir(os.path.join(path, ".git"))
+    return find_root(path) is not None
 
 
 def ensure_repo(path: str, clone_url: str = None) -> None:
     """Clone `clone_url` into path, or init an empty repo with an initial commit so a base branch exists."""
     if is_repo(path):
+        if not os.path.isdir(path):
+            raise GitError("Folder does not exist inside the repo: {}".format(path))
         return
     if clone_url:
         if not ALLOWED_URL.match(clone_url):
@@ -48,7 +65,7 @@ def current_branch(repo: str) -> str:
 
 
 def is_clean(repo: str) -> bool:
-    return _git(repo, "status", "--porcelain").output.strip() == ""
+    return _git(repo, "status", "--porcelain", "--", ".").output.strip() == ""
 
 
 def branch_exists(repo: str, name: str) -> bool:
@@ -67,17 +84,17 @@ def checkout(repo: str, name: str, create: bool = False) -> None:
 
 
 def commit_all(repo: str, message: str) -> str:
-    _git(repo, "add", "-A")
-    if _git(repo, "diff", "--cached", "--name-only").output.strip() == "":
+    _git(repo, "add", "-A", "--", ".")
+    if _git(repo, "diff", "--cached", "--name-only", "--", ".").output.strip() == "":
         raise GitError("Nothing to commit")
-    _git(repo, "commit", "-m", message)
+    _git(repo, "commit", "-m", message, "--", ".")
     return _git(repo, "rev-parse", "--short", "HEAD").output.strip()
 
 
 def committed_diff(repo: str, base: str, branch: str) -> Tuple[List[Tuple[str, str]], str, bool]:
     """Commits and patch of `branch` relative to its merge-base with `base`."""
-    log = _git(repo, "log", "--pretty=format:%h\t%s", "{}..{}".format(base, branch)).output
+    log = _git(repo, "log", "--pretty=format:%h\t%s", "{}..{}".format(base, branch), "--", ".").output
     commits = [tuple(line.split("\t", 1)) for line in log.splitlines() if "\t" in line]
-    patch = _git(repo, "diff", "{}...{}".format(base, branch), limit=MAX_DIFF * 10).output
+    patch = _git(repo, "diff", "{}...{}".format(base, branch), "--", ".", limit=MAX_DIFF * 10).output
     truncated = len(patch) > MAX_DIFF
     return commits, patch[:MAX_DIFF], truncated
