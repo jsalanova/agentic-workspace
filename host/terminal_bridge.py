@@ -11,7 +11,9 @@ import fcntl
 import json
 import os
 import pty
+import itertools
 import re
+import time
 import shutil
 import signal
 import struct
@@ -22,7 +24,8 @@ from typing import Dict, List, Optional, Tuple
 
 import httpx
 import uvicorn
-from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, Query, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 
 ROOT = Path(__file__).resolve().parent.parent
 API = os.environ.get("WORKSPACE_API", "http://127.0.0.1:8000")
@@ -35,6 +38,11 @@ ALLOWED_ORIGINS = {
 CLIS = {"copilot": "copilot", "claude": "claude", "shell": os.environ.get("SHELL", "/bin/zsh")}
 
 app = FastAPI(title="Agentic Workspace terminal bridge")
+app.add_middleware(CORSMiddleware, allow_origins=sorted(ALLOWED_ORIGINS), allow_methods=["GET", "DELETE"])
+
+# sid -> {"pid", "epic", "cli", "started"}; los procesos son líderes de su propio grupo (pty.fork).
+SESSIONS: Dict[int, dict] = {}
+SESSION_IDS = itertools.count(1)
 
 
 def load_mounts() -> List[Tuple[str, str]]:
@@ -66,21 +74,74 @@ def bootstrap_prompt(epic_id: int, title: str) -> str:
     )
 
 
+def kill_group(pid: int, sig: int) -> bool:
+    try:
+        os.killpg(pid, sig)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return False
+
+
 async def reap(pid: int):
-    """Termina el proceso hijo sin bloquear el event loop: SIGHUP, luego SIGKILL si no sale."""
+    """Mata el grupo de procesos sin bloquear el event loop: SIGHUP, luego SIGKILL si no sale."""
     for sig, wait in ((signal.SIGHUP, 3), (signal.SIGKILL, 2)):
-        try:
-            os.kill(pid, sig)
-        except ProcessLookupError:
-            return
+        if not kill_group(pid, sig):
+            break
         for _ in range(wait * 10):
             try:
                 done, _status = os.waitpid(pid, os.WNOHANG)
             except ChildProcessError:
                 return
             if done:
+                kill_group(pid, signal.SIGKILL)  # restos del grupo
                 return
             await asyncio.sleep(0.1)
+    try:
+        os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:
+        pass
+
+
+async def reap_session(info: dict):
+    if info.get("reaped"):  # evita matar un pgid reutilizado tras el waitpid
+        return
+    info["reaped"] = True
+    await reap(info["pid"])
+
+
+def check_origin(request: Request):
+    origin = request.headers.get("origin")
+    if origin and origin not in ALLOWED_ORIGINS:
+        raise HTTPException(403, "Origen no permitido")
+
+
+@app.get("/sessions", dependencies=[Depends(check_origin)])
+def list_sessions():
+    return [{"id": sid, **info} for sid, info in SESSIONS.items()]
+
+
+@app.delete("/sessions/{sid}", dependencies=[Depends(check_origin)])
+async def kill_session(sid: int):
+    info = SESSIONS.get(sid)
+    if not info:
+        raise HTTPException(404, "Sesión no encontrada")
+    await reap_session(info)
+    return {"killed": [sid]}
+
+
+@app.delete("/sessions", dependencies=[Depends(check_origin)])
+async def kill_all_sessions():
+    items = list(SESSIONS.items())
+    await asyncio.gather(*(reap_session(info) for _, info in items))
+    return {"killed": [sid for sid, _ in items]}
+
+
+@app.on_event("shutdown")
+def cleanup():
+    for info in list(SESSIONS.values()):
+        kill_group(info["pid"], signal.SIGKILL)
 
 
 @app.get("/health")
@@ -135,6 +196,9 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
         env = dict(os.environ, TERM="xterm-256color", WORKSPACE_API=API, WORKSPACE_EPIC_ID=str(epic))
         os.execve(binary, argv, env)
 
+    sid = next(SESSION_IDS)
+    SESSIONS[sid] = {"pid": pid, "epic": epic, "cli": cli, "started": time.time()}
+
     def resize(c: int, r: int):
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", r, c, 0, 0))
 
@@ -183,7 +247,7 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
             os.close(fd)
         except OSError:
             pass
-        asyncio.create_task(reap(pid))
+        asyncio.create_task(reap_session(SESSIONS.pop(sid)))
 
 
 if __name__ == "__main__":

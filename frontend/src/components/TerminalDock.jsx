@@ -1,0 +1,76 @@
+import React, { useEffect, useRef, useState } from "react";
+import { motion } from "motion/react";
+import TerminalView, { BRIDGE_HTTP } from "./TerminalView.jsx";
+
+const MIN_H = 160;
+
+export default function TerminalDock({ terms, activeId, open, height, onSelect, onClose, onCloseAll, onNew, onToggle, onHeight }) {
+  const [status, setStatus] = useState({}); // id -> idle | connecting | running
+  const dragging = useRef(false);
+  const running = Object.values(status).filter((s) => s !== "idle").length;
+
+  useEffect(() => {
+    if (!running) return;
+    const warn = (e) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [running]);
+
+  const setOne = (id) => (s) => setStatus((prev) => ({ ...prev, [id]: s }));
+
+  const close = (t) => {
+    if (status[t.id] && status[t.id] !== "idle" && !window.confirm(`La sesión «${t.title}» sigue en ejecución. ¿Matarla?`)) return;
+    setStatus((prev) => { const n = { ...prev }; delete n[t.id]; return n; });
+    onClose(t.id);
+  };
+
+  const closeAll = async () => {
+    if (!window.confirm(`¿Matar las ${terms.length} terminales (y cualquier proceso huérfano del puente)?`)) return;
+    onCloseAll();
+    setStatus({});
+    try { await fetch(`${BRIDGE_HTTP}/sessions`, { method: "DELETE" }); } catch { /* puente apagado */ }
+  };
+
+  const startDrag = (e) => {
+    e.preventDefault();
+    dragging.current = true;
+    const move = (ev) => {
+      if (!dragging.current) return;
+      onHeight(Math.min(window.innerHeight - 160, Math.max(MIN_H, window.innerHeight - ev.clientY)));
+    };
+    const up = () => { dragging.current = false; window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
+  if (!terms.length) return null;
+
+  return (
+    <motion.div className="dock" initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }}
+      style={{ height: open ? height : undefined }}>
+      {open && <div className="dock-resize" onPointerDown={startDrag} title="Arrastra para cambiar el alto" />}
+      <div className="dock-bar">
+        <button className="btn small icon-only" onClick={onToggle} title={open ? "Minimizar" : "Abrir terminales"}>
+          {open ? "⌄" : "⌃"}
+        </button>
+        <div className="dock-tabs">
+          {terms.map((t) => (
+            <div key={t.id} className={`dock-tab ${t.id === activeId ? "active" : ""}`}
+              onClick={() => { onSelect(t.id); if (!open) onToggle(); }}>
+              <span className={`dot ${status[t.id] || "idle"}`} />
+              <span className="dock-tab-title">{t.title}</span>
+              <button className="dock-x" title="Cerrar y matar sesión" onClick={(e) => { e.stopPropagation(); close(t); }}>×</button>
+            </div>
+          ))}
+        </div>
+        <button className="btn small" onClick={onNew} title="Nueva terminal para la épica activa">+ Terminal</button>
+        <button className="btn small danger" onClick={closeAll} title="Matar todas las terminales">Matar todas</button>
+      </div>
+      <div className="dock-body" style={{ display: open ? "flex" : "none" }}>
+        {terms.map((t) => (
+          <TerminalView key={t.id} epicId={t.epicId} visible={open && t.id === activeId} onStatus={setOne(t.id)} />
+        ))}
+      </div>
+    </motion.div>
+  );
+}

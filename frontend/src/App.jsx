@@ -6,6 +6,7 @@ import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { api, subscribeEvents } from "./api.js";
 import ContextView from "./components/ContextView.jsx";
 import EpicView from "./components/EpicView.jsx";
+import TerminalDock from "./components/TerminalDock.jsx";
 import ProjectView from "./components/ProjectView.jsx";
 import ReposView from "./components/ReposView.jsx";
 
@@ -93,6 +94,26 @@ export default function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem("theme") || "main");
 
   const toggleRef = useRef(null);
+  const [terms, setTerms] = useState([]); // sesiones de terminal; viven mientras la app esté abierta
+  const [activeTerm, setActiveTerm] = useState(null);
+  const [dockOpen, setDockOpen] = useState(true);
+  const [dockHeight, setDockHeight] = useState(() => Number(localStorage.getItem("dockHeight")) || 360);
+  const termSeq = useRef(0);
+  const openTerminal = (epic, forceNew = false) => {
+    const existing = terms.find((t) => t.epicId === epic.id);
+    setDockOpen(true);
+    if (existing && !forceNew) return setActiveTerm(existing.id);
+    const n = terms.filter((t) => t.epicId === epic.id).length + 1;
+    const id = ++termSeq.current;
+    setTerms((ts) => [...ts, { id, epicId: epic.id, title: `${epic.title}${n > 1 ? ` (${n})` : ""}` }]);
+    setActiveTerm(id);
+  };
+  const closeTerm = (id) => {
+    const rest = terms.filter((t) => t.id !== id);
+    setTerms(rest);
+    if (activeTerm === id) setActiveTerm(rest.length ? rest[rest.length - 1].id : null);
+  };
+  const setHeight = (h) => { setDockHeight(h); localStorage.setItem("dockHeight", String(h)); };
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("sidebar") === "collapsed");
   useEffect(() => { localStorage.setItem("sidebar", collapsed ? "collapsed" : "expanded"); }, [collapsed]);
 
@@ -145,7 +166,7 @@ export default function App() {
       onOpenEpic={(id) => go(`/project/${route.projectId}/epic/${id}`)} onDeleted={() => go("/")} onError={setError} />;
   } else if (route.page === "epic" && project) {
     content = <EpicView key={route.epicId} epicId={route.epicId} project={project} repos={repos} version={version}
-      onBack={goProject} onDeleted={goProject} onError={setError} />;
+      onBack={goProject} onDeleted={goProject} onOpenTerminal={openTerminal} onError={setError} />;
   } else {
     content = <div className="empty">Selecciona o crea un proyecto para empezar.</div>;
   }
@@ -211,6 +232,13 @@ export default function App() {
             {content}
           </motion.div>
         </AnimatePresence>
+        <TerminalDock terms={terms} activeId={activeTerm} open={dockOpen} height={dockHeight}
+          onSelect={setActiveTerm} onClose={closeTerm} onToggle={() => setDockOpen((o) => !o)} onHeight={setHeight}
+          onCloseAll={() => { setTerms([]); setActiveTerm(null); }}
+          onNew={() => {
+            const t = terms.find((x) => x.id === activeTerm) || terms[0];
+            if (t) openTerminal({ id: t.epicId, title: t.title.replace(/ \(\d+\)$/, "") }, true);
+          }} />
       </main>
 
       <AnimatePresence>
