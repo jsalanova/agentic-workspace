@@ -66,6 +66,23 @@ def bootstrap_prompt(epic_id: int, title: str) -> str:
     )
 
 
+async def reap(pid: int):
+    """Termina el proceso hijo sin bloquear el event loop: SIGHUP, luego SIGKILL si no sale."""
+    for sig, wait in ((signal.SIGHUP, 3), (signal.SIGKILL, 2)):
+        try:
+            os.kill(pid, sig)
+        except ProcessLookupError:
+            return
+        for _ in range(wait * 10):
+            try:
+                done, _status = os.waitpid(pid, os.WNOHANG)
+            except ChildProcessError:
+                return
+            if done:
+                return
+            await asyncio.sleep(0.1)
+
+
 @app.get("/health")
 def health():
     return {"ok": True, "clis": {k: shutil.which(v) is not None for k, v in CLIS.items()}}
@@ -113,6 +130,7 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
 
     pid, fd = pty.fork()
     if pid == 0:
+        os.closerange(3, 1024)
         os.chdir(cwd)
         env = dict(os.environ, TERM="xterm-256color", WORKSPACE_API=API, WORKSPACE_EPIC_ID=str(epic))
         os.execve(binary, argv, env)
@@ -162,14 +180,10 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
         except Exception:
             pass
         try:
-            os.kill(pid, signal.SIGHUP)
-            os.waitpid(pid, 0)
-        except (ProcessLookupError, ChildProcessError):
-            pass
-        try:
             os.close(fd)
         except OSError:
             pass
+        asyncio.create_task(reap(pid))
 
 
 if __name__ == "__main__":

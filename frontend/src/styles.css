@@ -151,9 +151,13 @@ a { color: var(--foam); }
 .sidebar.collapsed .sidebar-footer { align-items: center; }
 
 /* Terminal (xterm.js) */
-.terminal-wrap { flex-direction: column; gap: 10px; flex: 1; min-height: 0; padding: 0 24px 24px; }
+.terminal-wrap { flex-direction: column; gap: 10px; flex: 1; min-height: 0; overflow: hidden; padding: 0 24px 24px; }
 .terminal-bar { display: flex; align-items: center; gap: 10px; }
 .terminal-bar .input { width: auto; }
-.terminal-host { flex: 1; min-height: 420px; background: var(--base); border: 1px solid var(--hl-med); border-radius: 10px; padding: 8px; overflow: hidden; }
-.terminal-host .xterm { height: 100%; }
-.terminal-host .xterm-viewport { background-color: transparent !important; }
+.terminal-host { position: relative; flex: 1 1 0; min-height: 300px; background: var(--base); border: 1px solid var(--hl-med); border-radius: 10px; overflow: hidden; }
+.terminal-inner { position: absolute; inset: 8px; }
+.terminal-inner .xterm { height: 100%; }
+.terminal-inner .xterm-viewport { background-color: transparent !important; }
+.terminal-inner .xterm-viewport::-webkit-scrollbar { width: 8px; }
+.terminal-inner .xterm-viewport::-webkit-scrollbar-track { background: transparent; }
+.terminal-inner .xterm-viewport::-webkit-scrollbar-thumb { background: var(--hl-high); border-radius: 4px; }

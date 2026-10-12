@@ -93,7 +93,7 @@ export default function TerminalView({ epicId, visible }) {
         <span className="desc">{status === "running" ? "● en ejecución" : status === "connecting" ? "conectando…" : "sin sesión"}
           {" · se abre en la carpeta del repo, con el contexto de la épica"}</span>
       </div>
-      <div className="terminal-host" ref={host} />
+      <div className="terminal-host"><div className="terminal-inner" ref={host} /></div>
     </div>
   );
 }
