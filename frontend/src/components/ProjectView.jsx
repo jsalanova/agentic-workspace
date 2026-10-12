@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { api } from "../api.js";
 import KanbanBoard from "./KanbanBoard.jsx";
 import ContextView from "./ContextView.jsx";
@@ -22,8 +23,11 @@ function NewEpic({ project, repos, onClose, onCreated, onError }) {
   };
 
   return (
-    <div className="modal-bg" onClick={onClose}>
-      <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+    <motion.div className="modal-bg" onClick={onClose}
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <motion.form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}
+        initial={{ opacity: 0, y: 24, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 24, scale: 0.97 }} transition={{ type: "spring", stiffness: 380, damping: 30 }}>
         <h2>Nueva épica en {project.name}</h2>
         <label className="field">Título
           <input className="input" autoFocus value={form.title} onChange={set("title")} required />
@@ -43,8 +47,8 @@ function NewEpic({ project, repos, onClose, onCreated, onError }) {
           <button className="btn primary">Crear épica</button>
           <button type="button" className="btn" onClick={onClose}>Cancelar</button>
         </div>
-      </form>
-    </div>
+      </motion.form>
+    </motion.div>
   );
 }
 
@@ -114,10 +118,12 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onD
         </>
       )}
 
-      {creating && (
-        <NewEpic project={project} repos={repos} onError={onError} onClose={() => setCreating(false)}
-          onCreated={(epic) => { setCreating(false); onOpenEpic(epic.id); }} />
-      )}
+      <AnimatePresence>
+        {creating && (
+          <NewEpic project={project} repos={repos} onError={onError} onClose={() => setCreating(false)}
+            onCreated={(epic) => { setCreating(false); onOpenEpic(epic.id); }} />
+        )}
+      </AnimatePresence>
     </>
   );
 }

@@ -20,7 +20,7 @@ body { background: var(--base); color: var(--text); font: 14px/1.5 system-ui, -a
 button, input, textarea, select { font: inherit; color: var(--text); }
 ::selection { background: var(--hl-med); }
 
-.app { display: grid; grid-template-columns: 260px 1fr; height: 100%; }
+.app { display: grid; grid-template-columns: var(--sb, 260px) 1fr; height: 100%; transition: grid-template-columns .25s ease; }
 
 /* Sidebar */
 .sidebar { background: var(--surface); border-right: 1px solid var(--hl-med); padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
@@ -117,3 +117,35 @@ textarea.input.tall { min-height: 240px; }
 .modal h2 { margin: 0 0 12px; color: var(--rose); font-size: 18px; }
 .col-IN_PROGRESS h3 { color: var(--gold); }
 a { color: var(--foam); }
+
+/* Motion */
+.page-transition { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.btn { transition: border-color .15s, background .15s, transform .1s; }
+.btn:active { transform: scale(0.97); }
+.card { transition: border-color .15s, box-shadow .15s; }
+.card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.tab { position: relative; }
+
+/* Theme switch: the new theme is revealed as a growing circle (see toggleTheme in App.jsx) */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) { z-index: 2; }
+.theme-btn { background: none; border: none; cursor: pointer; font-size: 22px; color: var(--iris); padding: 2px; display: flex; }
+.theme-btn:hover { color: var(--rose); }
+
+/* Collapsible sidebar */
+.sidebar { overflow-x: hidden; min-width: 0; transition: padding .25s ease; }
+.sidebar.collapsed { padding: 16px 10px; align-items: center; }
+.brand { gap: 8px; }
+.brand-name { white-space: nowrap; }
+.brand-actions { display: flex; align-items: center; gap: 4px; }
+.sidebar.collapsed .brand { flex-direction: column; }
+.sidebar.collapsed .brand-actions { flex-direction: column; }
+.icon-btn { background: none; border: none; color: var(--subtle); cursor: pointer; padding: 4px; border-radius: 6px; display: flex; }
+.icon-btn:hover { background: var(--hl-low); color: var(--text); }
+.btn.icon-only { width: 40px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; }
+.project-list { display: flex; flex-direction: column; gap: 2px; width: 100%; }
+.sidebar.collapsed .project-item { justify-content: center; padding: 6px 0; }
+.avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--hl-med); display: flex; align-items: center; justify-content: center; font-weight: 700; color: var(--text); }
+.project-item.active .avatar { background: var(--iris); color: var(--base); }
+.sidebar.collapsed .sidebar-footer { align-items: center; }

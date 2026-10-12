@@ -1,4 +1,8 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Classic } from "@theme-toggles/react";
+import "@theme-toggles/react/css/Classic.css";
+import { flushSync } from "react-dom";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { api, subscribeEvents } from "./api.js";
 import ContextView from "./components/ContextView.jsx";
 import EpicView from "./components/EpicView.jsx";
@@ -18,6 +22,21 @@ function parseRoute(hash) {
   return { page: "home" };
 }
 
+const ICONS = {
+  plus: "M12 5v14M5 12h14",
+  collapse: "M15 6l-6 6 6 6",
+  expand: "M9 6l6 6-6 6",
+  repo: "M4 5a2 2 0 012-2h12v15H6a2 2 0 00-2 2zM4 20a2 2 0 012-2h12",
+  book: "M4 4h16v16H4zM8 9h8M8 13h8M8 17h5",
+};
+
+function Icon({ name }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name]} /></svg>
+  );
+}
+
 const go = (path) => { window.location.hash = path; };
 
 function NewProject({ repos, onClose, onCreated, onError }) {
@@ -33,8 +52,11 @@ function NewProject({ repos, onClose, onCreated, onError }) {
   };
 
   return (
-    <div className="modal-bg" onClick={onClose}>
-      <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+    <motion.div className="modal-bg" onClick={onClose}
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <motion.form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}
+        initial={{ opacity: 0, y: 24, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 24, scale: 0.97 }} transition={{ type: "spring", stiffness: 380, damping: 30 }}>
         <h2>Nuevo proyecto</h2>
         {repos.length === 0 ? (
           <p className="muted">Primero registra un repo en la página <a href="#/repos" onClick={onClose}>Repositorios</a>.</p>
@@ -57,8 +79,8 @@ function NewProject({ repos, onClose, onCreated, onError }) {
             </div>
           </>
         )}
-      </form>
-    </div>
+      </motion.form>
+    </motion.div>
   );
 }
 
@@ -69,6 +91,26 @@ export default function App() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const [theme, setTheme] = useState(() => localStorage.getItem("theme") || "main");
+
+  const toggleRef = useRef(null);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("sidebar") === "collapsed");
+  useEffect(() => { localStorage.setItem("sidebar", collapsed ? "collapsed" : "expanded"); }, [collapsed]);
+
+  // Circular reveal from the toggle via the View Transitions API; plain switch as fallback.
+  const toggleTheme = (el) => {
+    const next = theme === "main" ? "dawn" : "main";
+    const apply = () => { document.documentElement.dataset.theme = next; setTheme(next); };
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!document.startViewTransition || reduced || !el) return apply();
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    const t = document.startViewTransition(() => flushSync(apply));
+    t.ready.then(() => document.documentElement.animate(
+      { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+      { duration: 550, easing: "ease-in-out", pseudoElement: "::view-transition-new(root)" },
+    )).catch(() => {});
+  };
   const [version, setVersion] = useState(0); // bumped on every SSE event so views refetch
 
   useEffect(() => {
@@ -91,6 +133,7 @@ export default function App() {
 
   const project = projects.find((p) => p.id === route.projectId);
   const goProject = () => go(`/project/${route.projectId}`);
+  const pageKey = `${route.page}-${route.projectId || ""}-${route.epicId || ""}`;
 
   let content;
   if (route.page === "repos") {
@@ -108,40 +151,75 @@ export default function App() {
   }
 
   return (
-    <div className="app">
-      <aside className="sidebar">
+    <MotionConfig reducedMotion="user">
+    <div className="app" style={{ "--sb": collapsed ? "64px" : "260px" }}>
+      <aside className={`sidebar ${collapsed ? "collapsed" : ""}`}>
         <div className="brand">
-          Agentic Workspace
-          <button className="btn small" onClick={() => setTheme(theme === "main" ? "dawn" : "main")} title="Cambiar tema">
-            {theme === "main" ? "☀" : "☾"}
-          </button>
+          {!collapsed && <span className="brand-name">Agentic Workspace</span>}
+          <div className="brand-actions">
+            <span ref={toggleRef}>
+              <Classic toggled={theme === "main"} toggle={() => toggleTheme(toggleRef.current)} duration={650}
+                className="theme-btn" title="Cambiar tema" placeholder="" />
+            </span>
+            <button className="icon-btn" onClick={() => setCollapsed(!collapsed)}
+              title={collapsed ? "Expandir barra lateral" : "Minimizar barra lateral"}>
+              <Icon name={collapsed ? "expand" : "collapse"} />
+            </button>
+          </div>
         </div>
-        <button className="btn primary" onClick={() => setCreating(true)}>+ Nuevo proyecto</button>
-        <div>
-          {projects.map((p) => (
-            <div key={p.id}
-              className={`project-item ${p.id === route.projectId ? "active" : ""} ${p.status === "ARCHIVED" ? "archived" : ""}`}
-              onClick={() => go(`/project/${p.id}`)}>
-              <span>{p.name}</span>
-              <span className="badge">{p.repo.name}</span>
-            </div>
-          ))}
+        <button className={collapsed ? "btn primary icon-only" : "btn primary"} onClick={() => setCreating(true)} title="Nuevo proyecto">
+          {collapsed ? <Icon name="plus" /> : "+ Nuevo proyecto"}
+        </button>
+        <div className="project-list">
+          <AnimatePresence initial={false}>
+            {projects.map((p) => (
+              <motion.div key={p.id} title={`${p.name} · ${p.repo.name}`}
+                className={`project-item ${p.id === route.projectId ? "active" : ""} ${p.status === "ARCHIVED" ? "archived" : ""}`}
+                layout initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }}
+                whileHover={{ x: collapsed ? 0 : 3 }} whileTap={{ scale: 0.98 }}
+                onClick={() => go(`/project/${p.id}`)}>
+                {collapsed ? (
+                  <span className="avatar">{p.name.charAt(0).toUpperCase()}</span>
+                ) : (
+                  <>
+                    <span>{p.name}</span>
+                    <span className="badge">{p.repo.name}</span>
+                  </>
+                )}
+              </motion.div>
+            ))}
+          </AnimatePresence>
         </div>
         <div className="sidebar-footer">
-          <button className={`btn ${route.page === "repos" ? "active" : ""}`} onClick={() => go("/repos")}>Repositorios</button>
-          <button className={`btn ${route.page === "context" ? "active" : ""}`} onClick={() => go("/context")}>Contexto global</button>
+          <button className={`btn ${collapsed ? "icon-only" : ""} ${route.page === "repos" ? "active" : ""}`}
+            onClick={() => go("/repos")} title="Repositorios">
+            {collapsed ? <Icon name="repo" /> : "Repositorios"}
+          </button>
+          <button className={`btn ${collapsed ? "icon-only" : ""} ${route.page === "context" ? "active" : ""}`}
+            onClick={() => go("/context")} title="Contexto global">
+            {collapsed ? <Icon name="book" /> : "Contexto global"}
+          </button>
         </div>
       </aside>
 
       <main className="main">
-        {error && <div className="error">{error}</div>}
-        {content}
+        {error && <motion.div className="error" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>{error}</motion.div>}
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div key={pageKey} className="page-transition"
+            initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.18 }}>
+            {content}
+          </motion.div>
+        </AnimatePresence>
       </main>
 
-      {creating && (
-        <NewProject repos={repos} onError={setError} onClose={() => setCreating(false)}
-          onCreated={(p) => { setCreating(false); load(); go(`/project/${p.id}`); }} />
-      )}
+      <AnimatePresence>
+        {creating && (
+          <NewProject repos={repos} onError={setError} onClose={() => setCreating(false)}
+            onCreated={(p) => { setCreating(false); load(); go(`/project/${p.id}`); }} />
+        )}
+      </AnimatePresence>
     </div>
+    </MotionConfig>
   );
 }

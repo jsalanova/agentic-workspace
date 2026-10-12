@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { api } from "../api.js";
 import KanbanBoard from "./KanbanBoard.jsx";
 import GitView from "./GitView.jsx";
@@ -131,7 +132,9 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
       {tab === "details" && <Details key={epic.updated_at} epic={epic} project={project} repos={repos} onError={onError} />}
       {tab === "agent" && <AgentContext epicId={epic.id} version={version} onError={onError} />}
 
-      {taskId && <TaskDrawer taskId={taskId} tasks={allTasks} version={version} onClose={() => setTaskId(null)} onError={onError} />}
+      <AnimatePresence>
+        {taskId && <TaskDrawer key="drawer" taskId={taskId} tasks={allTasks} version={version} onClose={() => setTaskId(null)} onError={onError} />}
+      </AnimatePresence>
     </>
   );
 }

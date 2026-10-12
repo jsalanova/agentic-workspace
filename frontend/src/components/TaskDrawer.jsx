@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { motion } from "motion/react";
 import { api } from "../api.js";
 
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
@@ -51,8 +52,11 @@ export default function TaskDrawer({ taskId, tasks, version, onClose, onError })
   const others = tasks.filter((t) => t.id !== task.id);
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="drawer" onClick={(e) => e.stopPropagation()}>
+    <motion.div className="overlay" onClick={onClose}
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <motion.div className="drawer" onClick={(e) => e.stopPropagation()}
+        initial={{ x: 80, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 80, opacity: 0 }}
+        transition={{ type: "spring", stiffness: 380, damping: 36 }}>
         <div className="row" style={{ justifyContent: "space-between" }}>
           <h2>#{task.id} · {task.status}</h2>
           <button className="btn small" onClick={onClose}>✕</button>
@@ -95,7 +99,7 @@ export default function TaskDrawer({ taskId, tasks, version, onClose, onError })
           <input className="input" placeholder="Añadir nota…" value={note} onChange={(e) => setNote(e.target.value)} />
           <button className="btn">Enviar</button>
         </form>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }
