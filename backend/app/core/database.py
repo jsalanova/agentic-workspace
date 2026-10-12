@@ -1,7 +1,7 @@
 import os
 from typing import Iterator
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -33,10 +33,24 @@ engine = _make_engine(settings.database_url)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 
+def _add_missing_columns() -> None:
+    """Tiny migration step: create_all never alters existing tables, so add new nullable columns."""
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            existing = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name not in existing:
+                    ctype = col.type.compile(engine.dialect)
+                    conn.execute(text("ALTER TABLE {} ADD COLUMN {} {}".format(table.name, col.name, ctype)))
+
+
 def init_db() -> None:
     import app.modules.kanban.models  # noqa: F401  (registers tables)
+    import app.modules.workspace.models  # noqa: F401
 
     Base.metadata.create_all(engine)
+    _add_missing_columns()
 
 
 def get_db() -> Iterator[Session]:

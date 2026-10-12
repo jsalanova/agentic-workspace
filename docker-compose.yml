@@ -5,6 +5,7 @@ services:
       - "${WORKSPACE_PORT:-8000}:8000"
     environment:
       WORKSPACE_DATABASE_URL: sqlite:////data/workspace.db
+      WORKSPACE_PROJECTS_DIR: /projects
     volumes:
       - workspace-data:/data
       - ./projects:/projects

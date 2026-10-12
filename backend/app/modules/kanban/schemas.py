@@ -111,6 +111,7 @@ class TaskOut(ORM):
     acceptance_criteria: List[str]
     depends_on: List[int]
     branch: Optional[str]
+    base_branch: Optional[str]
     blocked_reason: Optional[str]
     created_at: datetime
     updated_at: datetime

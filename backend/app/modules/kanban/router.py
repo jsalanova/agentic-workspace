@@ -9,6 +9,7 @@ from app.core.database import get_db
 from app.core.events import bus
 from app.modules.kanban import schemas, service
 from app.modules.kanban.models import Project, ProjectStatus, Task, TaskStatus
+from app.modules.workspace import service as workspace_service
 
 router = APIRouter(prefix="/api")
 
@@ -160,7 +161,10 @@ def delete_task(task_id: int, db: Session = Depends(get_db)):
 def change_status(task_id: int, body: schemas.StatusChange, db: Session = Depends(get_db)):
     """Move a task between columns. Cannot set DONE (use approve). IN_PROGRESS needs all dependencies DONE.
     BLOCKED needs a reason. When finished, move to IN_REVIEW and wait for human approval."""
-    task = _call(service.change_status, db, _call(service.get_task, db, task_id), body)
+    task = _call(service.get_task, db, task_id)
+    if body.status == TaskStatus.IN_REVIEW and task.status != TaskStatus.IN_REVIEW:
+        _call(workspace_service.verify_for_review, db, task)
+    task = _call(service.change_status, db, task, body)
     _emit("task.status_changed", task.project_id, id=task.id, status=task.status.value)
     return task
 

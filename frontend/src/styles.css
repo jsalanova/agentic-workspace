@@ -54,7 +54,7 @@ label.field { display: flex; flex-direction: column; gap: 4px; color: var(--subt
 .tab { background: none; border: none; padding: 6px 12px; border-radius: 8px; cursor: pointer; color: var(--subtle); }
 .tab.active { background: var(--overlay); color: var(--foam); }
 .empty { margin: auto; color: var(--muted); text-align: center; }
-.error { background: var(--overlay); border-left: 3px solid var(--love); color: var(--love); padding: 8px 12px; margin: 12px 24px 0; border-radius: 4px; }
+.error { white-space: pre-wrap; max-height: 160px; overflow: auto; background: var(--overlay); border-left: 3px solid var(--love); color: var(--love); padding: 8px 12px; margin: 12px 24px 0; border-radius: 4px; }
 
 /* Board */
 .board { display: grid; grid-template-columns: repeat(5, minmax(180px, 1fr)); gap: 12px; padding: 16px 24px; overflow: auto; flex: 1; align-items: start; }
@@ -88,5 +88,10 @@ label.field { display: flex; flex-direction: column; gap: 4px; color: var(--subt
 .context textarea.input { min-height: 240px; }
 .combined { background: var(--base); border: 1px solid var(--hl-med); padding: 12px; border-radius: 8px; white-space: pre-wrap; font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--subtle); }
 h4 { margin: 0 0 6px; color: var(--iris); }
+.badge.ok { color: var(--foam); } .badge.fail { color: var(--love); }
+.run { cursor: pointer; padding: 6px 0; border-bottom: 1px solid var(--hl-low); }
+pre.combined { max-height: 260px; overflow: auto; margin: 6px 0; }
+.diff .add { color: var(--foam); } .diff .del { color: var(--love); }
+code { font-family: ui-monospace, Menlo, monospace; color: var(--gold); }
 .live { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
 .live.on { background: var(--foam); }

@@ -27,6 +27,13 @@ export const api = {
   setStatus: (id, status, reason) => request("PATCH", `/api/tasks/${id}/status`, { status, reason }),
   approve: (id) => request("POST", `/api/tasks/${id}/approve`),
   addNote: (id, content) => request("POST", `/api/tasks/${id}/notes`, { content, author: "human" }),
+  workspace: (pid) => request("GET", `/api/projects/${pid}/workspace`),
+  saveWorkspace: (pid, b) => request("PUT", `/api/projects/${pid}/workspace`, b),
+  branch: (id) => request("POST", `/api/tasks/${id}/branch`),
+  commit: (id, message) => request("POST", `/api/tasks/${id}/commit`, { message }),
+  diff: (id) => request("GET", `/api/tasks/${id}/diff`),
+  verify: (id) => request("POST", `/api/tasks/${id}/verify`),
+  commands: (pid, taskId) => request("GET", `/api/projects/${pid}/commands${taskId ? `?task_id=${taskId}` : ""}`),
   globalContext: () => request("GET", "/api/context"),
   saveGlobalContext: (content) => request("PUT", "/api/context", { content }),
   projectContext: (id) => request("GET", `/api/projects/${id}/context`),
@@ -36,7 +43,7 @@ export const api = {
 const EVENT_TYPES = [
   "project.created", "project.updated", "project.deleted",
   "task.created", "task.updated", "task.deleted", "task.status_changed", "task.note_added",
-  "context.updated",
+  "context.updated", "workspace.updated",
 ];
 
 // Subscribes to the SSE stream; EventSource reconnects automatically.

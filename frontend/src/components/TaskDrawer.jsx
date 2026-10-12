@@ -8,6 +8,9 @@ export default function TaskDrawer({ taskId, tasks, version, onClose, onError })
   const [form, setForm] = useState(null);
   const [note, setNote] = useState("");
   const [reload, setReload] = useState(0);
+  const [diff, setDiff] = useState(null);
+  const [verif, setVerif] = useState(null);
+  const [commitMsg, setCommitMsg] = useState("");
 
   useEffect(() => {
     api.task(taskId).then((t) => {
@@ -85,6 +88,47 @@ export default function TaskDrawer({ taskId, tasks, version, onClose, onError })
           )}
           <button className="btn danger" onClick={remove}>Eliminar</button>
         </div>
+
+        <h4>Git y verificación</h4>
+        <div className="meta" style={{ marginBottom: 8 }}>
+          {task.branch ? <span>🌿 <b>{task.branch}</b> ← {task.base_branch}</span> : <span>Sin rama todavía</span>}
+        </div>
+        <div className="row" style={{ marginBottom: 8 }}>
+          <button className="btn small" onClick={() => run(async () => { await api.branch(task.id); setReload((r) => r + 1); })}>
+            {task.branch ? "Cambiar a la rama" : "Crear rama"}
+          </button>
+          <button className="btn small" disabled={!task.branch} onClick={() => run(async () => setDiff(await api.diff(task.id)))}>Ver diff</button>
+          <button className="btn small" onClick={() => run(async () => setVerif(await api.verify(task.id)))}>Verificar</button>
+        </div>
+        <form className="row" style={{ marginBottom: 12 }} onSubmit={(e) => {
+          e.preventDefault();
+          if (!commitMsg.trim()) return;
+          run(async () => { await api.commit(task.id, commitMsg.trim()); setCommitMsg(""); setDiff(null); });
+        }}>
+          <input className="input" placeholder="Mensaje de commit…" value={commitMsg} onChange={(e) => setCommitMsg(e.target.value)} />
+          <button className="btn small" disabled={!task.branch}>Commit</button>
+        </form>
+        {verif && (
+          <div style={{ marginBottom: 12 }}>
+            <span className={`badge ${verif.exit_code === 0 ? "ok" : "fail"}`}>
+              verificación {verif.exit_code === 0 ? "OK" : `falló (${verif.exit_code})`} · {verif.duration_ms} ms
+            </span>
+            {verif.output && <pre className="combined">{verif.output}</pre>}
+          </div>
+        )}
+        {diff && (
+          <div style={{ marginBottom: 12 }}>
+            <div className="meta">
+              {diff.commits.length} commit(s){diff.uncommitted_changes && " · hay cambios sin commit"}{diff.truncated && " · diff truncado"}
+            </div>
+            {diff.commits.map((c) => <div key={c.sha} className="meta"><code>{c.sha}</code> {c.subject}</div>)}
+            <pre className="combined diff">
+              {diff.diff.split("\n").map((l, i) => (
+                <div key={i} className={l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : ""}>{l || " "}</div>
+              ))}
+            </pre>
+          </div>
+        )}
 
         <h4>Notas de ejecución</h4>
         {task.notes.length === 0 && <p style={{ color: "var(--muted)" }}>Sin notas todavía.</p>}

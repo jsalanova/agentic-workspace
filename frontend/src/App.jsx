@@ -3,6 +3,7 @@ import { api, subscribeEvents } from "./api.js";
 import Board from "./components/Board.jsx";
 import ContextView from "./components/ContextView.jsx";
 import TaskDrawer from "./components/TaskDrawer.jsx";
+import WorkspaceView from "./components/WorkspaceView.jsx";
 
 export default function App() {
   const [projects, setProjects] = useState([]);
@@ -105,6 +106,7 @@ export default function App() {
                 <div className="tabs">
                   <button className={`tab ${tab === "board" ? "active" : ""}`} onClick={() => setTab("board")}>Tablero</button>
                   <button className={`tab ${tab === "context" ? "active" : ""}`} onClick={() => setTab("context")}>Contexto</button>
+                  <button className={`tab ${tab === "workspace" ? "active" : ""}`} onClick={() => setTab("workspace")}>Workspace</button>
                 </div>
                 <button className="btn small" onClick={toggleArchive}>
                   {project.status === "ARCHIVED" ? "Reactivar" : "Archivar"}
@@ -114,6 +116,8 @@ export default function App() {
             </div>
             {tab === "board" ? (
               <Board board={board} projectId={project.id} onOpen={setTaskId} onError={setError} />
+            ) : tab === "workspace" ? (
+              <WorkspaceView projectId={project.id} version={version} onError={setError} />
             ) : (
               <ContextView projectId={project.id} onError={setError} version={version} />
             )}

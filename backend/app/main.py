@@ -6,6 +6,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.core.database import init_db
 from app.modules.kanban.router import router as kanban_router
+from app.modules.workspace.router import router as workspace_router
 
 
 @asynccontextmanager
@@ -25,6 +26,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.include_router(kanban_router)
+app.include_router(workspace_router)
 
 
 @app.get("/api/health", tags=["meta"])
