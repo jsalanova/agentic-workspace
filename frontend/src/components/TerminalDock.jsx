@@ -3,10 +3,12 @@ import { motion } from "motion/react";
 import TerminalView, { BRIDGE_HTTP } from "./TerminalView.jsx";
 
 const MIN_H = 160;
+const BAR_H = 49;
 
 export default function TerminalDock({ terms, activeId, open, height, onSelect, onClose, onCloseAll, onNew, onToggle, onHeight }) {
   const [status, setStatus] = useState({}); // id -> idle | connecting | running
   const dragging = useRef(false);
+  const [isDragging, setIsDragging] = useState(false);
   const running = Object.values(status).filter((s) => s !== "idle").length;
 
   useEffect(() => {
@@ -34,11 +36,12 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
   const startDrag = (e) => {
     e.preventDefault();
     dragging.current = true;
+    setIsDragging(true);
     const move = (ev) => {
       if (!dragging.current) return;
       onHeight(Math.min(window.innerHeight - 160, Math.max(MIN_H, window.innerHeight - ev.clientY)));
     };
-    const up = () => { dragging.current = false; window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+    const up = () => { dragging.current = false; setIsDragging(false); window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
@@ -46,12 +49,13 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
   if (!terms.length) return null;
 
   return (
-    <motion.div className="dock" initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }}
-      style={{ height: open ? height : undefined }}>
+    <motion.div className="dock" initial={{ y: 40, opacity: 0, height: open ? height : BAR_H }}
+      animate={{ y: 0, opacity: 1, height: open ? height : BAR_H }}
+      transition={isDragging ? { duration: 0 } : { type: "spring", stiffness: 320, damping: 34 }}>
       {open && <div className="dock-resize" onPointerDown={startDrag} title="Arrastra para cambiar el alto" />}
       <div className="dock-bar">
         <button className="btn small icon-only" onClick={onToggle} title={open ? "Minimizar" : "Abrir terminales"}>
-          {open ? "⌄" : "⌃"}
+          <motion.span style={{ display: "inline-block" }} animate={{ rotate: open ? 0 : 180 }}>⌄</motion.span>
         </button>
         <div className="dock-tabs">
           {terms.map((t) => (
@@ -66,9 +70,9 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
         <button className="btn small" onClick={onNew} title="Nueva terminal para la épica activa">+ Terminal</button>
         <button className="btn small danger" onClick={closeAll} title="Matar todas las terminales">Matar todas</button>
       </div>
-      <div className="dock-body" style={{ display: open ? "flex" : "none" }}>
+      <div className="dock-body">
         {terms.map((t) => (
-          <TerminalView key={t.id} epicId={t.epicId} visible={open && t.id === activeId} onStatus={setOne(t.id)} />
+          <TerminalView key={t.id} epicId={t.epicId} visible={t.id === activeId} active={open} onStatus={setOne(t.id)} />
         ))}
       </div>
     </motion.div>

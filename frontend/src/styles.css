@@ -163,8 +163,8 @@ a { color: var(--foam); }
 .terminal-inner .xterm-viewport::-webkit-scrollbar-thumb { background: var(--hl-high); border-radius: 4px; }
 
 /* Dock de terminales */
-.dock { position: relative; display: flex; flex-direction: column; flex: none; background: var(--surface); border-top: 1px solid var(--hl-med); min-height: 0; }
-.dock-resize { position: absolute; top: -3px; left: 0; right: 0; height: 6px; cursor: ns-resize; z-index: 5; }
+.dock { position: relative; display: flex; flex-direction: column; flex: none; overflow: hidden; background: var(--surface); border-top: 1px solid var(--hl-med); min-height: 0; }
+.dock-resize { position: absolute; top: 0; left: 0; right: 0; height: 6px; cursor: ns-resize; z-index: 5; }
 .dock-resize:hover { background: var(--iris, #c4a7e7); opacity: .5; }
 .dock-bar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; flex: none; }
 .dock-tabs { display: flex; gap: 6px; flex: 1; overflow-x: auto; }
