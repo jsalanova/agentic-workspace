@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import TerminalView, { BRIDGE_HTTP } from "./TerminalView.jsx";
 
 const MIN_H = 160;
-const BAR_H = 49;
+const BAR_H = 47;
 
 export default function TerminalDock({ terms, activeId, open, height, onSelect, onClose, onCloseAll, onNew, onToggle, onHeight }) {
   const [status, setStatus] = useState({}); // id -> idle | connecting | running

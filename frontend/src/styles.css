@@ -153,7 +153,7 @@ a { color: var(--foam); }
 /* Terminal (xterm.js) */
 .terminal-wrap { flex-direction: column; gap: 10px; flex: 1; min-height: 0; overflow: hidden; padding: 0 24px 24px; }
 .terminal-bar { display: flex; align-items: center; gap: 10px; }
-.terminal-bar .input { width: auto; }
+.terminal-bar .input { width: auto; padding: 3px 8px; font-size: 12px; }
 .terminal-host { position: relative; flex: 1 1 0; min-height: 80px; background: var(--base); border: 1px solid var(--hl-med); border-radius: 10px; overflow: hidden; }
 .terminal-inner { position: absolute; inset: 8px; }
 .terminal-inner .xterm { height: 100%; }
@@ -166,7 +166,7 @@ a { color: var(--foam); }
 .dock { position: relative; display: flex; flex-direction: column; flex: none; overflow: hidden; background: var(--surface); border-top: 1px solid var(--hl-med); min-height: 0; }
 .dock-resize { position: absolute; top: 0; left: 0; right: 0; height: 6px; cursor: ns-resize; z-index: 5; }
 .dock-resize:hover { background: var(--iris, #c4a7e7); opacity: .5; }
-.dock-bar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; flex: none; }
+.dock-bar { display: flex; align-items: center; gap: 8px; padding: 5px 12px; flex: none; }
 .dock-tabs { display: flex; gap: 6px; flex: 1; overflow-x: auto; }
 .dock-tab { display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; border-radius: 8px; border: 1px solid var(--hl-med); color: var(--subtle); cursor: pointer; white-space: nowrap; max-width: 220px; }
 .dock-tab.active { background: var(--overlay); color: var(--text); }
@@ -176,5 +176,5 @@ a { color: var(--foam); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
 .dot.running { background: var(--foam, #9ccfd8); }
 .dot.connecting { background: var(--gold, #f6c177); }
-.dock-body { flex: 1; min-height: 0; flex-direction: column; }
-.dock-body .terminal-wrap { padding: 0 12px 12px; }
+.dock-body { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+.dock-body .terminal-wrap { padding: 0 12px 10px; gap: 6px; }

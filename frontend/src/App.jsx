@@ -97,7 +97,7 @@ export default function App() {
   const [terms, setTerms] = useState([]); // sesiones de terminal; viven mientras la app esté abierta
   const [activeTerm, setActiveTerm] = useState(null);
   const [dockOpen, setDockOpen] = useState(true);
-  const [dockHeight, setDockHeight] = useState(() => Number(localStorage.getItem("dockHeight")) || 360);
+  const [dockHeight, setDockHeight] = useState(() => Math.max(320, Number(localStorage.getItem("dockHeight")) || 520));
   const termSeq = useRef(0);
   const openTerminal = (epic, forceNew = false) => {
     const existing = terms.find((t) => t.epicId === epic.id);
