@@ -15,7 +15,7 @@ const themeColors = () => ({
 });
 
 // Un panel = una sesión (un pty en el host). Al desmontarse cierra el WebSocket y el puente mata el proceso.
-export default function TerminalView({ epicId, mode = "executor", visible, active = true, onStatus }) {
+export default function TerminalView({ epicId, mode = "executor", visible, active = true, onStatus, registerSend }) {
   const host = useRef(null);
   const term = useRef(null);
   const fit = useRef(null);
@@ -79,6 +79,18 @@ export default function TerminalView({ epicId, mode = "executor", visible, activ
   useEffect(() => {
     if (visible && fit.current) requestAnimationFrame(() => { fit.current.fit(); if (active) term.current.focus(); });
   }, [visible, active]);
+
+  useEffect(() => {
+    // Escribe texto en el pty como si lo tecleara el usuario y lo envía con Enter.
+    registerSend?.((text) => {
+      const ws = socket.current;
+      if (!ws || ws.readyState !== 1) return false;
+      ws.send(JSON.stringify({ type: "input", data: text }));
+      setTimeout(() => ws.readyState === 1 && ws.send(JSON.stringify({ type: "input", data: "\r" })), 200);
+      term.current?.focus();
+      return true;
+    });
+  }, []);
 
   const stop = () => { socket.current?.close(); updateStatus("idle"); };
   const label = { running: "● en ejecución", connecting: "conectando…", idle: "sin sesión" }[status];

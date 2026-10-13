@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
+import SkillMenu from "./SkillMenu.jsx";
 import ModeMenu from "./ModeMenu.jsx";
 import TerminalView, { BRIDGE_HTTP } from "./TerminalView.jsx";
 import { modeOf } from "../modes.js";
@@ -9,6 +10,7 @@ const BAR_H = 47;
 
 export default function TerminalDock({ terms, activeId, open, height, onSelect, onClose, onCloseAll, onNew, onToggle, onHeight }) {
   const [status, setStatus] = useState({}); // id -> idle | connecting | running
+  const senders = useRef({});
   const dragging = useRef(false);
   const [isDragging, setIsDragging] = useState(false);
   const running = Object.values(status).filter((s) => s !== "idle").length;
@@ -21,6 +23,12 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
   }, [running]);
 
   const setOne = (id) => (s) => setStatus((prev) => ({ ...prev, [id]: s }));
+
+  const active = terms.find((t) => t.id === activeId);
+  const applySkill = (name) => {
+    const ok = senders.current[activeId]?.(`Aplica la skill ${name}: léela con \`aw skill ${name}\` y síguela para esta tarea.`);
+    if (!ok) window.alert("La terminal activa no tiene una sesión en ejecución.");
+  };
 
   const close = (t) => {
     if (status[t.id] && status[t.id] !== "idle" && !window.confirm(`La sesión «${t.title}» sigue en ejecución. ¿Matarla?`)) return;
@@ -70,12 +78,14 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
             </div>
           ))}
         </div>
+        {active && <SkillMenu epicId={active.epicId} disabled={(status[active.id] || "idle") !== "running" || !open} onPick={applySkill} />}
         <ModeMenu up label="+ Terminal" title="Nueva terminal para la épica activa" onPick={onNew} />
         <button className="btn small danger" onClick={closeAll} title="Matar todas las terminales">Matar todas</button>
       </div>
       <div className="dock-body">
         {terms.map((t) => (
-          <TerminalView key={t.id} epicId={t.epicId} mode={t.mode} visible={t.id === activeId} active={open} onStatus={setOne(t.id)} />
+          <TerminalView key={t.id} epicId={t.epicId} mode={t.mode} visible={t.id === activeId} active={open} onStatus={setOne(t.id)}
+            registerSend={(fn) => { senders.current[t.id] = fn; }} />
         ))}
       </div>
     </motion.div>

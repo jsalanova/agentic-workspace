@@ -208,3 +208,8 @@ a { color: var(--foam); }
 .epic-actions { flex-shrink: 0; }
 .epic-topbar .tabs { flex-wrap: wrap; }
 .tab { white-space: nowrap; }
+
+.mode-menu { max-width: calc(100vw - 24px); }
+.modal.skill-picker { width: min(560px, 94%); }
+.skill-picker-list { margin-top: 10px; max-height: 55vh; overflow-y: auto; }
+.skill-picker .mode-item { border: 1px solid var(--hl-low); margin-bottom: 6px; }
