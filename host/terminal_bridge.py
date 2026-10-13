@@ -86,8 +86,17 @@ TMUX_SETUP = [  # opciones globales del servidor aislado; la UI es xterm.js, as�
 ]
 
 
+SECRET_NAME = re.compile(r"(TOKEN|SECRET|PASSW|PASSWD|API_?KEY|CREDENTIAL|PRIVATE|_KEY$|^AWS_|^NPM_CONFIG_)", re.I)
+CLI_ENV_KEEP = re.compile(r"^(COPILOT_|GH_TOKEN$|GITHUB_TOKEN$|ANTHROPIC_|CLAUDE_)")  # credenciales de los propios CLIs
+
+
+def agent_env() -> dict:
+    """Entorno del agente: el del bridge sin variables que parezcan secretos (salvo las de Copilot/Claude)."""
+    return {k: v for k, v in os.environ.items() if CLI_ENV_KEEP.match(k) or not SECRET_NAME.search(k)}
+
+
 def tmux_env() -> dict:
-    env = dict(os.environ, TERM="xterm-256color")
+    env = dict(agent_env(), TERM="xterm-256color")
     env.pop("TMUX", None)  # por si el bridge se lanzó desde dentro de tu tmux
     env.pop("TMUX_PANE", None)
     return env
@@ -119,10 +128,11 @@ def tmux_kill(name: str):
     tmux_run("kill-session", "-t", f"={name}")
 
 
+NET_DENY = ["shell(curl:*)", "shell(wget:*)", "shell(nc:*)"]  # el agente usa `aw`, no la API a mano (p. ej. verify_command)
 READ_ONLY_DENY = ["write", "shell(git commit:*)", "shell(git push:*)", "shell(git checkout:*)",
-                  "shell(git reset:*)", "shell(rm:*)", "shell(sudo:*)"]
+                  "shell(git reset:*)", "shell(rm:*)", "shell(sudo:*)"] + NET_DENY
 DESTRUCTIVE_DENY = ["shell(git push:*)", "shell(git reset --hard:*)", "shell(git clean:*)", "shell(git branch -D:*)",
-                    "shell(git checkout:*)", "shell(git switch:*)", "shell(rm -rf:*)", "shell(sudo:*)"]
+                    "shell(git checkout:*)", "shell(git switch:*)", "shell(rm -rf:*)", "shell(sudo:*)"] + NET_DENY
 MODES = {  # modo -> flags --deny-tool de Copilot (aw aplica además su propia lista por modo)
     "executor": DESTRUCTIVE_DENY,
     "planner": READ_ONLY_DENY,
