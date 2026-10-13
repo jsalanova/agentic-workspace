@@ -134,6 +134,8 @@ def cmd_skill(a):
         return
     d = call("GET", f"/api/skills/{a.name}")
     print(d["body"])
+    print("\nKnowledge base: before a design or structural decision while applying this skill, "
+          "run `aw search \"<question>\"` (team guides, design-pattern guides, other epics' documents).")
     if d["file_paths"]:
         print("\nReferences (read them on demand with `aw skill %s <name>`):" % a.name)
         for p in d["file_paths"]:

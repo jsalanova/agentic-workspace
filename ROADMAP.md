@@ -11,6 +11,12 @@ Nada activo. Siguiente candidato: validar con un agente real (ver TODO).
 ### Validación
 - Probar de punta a punta con una tarea real: Planificador → tareas → Ejecutor → Revisor, los denies de Copilot por modo, el entorno filtrado, las skills `aw-*` y las sesiones tmux.
 
+### RAG en el flujo del agente
+- Hecho: `aw skill <nombre>` añade siempre un recordatorio de `aw search` al final (cubre `solid` y cualquier skill importada sin editarla); `aw-apply` y `aw-tdd` (ejecución) lo piden antes de decidir estructura; `aw-design` y `aw-spec` piden consultar `aw search` (y justificar los patrones elegidos) y los 4 prompts de modo lo recomiendan, con cita en Reviewer y Researcher y `aw note` en Executor.
+- Hecho: «Design check» obligatorio por tarea (¿SOLID? ¿encaja algún patrón?, con `aw search`) en `aw-tdd` (REFACTOR) y `aw-apply` (self-review y reviewer de calidad); el Executor lo anota con `aw note` y el Reviewer lo exige. Posible endurecimiento: que `aw review` avise o bloquee si falta la nota.
+- Pendiente: comprobar con un agente real que lo usa y que las guías le sirven; decidir qué más indexar (ADRs, convenciones del equipo, código, referencias de `solid`).
+- Opcional: sugerir resultados en `aw context`/`aw next`. Evitar duplicar contenido: la skill dice cuándo y por qué usar un patrón (`solid/references/design-patterns.md`), el RAG da el detalle.
+
 ### Seguridad
 - Revisar el contenedor: si corre como root y si el monorepo puede montarse de solo lectura salvo para git.
 - Decidir quién puede fijar `verify_command` (se ejecuta con shell).
