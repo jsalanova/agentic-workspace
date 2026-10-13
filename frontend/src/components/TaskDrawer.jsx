@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { api } from "../api.js";
+import AutoTextarea from "./AutoTextarea.jsx";
 import SkillSelect from "./SkillSelect.jsx";
 
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
@@ -58,16 +59,17 @@ export default function TaskDrawer({ taskId, tasks, version, onClose, onError })
       <motion.div className="drawer" onClick={(e) => e.stopPropagation()}
         initial={{ x: 80, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 80, opacity: 0 }}
         transition={{ type: "spring", stiffness: 380, damping: 36 }}>
-        <div className="row" style={{ justifyContent: "space-between" }}>
+        <div className="drawer-head">
           <h2>#{task.id} · {task.status}</h2>
           <button className="btn small" onClick={onClose}>✕</button>
         </div>
+        <div className="drawer-body">
         {task.blocked_reason && <p className="blocked-reason">Bloqueada: {task.blocked_reason}</p>}
 
         <label className="field">Título<input className="input" value={form.title} onChange={set("title")} /></label>
-        <label className="field">Descripción<textarea className="input" value={form.description} onChange={set("description")} /></label>
+        <label className="field">Descripción<AutoTextarea value={form.description} onChange={set("description")} minHeight={180} /></label>
         <label className="field">Criterios de aceptación (uno por línea)
-          <textarea className="input" value={form.criteria} onChange={set("criteria")} />
+          <AutoTextarea value={form.criteria} onChange={set("criteria")} minHeight={140} />
         </label>
         <div className="row">
           <label className="field">Prioridad
@@ -80,14 +82,6 @@ export default function TaskDrawer({ taskId, tasks, version, onClose, onError })
               placeholder={others.slice(0, 3).map((t) => t.id).join(", ")} />
           </label>
         </div>
-        <div className="row" style={{ marginBottom: 20 }}>
-          <button className="btn primary" onClick={save}>Guardar</button>
-          {task.status === "IN_REVIEW" && (
-            <button className="btn good" onClick={() => run(() => api.approve(task.id))}>Aprobar</button>
-          )}
-          <button className="btn danger" onClick={remove}>Eliminar</button>
-        </div>
-
         <h4>Skills de la tarea</h4>
         <SkillSelect version={version} onError={onError} inheritHint
           load={() => api.taskSkills(task.id)} save={(ids) => api.setTaskSkills(task.id, ids)} />
@@ -104,6 +98,15 @@ export default function TaskDrawer({ taskId, tasks, version, onClose, onError })
           <input className="input" placeholder="Añadir nota…" value={note} onChange={(e) => setNote(e.target.value)} />
           <button className="btn">Enviar</button>
         </form>
+        </div>
+        <div className="drawer-footer">
+          <button className="btn primary" onClick={save}>Guardar</button>
+          {task.status === "IN_REVIEW" && (
+            <button className="btn good" onClick={() => run(() => api.approve(task.id))}>Aprobar</button>
+          )}
+          <button className="btn danger" onClick={remove}>Eliminar</button>
+        </div>
+
       </motion.div>
     </motion.div>
   );

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { api } from "../api.js";
 import SkillEditor from "./SkillEditor.jsx";
@@ -28,10 +28,20 @@ export default function SkillsView({ version, onError }) {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(undefined); // undefined = cerrado, null = nueva, skill = abrir
   const [readOnly, setReadOnly] = useState(false);
+  const [q, setQ] = useState("");
+  const [src, setSrc] = useState("");
   const open = (s, ro) => { setReadOnly(ro); setEditing(s); };
 
   const load = () => api.skills().then(setSkills).catch((e) => onError(e.message));
   useEffect(() => { load(); }, [version]);
+
+  const sources = useMemo(() => [...new Set(skills.map((s) => s.source).filter(Boolean))].sort(), [skills]);
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return skills.filter((s) =>
+      (!t || `${s.name} ${s.description || ""} ${s.source || ""}`.toLowerCase().includes(t)) &&
+      (!src || (src === "__manual" ? !s.source : s.source === src)));
+  }, [skills, q, src]);
 
   const importUrl = async (e) => {
     e.preventDefault();
@@ -63,8 +73,21 @@ export default function SkillsView({ version, onError }) {
           <button className="btn primary" disabled={busy}>{busy ? "Importando…" : "Importar"}</button>
         </div>
       </form>
+      {skills.length > 0 && (
+        <div className="row filter-bar">
+          <input className="input grow" type="search" value={q} onChange={(e) => setQ(e.target.value)}
+            placeholder="Filtrar por nombre, descripción u origen…" />
+          <select className="input" style={{ width: "auto" }} value={src} onChange={(e) => setSrc(e.target.value)}>
+            <option value="">Todos los orígenes</option>
+            <option value="__manual">Creadas a mano</option>
+            {sources.map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+          <span className="muted">{shown.length} / {skills.length}</span>
+        </div>
+      )}
       {skills.length === 0 && <p className="muted">Aún no hay skills.</p>}
-      {skills.map((s) => <SkillCard key={s.id} skill={s} onOpen={open} onDelete={remove} />)}
+      {skills.length > 0 && shown.length === 0 && <p className="muted">Ninguna skill coincide con el filtro.</p>}
+      {shown.map((s) => <SkillCard key={s.id} skill={s} onOpen={open} onDelete={remove} />)}
       <AnimatePresence>
         {editing !== undefined && (
           <SkillEditor key={editing ? editing.name + readOnly : "new"} skill={editing} readOnly={readOnly} onError={onError}

@@ -6,6 +6,7 @@ import DocsView from "./DocsView.jsx";
 import GitView from "./GitView.jsx";
 import ModeMenu from "./ModeMenu.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
+import AutoTextarea from "./AutoTextarea.jsx";
 import SkillSelect from "./SkillSelect.jsx";
 import TaskDrawer from "./TaskDrawer.jsx";
 
@@ -28,7 +29,7 @@ function Details({ epic, project, repos, version, onError }) {
     <div className="page">
       <label className="field">Título<input className="input" value={form.title} onChange={set("title")} /></label>
       <label className="field">Descripción / alcance
-        <textarea className="input tall" value={form.description} onChange={set("description")} />
+        <AutoTextarea value={form.description} onChange={set("description")} minHeight={260} maxHeight={640} />
       </label>
       <label className="field">Prioridad
         <select className="input" value={form.priority} onChange={set("priority")}>
@@ -38,10 +39,12 @@ function Details({ epic, project, repos, version, onError }) {
       <div className="field">Repos de la épica (principal: <b>{project.repo.name}</b>; marca los adicionales)
         <RepoMultiSelect repos={repos} value={extra} onChange={setExtra} exclude={[project.repo_id]} />
       </div>
-      <button className="btn primary" onClick={save}>Guardar</button>
       <h4 style={{ marginTop: 24 }}>Skills de la épica</h4>
       <SkillSelect version={version} onError={onError}
         load={() => api.epicSkills(epic.id)} save={(ids) => api.setEpicSkills(epic.id, ids)} />
+      <div className="sticky-footer">
+        <button className="btn primary" onClick={save}>Guardar</button>
+      </div>
     </div>
   );
 }
@@ -94,23 +97,25 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
 
   return (
     <>
-      <div className="topbar">
-        <div>
-          <button className="btn small" onClick={onBack}>← {project.name}</button>
-          <h1>{epic.title} <span className="badge">{epic.status}</span></h1>
-          <div className="desc">🗂 {epic.repos.map((r) => r.name).join(", ")}</div>
-        </div>
-        <div className="row">
-          <div className="tabs">
-            {tabBtn("tasks", "Tareas")}{tabBtn("docs", "Documentos")}{tabBtn("git", "Git")}{tabBtn("details", "Detalles")}{tabBtn("agent", "Contexto agente")}
+      <div className="topbar epic-topbar">
+        <div className="epic-title-row">
+          <div className="epic-title">
+            <button className="btn small" onClick={onBack}>← {project.name}</button>
+            <h1>{epic.title} <span className="badge">{epic.status}</span></h1>
+            <div className="desc">🗂 {epic.repos.map((r) => r.name).join(", ")}</div>
           </div>
-          <ModeMenu className="btn small primary" label="▸ Terminal" title="Abrir una terminal del agente con un modo (se mantiene al cambiar de pestaña)"
-            onPick={(mode) => onOpenTerminal(epic, mode)} />
-          <button className="btn small danger" onClick={() => run(async () => {
-            if (!window.confirm(`¿Eliminar la épica "${epic.title}" y sus tareas?`)) return;
-            await api.deleteEpic(epic.id);
-            onDeleted();
-          })}>Eliminar</button>
+          <div className="row epic-actions">
+            <ModeMenu className="btn small primary" label="▸ Terminal" title="Abrir una terminal del agente con un modo (se mantiene al cambiar de pestaña)"
+              onPick={(mode) => onOpenTerminal(epic, mode)} />
+            <button className="btn small danger" onClick={() => run(async () => {
+              if (!window.confirm(`¿Eliminar la épica "${epic.title}" y sus tareas?`)) return;
+              await api.deleteEpic(epic.id);
+              onDeleted();
+            })}>Eliminar</button>
+          </div>
+        </div>
+        <div className="tabs">
+          {tabBtn("tasks", "Tareas")}{tabBtn("docs", "Documentos")}{tabBtn("git", "Git")}{tabBtn("details", "Detalles")}{tabBtn("agent", "Contexto agente")}
         </div>
       </div>
 
