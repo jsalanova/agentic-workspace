@@ -39,6 +39,7 @@ ALLOWED_ORIGINS = {
         "BRIDGE_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000,http://localhost:5173"
     ).split(",")
 }
+ALLOWED_HOSTS = {"localhost", "127.0.0.1", "[::1]"}  # anti DNS-rebinding: el bridge abre shells en tu Mac
 CLIS = {"copilot": "copilot", "claude": "claude", "shell": os.environ.get("SHELL", "/bin/zsh")}
 
 app = FastAPI(title="Agentic Workspace terminal bridge")
@@ -119,9 +120,11 @@ def tmux_kill(name: str):
 
 
 READ_ONLY_DENY = ["write", "shell(git commit:*)", "shell(git push:*)", "shell(git checkout:*)",
-                  "shell(git reset:*)", "shell(rm:*)"]
+                  "shell(git reset:*)", "shell(rm:*)", "shell(sudo:*)"]
+DESTRUCTIVE_DENY = ["shell(git push:*)", "shell(git reset --hard:*)", "shell(git clean:*)", "shell(git branch -D:*)",
+                    "shell(git checkout:*)", "shell(git switch:*)", "shell(rm -rf:*)", "shell(sudo:*)"]
 MODES = {  # modo -> flags --deny-tool de Copilot (aw aplica además su propia lista por modo)
-    "executor": ["shell(git push:*)"],
+    "executor": DESTRUCTIVE_DENY,
     "planner": READ_ONLY_DENY,
     "reviewer": READ_ONLY_DENY,
     "researcher": READ_ONLY_DENY,
@@ -172,9 +175,16 @@ async def reap_session(info: dict):
     await reap(info["pid"])
 
 
+def host_ok(host_header: Optional[str]) -> bool:
+    h = (host_header or "").strip().lower()
+    return (h.split("]")[0] + "]" if h.startswith("[") else h.split(":")[0]) in ALLOWED_HOSTS
+
+
 def check_origin(request: Request):
-    origin = request.headers.get("origin")
-    if origin and origin not in ALLOWED_ORIGINS:
+    """Solo páginas del workspace (Origin permitido) y Host local; un navegador siempre envía Origin."""
+    if not host_ok(request.headers.get("host")):
+        raise HTTPException(403, "Host no permitido")
+    if request.headers.get("origin") not in ALLOWED_ORIGINS:
         raise HTTPException(403, "Origen no permitido")
 
 
@@ -219,8 +229,7 @@ def health():
 @app.websocket("/ws/terminal")
 async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copilot"), mode: str = Query("executor"),
                    session: str = Query(...), resume: bool = False, cols: int = 100, rows: int = 30):
-    origin = ws.headers.get("origin")
-    if origin and origin not in ALLOWED_ORIGINS:
+    if not host_ok(ws.headers.get("host")) or ws.headers.get("origin") not in ALLOWED_ORIGINS:
         await ws.close(code=1008)
         return
     await ws.accept()

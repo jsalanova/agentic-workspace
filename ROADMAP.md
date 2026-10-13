@@ -17,10 +17,9 @@ Pendiente: probarlo de punta a punta con una tarea real.
 ### 2. Sesiones de terminal persistentes — *hecho*
 Cada terminal corre en un servidor tmux propio (`tmux -L aw-workspace`, sin config de usuario), aislado de tu tmux de diario. Recargar la página reconecta; cerrar la pestaña, «Detener» o «Matar todas» matan la sesión. Pendiente: probarlo con un agente real.
 
-### 3. Seguridad
-- Lista de comandos permitidos.
-- Confirmación en operaciones destructivas.
-- Token de autenticación para el bridge.
+### 3. Seguridad — *primera pasada hecha*
+Hecho: la API solo escucha en `127.0.0.1` y rechaza `Host`/`Origin` ajenos (anti DNS-rebinding y peticiones de otras webs); el bridge exige `Host` local y `Origin` del workspace; el modo ejecutor deniega `git push/reset --hard/clean/checkout/switch`, `git branch -D`, `rm -rf` y `sudo`.
+Pendiente: confirmación en operaciones destructivas desde la UI, y revisar quién puede fijar `verify_command` (se ejecuta con shell).
 
 ### 4. Base de conocimiento (RAG)
 - Por proyecto o repo.

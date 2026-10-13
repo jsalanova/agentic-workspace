@@ -5,6 +5,7 @@ import tempfile
 os.environ["WORKSPACE_DATABASE_URL"] = "sqlite://"
 os.environ["WORKSPACE_REPOS_ROOT"] = tempfile.mkdtemp(prefix="aw-repos-")
 os.environ["WORKSPACE_COMMAND_TIMEOUT"] = "10"
+os.environ["WORKSPACE_ALLOWED_HOSTS"] = "localhost,127.0.0.1,testserver"
 
 import shutil
 
