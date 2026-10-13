@@ -70,5 +70,7 @@ El objetivo principal es resolver la "amnesia de contexto" y dar observabilidad 
 ## Estado y próximos pasos
 
 - **Hecho:** backend FastAPI (repos, proyectos, épicas, tareas, git, verificación, SSE), UI React con tema Rosé Pine y Docker.
-- **Siguiente:** terminal xterm.js (WebSocket + pty) que lanza Copilot CLI o Claude CLI con el contexto de la épica. Requiere tener la CLI instalada y autenticada dentro de la imagen, o un modo "host".
+- **Terminal (hecho):** dock inferior colapsable y redimensionable con xterm.js y varias sesiones en pestañas; sobrevive al cambio de pestaña/ruta y permite ver el kanban a la vez. Como la CLI vive en tu Mac, un puente en el host (`./host/run.sh`, `host/terminal_bridge.py`, solo 127.0.0.1:8765) abre un pty con Copilot CLI / Claude CLI / shell en la carpeta del repo principal (`--add-dir` para el resto). Las rutas del contenedor se traducen a rutas del host leyendo los montajes de `docker-compose.yml`; solo se abren repos registrados. Cerrar una pestaña mata su grupo de procesos; «Matar todas» y `DELETE /sessions` limpian huérfanos.
+- **Agente (hecho, v1):** `host/aw` es el CLI que usa el agente para leer contexto, mover tareas, añadir notas, crear rama, verificar y commitear. Solo opera sobre la épica de su sesión y no puede marcar DONE (lo aprueba el humano). Copilot arranca con `aw` pre-aprobado y `git push` denegado.
+- **Siguiente:** ver `ROADMAP.md` (probar de punta a punta, skills por fase, sesiones persistentes, seguridad, RAG).
 - **Después:** Skills (gestor de prompts), base de conocimiento (RAG) y endurecimiento de seguridad (comandos permitidos, confirmación en operaciones destructivas).
