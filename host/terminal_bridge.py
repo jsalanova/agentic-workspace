@@ -28,6 +28,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Query, WebSocket, 
 from fastapi.middleware.cors import CORSMiddleware
 
 ROOT = Path(__file__).resolve().parent.parent
+HOST_DIR = str(Path(__file__).resolve().parent)
 API = os.environ.get("WORKSPACE_API", "http://127.0.0.1:8000")
 PORT = int(os.environ.get("BRIDGE_PORT", "8765"))
 ALLOWED_ORIGINS = {
@@ -65,12 +66,19 @@ def to_host_path(container_path: str) -> Optional[str]:
 
 def bootstrap_prompt(epic_id: int, title: str) -> str:
     return (
-        f"Eres el ingeniero de la épica #{epic_id} «{title}» del Agentic Workspace. "
-        f"Lee primero tu contexto con: curl -s {API}/api/epics/{epic_id}/context  "
-        f"y el tablero con: curl -s {API}/api/epics/{epic_id}/board. "
-        f"La API completa está en {API}/openapi.json. "
-        "Trabaja las tareas listas (ready) una a una: planifica, mueve la tarea a IN_PROGRESS vía API, "
-        "implementa, verifica y muévela a IN_REVIEW. Nunca la marques DONE: eso lo aprueba el humano."
+        f"Eres el ingeniero de software de la épica #{epic_id} «{title}» del Agentic Workspace. "
+        "Trabajas SOLO con el comando `aw` (ya está en tu PATH; `aw --help` lista los comandos). "
+        "No uses curl contra la API. "
+        "Flujo: 1) `aw context` y `aw board` para entender el alcance. "
+        "2) `aw next` para ver la siguiente tarea lista y planifica antes de tocar código. "
+        "3) `aw branch` para crear la rama de la épica, luego `aw start <id>`. "
+        "4) Implementa en pequeño, respeta los criterios de aceptación y deja notas con `aw note <id> \"...\"`. "
+        "5) Ejecuta los tests/verificación (`aw verify`), haz commit con `aw commit <repo_id> \"mensaje\" --task <id>` "
+        "(ver ids con `aw status`) y pasa la tarea a revisión con `aw review <id>`. "
+        "6) Si te bloqueas: `aw block <id> \"motivo\"`. "
+        "Reglas: no existe `done`, solo el humano aprueba; trabaja una tarea a la vez; "
+        "no hagas push, no cambies de rama manualmente ni toques archivos fuera de los repos de la épica. "
+        "Empieza ahora con `aw context`."
     )
 
 
@@ -187,13 +195,17 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
         for p in extra:
             argv += ["--add-dir", p]
         prompt = bootstrap_prompt(epic, data["title"])
-        argv += ["-i", prompt] if cli == "copilot" else [prompt]
+        if cli == "copilot":
+            argv += ["--allow-tool=shell(aw:*)", "--deny-tool=shell(git push:*)", "-i", prompt]
+        else:
+            argv += [prompt]
 
     pid, fd = pty.fork()
     if pid == 0:
         os.closerange(3, 1024)
         os.chdir(cwd)
-        env = dict(os.environ, TERM="xterm-256color", WORKSPACE_API=API, WORKSPACE_EPIC_ID=str(epic))
+        env = dict(os.environ, TERM="xterm-256color", WORKSPACE_API=API, WORKSPACE_EPIC_ID=str(epic),
+                   PATH=f"{HOST_DIR}{os.pathsep}{os.environ.get('PATH', '')}")
         os.execve(binary, argv, env)
 
     sid = next(SESSION_IDS)

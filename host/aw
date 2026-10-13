@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""aw — CLI del Agentic Workspace para agentes (Copilot/Claude CLI).
+
+Solo opera sobre la épica de la sesión (WORKSPACE_EPIC_ID). No existe `done`:
+las tareas las aprueba el humano desde la UI.
+"""
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+API = os.environ.get("WORKSPACE_API", "http://127.0.0.1:8000").rstrip("/")
+PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+
+
+def die(msg, code=1):
+    print(f"aw: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def epic_id():
+    v = os.environ.get("WORKSPACE_EPIC_ID")
+    if not v or not v.isdigit():
+        die("WORKSPACE_EPIC_ID no está definido: ejecuta aw desde una terminal del Agentic Workspace.")
+    return int(v)
+
+
+def call(method, path, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(API + path, data=data, method=method,
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=300) as r:
+            raw = r.read()
+            return json.loads(raw) if raw else None
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="replace")
+        try:
+            d = json.loads(detail).get("detail", detail)
+            if isinstance(d, list):
+                d = "; ".join(f"{'.'.join(map(str, x.get('loc', [])[1:]))}: {x.get('msg')}" for x in d)
+            detail = d
+        except Exception:
+            pass
+        die(f"{e.code} {detail}")
+    except urllib.error.URLError as e:
+        die(f"no puedo conectar con {API}: {e.reason}")
+
+
+def my_task(tid):
+    """Tarea de la épica de la sesión; rechaza las de otras épicas."""
+    t = call("GET", f"/api/tasks/{tid}")
+    if t["epic_id"] != epic_id():
+        die(f"la tarea #{tid} no pertenece a la épica #{epic_id()} de esta sesión.")
+    return t
+
+
+def line(t):
+    deps = f" ⛓{','.join('#%d' % d for d in t['depends_on'])}" if t["depends_on"] else ""
+    return f"#{t['id']:<4} [{t['status']:<11}] {t['priority']:<8} {t['title']}{deps}"
+
+
+def show_task(t):
+    print(line(t))
+    if t.get("description"):
+        print(f"\n{t['description']}")
+    if t.get("blocked_reason"):
+        print(f"\nBloqueada: {t['blocked_reason']}")
+    if t["acceptance_criteria"]:
+        print("\nCriterios de aceptación:")
+        for c in t["acceptance_criteria"]:
+            print(f"  - {c}")
+    for n in t.get("notes", []):
+        print(f"\n[{n['author']} {n['created_at']}] {n['content']}")
+
+
+def cmd_context(_):
+    print(call("GET", f"/api/epics/{epic_id()}/context")["combined"])
+
+
+def cmd_board(_):
+    b = call("GET", f"/api/epics/{epic_id()}/board")
+    ready = set(b["ready_task_ids"])
+    for status, tasks in b["columns"].items():
+        for t in tasks:
+            print(line(t) + ("   <- lista" if t["id"] in ready else ""))
+    print(f"\nListas para empezar (por prioridad): {', '.join('#%d' % i for i in b['ready_task_ids']) or 'ninguna'}")
+
+
+def cmd_next(_):
+    b = call("GET", f"/api/epics/{epic_id()}/board")
+    if not b["ready_task_ids"]:
+        print("No hay tareas listas (TODO con dependencias resueltas).")
+        return
+    show_task(call("GET", f"/api/tasks/{b['ready_task_ids'][0]}"))
+
+
+def cmd_show(a):
+    show_task(my_task(a.id))
+
+
+def set_status(tid, status, reason=None):
+    my_task(tid)
+    body = {"status": status}
+    if reason:
+        body["reason"] = reason
+    t = call("PATCH", f"/api/tasks/{tid}/status", body)
+    print(line(t))
+
+
+def cmd_start(a):
+    set_status(a.id, "IN_PROGRESS")
+
+
+def cmd_review(a):
+    print("Ejecutando verificación y pasando a IN_REVIEW…")
+    set_status(a.id, "IN_REVIEW")
+    print("En revisión: ahora la aprueba el humano.")
+
+
+def cmd_block(a):
+    set_status(a.id, "BLOCKED", a.reason)
+
+
+def cmd_todo(a):
+    set_status(a.id, "TODO")
+
+
+def cmd_add(a):
+    body = {"title": a.title, "description": a.description, "priority": a.priority,
+            "acceptance_criteria": a.criteria, "depends_on": a.depends}
+    print(line(call("POST", f"/api/epics/{epic_id()}/tasks", body)))
+
+
+def cmd_note(a):
+    my_task(a.id)
+    call("POST", f"/api/tasks/{a.id}/notes", {"content": a.text, "author": "agent"})
+    print(f"Nota añadida a #{a.id}.")
+
+
+def cmd_status(_):
+    for r in call("GET", f"/api/epics/{epic_id()}/workspace"):
+        state = "limpio" if r["clean"] else "con cambios"
+        print(f"repo {r['repo_id']} {r['repo_name']}: rama {r['current_branch']} ({state}); "
+              f"rama de épica: {r['epic_branch'] or '-'}; verify: {r['verify_command'] or '-'}")
+
+
+def cmd_branch(_):
+    for b in call("POST", f"/api/epics/{epic_id()}/branch"):
+        print(f"{b['repo_name']}: {b['branch']} (base {b['base_branch']})")
+
+
+def cmd_verify(_):
+    failed = False
+    for r in call("POST", f"/api/epics/{epic_id()}/verify"):
+        print(f"$ {r['command']}  -> exit {r['exit_code']} ({r['duration_ms']} ms)")
+        print(r["output"][-3000:])
+        failed = failed or r["exit_code"] != 0
+    sys.exit(1 if failed else 0)
+
+
+def cmd_commit(a):
+    if a.task:
+        my_task(a.task)
+    out = call("POST", f"/api/epics/{epic_id()}/repos/{a.repo}/commit", {"message": a.message, "task_id": a.task})
+    print(f"{out['sha'][:8]} {out['message']}")
+
+
+def cmd_diff(_):
+    for d in call("GET", f"/api/epics/{epic_id()}/diff"):
+        print(f"== {d['repo_name']}: {d['branch']} vs {d['base_branch']}"
+              f"{' (cambios sin commitear)' if d['uncommitted_changes'] else ''}")
+        for c in d["commits"]:
+            print(f"  {c['sha'][:8]} {c['subject']}")
+        print(d["diff"] + ("\n[diff truncado]" if d["truncated"] else ""))
+
+
+def main():
+    p = argparse.ArgumentParser(prog="aw", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="comando")
+
+    def add(name, fn, help_, *args):
+        sp = sub.add_parser(name, help=help_)
+        for a_, kw in args:
+            sp.add_argument(a_, **kw)
+        sp.set_defaults(fn=fn)
+        return sp
+
+    tid = ("id", {"type": int})
+    add("context", cmd_context, "contexto completo de la épica (léelo primero)")
+    add("board", cmd_board, "tablero de la épica y tareas listas")
+    add("next", cmd_next, "detalle de la siguiente tarea lista")
+    add("show", cmd_show, "detalle de una tarea (con notas)", tid)
+    add("start", cmd_start, "TODO -> IN_PROGRESS", tid)
+    add("review", cmd_review, "verifica y pasa a IN_REVIEW", tid)
+    add("block", cmd_block, "marca como BLOCKED con motivo", tid, ("reason", {}))
+    add("todo", cmd_todo, "devuelve a TODO", tid)
+    sp = add("add", cmd_add, "crea una tarea en la épica", ("title", {}))
+    sp.add_argument("-d", "--description", default="")
+    sp.add_argument("-p", "--priority", choices=PRIORITIES, default="MEDIUM")
+    sp.add_argument("-c", "--criteria", action="append", default=[], help="criterio de aceptación (repetible)")
+    sp.add_argument("--depends", type=int, action="append", default=[], help="id de tarea previa (repetible)")
+    add("note", cmd_note, "añade una nota a la tarea", tid, ("text", {}))
+    add("status", cmd_status, "estado git de los repos de la épica")
+    add("branch", cmd_branch, "crea/activa la rama de la épica (antes de editar)")
+    add("verify", cmd_verify, "ejecuta los comandos de verificación")
+    sp = add("commit", cmd_commit, "commit de todos los cambios de un repo", ("repo", {"type": int}), ("message", {}))
+    sp.add_argument("--task", type=int, help="tarea a la que pertenece el commit")
+    add("diff", cmd_diff, "commits y diff de la rama de la épica")
+
+    a = p.parse_args()
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()
