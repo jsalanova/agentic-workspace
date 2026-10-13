@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Arranca el puente de terminal en el host (crea el venv la primera vez).
+# Starts the terminal bridge on the host (creates the venv the first time).
 set -euo pipefail
 cd "$(dirname "$0")"
 [ -d .venv ] || python3 -m venv .venv
 .venv/bin/pip install -q -r requirements.txt
-# Cierra un puente anterior (si lo hay) para que reiniciar siempre funcione.
+# Stops a previous bridge (if any) so restarting always works.
 old=$(lsof -ti tcp:8765 -sTCP:LISTEN 2>/dev/null || true)
 [ -n "$old" ] && kill $old && sleep 1
 exec .venv/bin/python terminal_bridge.py

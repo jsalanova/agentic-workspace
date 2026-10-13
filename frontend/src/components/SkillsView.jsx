@@ -13,9 +13,9 @@ function SkillCard({ skill, onOpen, onDelete }) {
           {skill.source && <small className="muted">{skill.source}</small>}
         </div>
         <div className="row">
-          <button className="btn small" title="Ver" onClick={() => onOpen(skill, true)}>👁</button>
-          <button className="btn small" title="Editar" onClick={() => onOpen(skill, false)}>🛠</button>
-          <button className="btn small danger" title="Eliminar" onClick={() => onDelete(skill)}>🗑</button>
+          <button className="btn small" title="View" onClick={() => onOpen(skill, true)}>👁</button>
+          <button className="btn small" title="Edit" onClick={() => onOpen(skill, false)}>🛠</button>
+          <button className="btn small danger" title="Delete" onClick={() => onDelete(skill)}>🗑</button>
         </div>
       </div>
     </div>
@@ -26,7 +26,7 @@ export default function SkillsView({ version, onError }) {
   const [skills, setSkills] = useState([]);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState(undefined); // undefined = cerrado, null = nueva, skill = abrir
+  const [editing, setEditing] = useState(undefined); // undefined = closed, null = new, skill = open
   const [readOnly, setReadOnly] = useState(false);
   const [q, setQ] = useState("");
   const [src, setSrc] = useState("");
@@ -51,7 +51,7 @@ export default function SkillsView({ version, onError }) {
   };
 
   const remove = async (s) => {
-    if (!window.confirm(`¿Eliminar la skill "${s.name}" de la biblioteca?`)) return;
+    if (!window.confirm(`Delete skill "${s.name}" from the library?`)) return;
     try { onError(""); await api.deleteSkill(s.name); load(); } catch (err) { onError(err.message); }
   };
 
@@ -59,34 +59,34 @@ export default function SkillsView({ version, onError }) {
     <div className="page">
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h2 style={{ margin: 0 }}>Skills</h2>
-        <button className="btn primary" onClick={() => open(null, false)}>+ Nueva skill</button>
+        <button className="btn primary" onClick={() => open(null, false)}>+ New skill</button>
       </div>
       <p className="muted">
-        Biblioteca global. Asígnalas a una épica o tarea y actívalas por proyecto; el agente las lee con <code>aw skill</code>.
-        Impórtalas desde un repo git (carpetas con <code>SKILL.md</code>) o créalas y edítalas aquí. Reimportar una skill sobrescribe tus ediciones.
+        Global library. Assign skills to an epic or task and enable them per project; the agent reads them with <code>aw skill</code>.
+        Import them from a git repo (folders with <code>SKILL.md</code>) or create and edit them here. Re-importing a skill overwrites your edits.
       </p>
       <form className="panel" onSubmit={importUrl}>
-        <h4>Importar desde git (https)</h4>
+        <h4>Import from git (https)</h4>
         <div className="row">
           <input className="input grow" value={url} onChange={(e) => setUrl(e.target.value)} required
             placeholder="https://github.com/ramziddin/solid-skills" />
-          <button className="btn primary" disabled={busy}>{busy ? "Importando…" : "Importar"}</button>
+          <button className="btn primary" disabled={busy}>{busy ? "Importing…" : "Import"}</button>
         </div>
       </form>
       {skills.length > 0 && (
         <div className="row filter-bar">
           <input className="input grow" type="search" value={q} onChange={(e) => setQ(e.target.value)}
-            placeholder="Filtrar por nombre, descripción u origen…" />
+            placeholder="Filter by name, description or source…" />
           <select className="input" style={{ width: "auto" }} value={src} onChange={(e) => setSrc(e.target.value)}>
-            <option value="">Todos los orígenes</option>
-            <option value="__manual">Creadas a mano</option>
+            <option value="">All sources</option>
+            <option value="__manual">Created manually</option>
             {sources.map((x) => <option key={x} value={x}>{x}</option>)}
           </select>
           <span className="muted">{shown.length} / {skills.length}</span>
         </div>
       )}
-      {skills.length === 0 && <p className="muted">Aún no hay skills.</p>}
-      {skills.length > 0 && shown.length === 0 && <p className="muted">Ninguna skill coincide con el filtro.</p>}
+      {skills.length === 0 && <p className="muted">No skills yet.</p>}
+      {skills.length > 0 && shown.length === 0 && <p className="muted">No skill matches the filter.</p>}
       {shown.map((s) => <SkillCard key={s.id} skill={s} onOpen={open} onDelete={remove} />)}
       <AnimatePresence>
         {editing !== undefined && (

@@ -62,6 +62,16 @@ export const api = {
   verify: (eid) => request("POST", `/api/epics/${eid}/verify`),
   commands: (pid, epicId) => request("GET", `/api/projects/${pid}/commands${qs({ epic_id: epicId })}`),
   // context
+  // knowledge
+  knowledgeStatus: () => request("GET", "/api/knowledge/status"),
+  knowledgeReindex: () => request("POST", "/api/knowledge/reindex"),
+  knowledgeSearch: (q, projectId) =>
+    request("GET", `/api/knowledge/search?q=${encodeURIComponent(q)}&limit=8${projectId ? `&project_id=${projectId}` : ""}`),
+  guides: (projectId) => request("GET", `/api/knowledge/guides${projectId ? `?project_id=${projectId}` : ""}`),
+  guide: (id) => request("GET", `/api/knowledge/guides/${id}`),
+  createGuide: (b) => request("POST", "/api/knowledge/guides", b),
+  updateGuide: (id, b) => request("PUT", `/api/knowledge/guides/${id}`, b),
+  deleteGuide: (id) => request("DELETE", `/api/knowledge/guides/${id}`),
   // skills
   skills: () => request("GET", "/api/skills"),
   skill: (name) => request("GET", `/api/skills/${name}`),

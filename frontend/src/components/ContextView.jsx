@@ -23,12 +23,12 @@ export default function ContextView({ kind, projectId, version, onError }) {
 
   return (
     <div className="page">
-      <h4>{kind === "global" ? "Contexto global (todos los proyectos)" : "Contexto del proyecto"}</h4>
+      <h4>{kind === "global" ? "Global context (all projects)" : "Project context"}</h4>
       <textarea className="input tall" value={text} placeholder="Markdown…"
         onChange={(e) => { setText(e.target.value); setDirty(true); }} />
       <div className="row" style={{ marginTop: 8 }}>
-        <button className="btn primary" onClick={save} disabled={!dirty}>Guardar</button>
-        {dirty && <span style={{ color: "var(--gold)" }}>Cambios sin guardar</span>}
+        <button className="btn primary" onClick={save} disabled={!dirty}>Save</button>
+        {dirty && <span style={{ color: "var(--gold)" }}>Unsaved changes</span>}
       </div>
     </div>
   );

@@ -10,6 +10,7 @@ import TerminalDock from "./components/TerminalDock.jsx";
 import { BRIDGE_HTTP } from "./components/TerminalView.jsx";
 import ProjectView from "./components/ProjectView.jsx";
 import ReposView from "./components/ReposView.jsx";
+import KnowledgeView from "./components/KnowledgeView.jsx";
 import SkillsView from "./components/SkillsView.jsx";
 
 // Hash routes (so the browser back button works): #/repos, #/context, #/project/:pid, #/project/:pid/epic/:eid
@@ -18,6 +19,7 @@ function parseRoute(hash) {
   if (parts[0] === "repos") return { page: "repos" };
   if (parts[0] === "context") return { page: "context" };
   if (parts[0] === "skills") return { page: "skills" };
+  if (parts[0] === "knowledge") return { page: "knowledge" };
   if (parts[0] === "project" && parts[1]) {
     const projectId = Number(parts[1]);
     if (parts[2] === "epic" && parts[3]) return { page: "epic", projectId, epicId: Number(parts[3]) };
@@ -32,6 +34,7 @@ const ICONS = {
   expand: "M9 6l6 6-6 6",
   repo: "M4 5a2 2 0 012-2h12v15H6a2 2 0 00-2 2zM4 20a2 2 0 012-2h12",
   book: "M4 4h16v16H4zM8 9h8M8 13h8M8 17h5",
+  knowledge: "M12 3C7 3 4 5 4 7.5S7 12 12 12s8-2 8-4.5S17 3 12 3zM4 7.5v9C4 19 7 21 12 21s8-2 8-4.5v-9",
   skills: "M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z",
 };
 
@@ -62,25 +65,25 @@ function NewProject({ repos, onClose, onCreated, onError }) {
       <motion.form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}
         initial={{ opacity: 0, y: 24, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 24, scale: 0.97 }} transition={{ type: "spring", stiffness: 380, damping: 30 }}>
-        <h2>Nuevo proyecto</h2>
+        <h2>New project</h2>
         {repos.length === 0 ? (
-          <p className="muted">Primero registra un repo en la página <a href="#/repos" onClick={onClose}>Repositorios</a>.</p>
+          <p className="muted">First register a repo on the <a href="#/repos" onClick={onClose}>Repositories</a> page.</p>
         ) : (
           <>
-            <label className="field">Nombre
+            <label className="field">Name
               <input className="input" autoFocus value={form.name} onChange={set("name")} required />
             </label>
-            <label className="field">Repo principal
+            <label className="field">Main repo
               <select className="input" value={form.repo_id} onChange={set("repo_id")}>
                 {repos.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.path})</option>)}
               </select>
             </label>
-            <label className="field">Descripción
+            <label className="field">Description
               <input className="input" value={form.description} onChange={set("description")} />
             </label>
             <div className="row">
-              <button className="btn primary">Crear</button>
-              <button type="button" className="btn" onClick={onClose}>Cancelar</button>
+              <button className="btn primary">Create</button>
+              <button type="button" className="btn" onClick={onClose}>Cancel</button>
             </div>
           </>
         )}
@@ -98,7 +101,7 @@ export default function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem("theme") || "main");
 
   const toggleRef = useRef(null);
-  // Las terminales viven en tmux (en el host); aquí solo se recuerda cuáles hay para reconectar tras recargar.
+  // Terminals live in tmux (on the host); here we only remember which ones exist so we can reconnect after a reload.
   const [terms, setTerms] = useState(() => {
     try { return JSON.parse(localStorage.getItem("terms") || "[]").map((t) => ({ ...t, resume: true })); } catch { return []; }
   });
@@ -107,7 +110,7 @@ export default function App() {
     localStorage.setItem("terms", JSON.stringify(terms.map(({ resume, ...t }) => t)));
     if (activeTerm) localStorage.setItem("activeTerm", activeTerm); else localStorage.removeItem("activeTerm");
   }, [terms, activeTerm]);
-  useEffect(() => { // descarta pestañas cuya sesión tmux ya no existe (si el puente responde)
+  useEffect(() => { // drop tabs whose tmux session no longer exists (if the bridge responds)
     fetch(`${BRIDGE_HTTP}/sessions`).then((r) => r.json()).then((live) => {
       const keys = new Set(live.map((x) => x.key));
       setTerms((ts) => ts.filter((t) => keys.has(t.id)));
@@ -175,6 +178,8 @@ export default function App() {
   let content;
   if (route.page === "repos") {
     content = <ReposView version={version} onError={setError} />;
+  } else if (route.page === "knowledge") {
+    content = <KnowledgeView projects={projects} version={version} onError={setError} />;
   } else if (route.page === "skills") {
     content = <SkillsView version={version} onError={setError} />;
   } else if (route.page === "context") {
@@ -186,7 +191,7 @@ export default function App() {
     content = <EpicView key={route.epicId} epicId={route.epicId} project={project} repos={repos} version={version}
       onBack={goProject} onDeleted={goProject} onOpenEpic={(id) => go(`/project/${project.id}/epic/${id}`)} onOpenTerminal={openTerminal} onError={setError} />;
   } else {
-    content = <div className="empty">Selecciona o crea un proyecto para empezar.</div>;
+    content = <div className="empty">Select or create a project to get started.</div>;
   }
 
   return (
@@ -198,16 +203,16 @@ export default function App() {
           <div className="brand-actions">
             <span ref={toggleRef}>
               <Classic toggled={theme === "main"} toggle={() => toggleTheme(toggleRef.current)} duration={650}
-                className="theme-btn" title="Cambiar tema" placeholder="" />
+                className="theme-btn" title="Toggle theme" placeholder="" />
             </span>
             <button className="icon-btn" onClick={() => setCollapsed(!collapsed)}
-              title={collapsed ? "Expandir barra lateral" : "Minimizar barra lateral"}>
+              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
               <Icon name={collapsed ? "expand" : "collapse"} />
             </button>
           </div>
         </div>
-        <button className={collapsed ? "btn primary icon-only" : "btn primary"} onClick={() => setCreating(true)} title="Nuevo proyecto">
-          {collapsed ? <Icon name="plus" /> : "+ Nuevo proyecto"}
+        <button className={collapsed ? "btn primary icon-only" : "btn primary"} onClick={() => setCreating(true)} title="New project">
+          {collapsed ? <Icon name="plus" /> : "+ New project"}
         </button>
         <div className="project-list">
           <AnimatePresence initial={false}>
@@ -231,16 +236,20 @@ export default function App() {
         </div>
         <div className="sidebar-footer">
           <button className={`btn ${collapsed ? "icon-only" : ""} ${route.page === "repos" ? "active" : ""}`}
-            onClick={() => go("/repos")} title="Repositorios">
-            {collapsed ? <Icon name="repo" /> : "Repositorios"}
+            onClick={() => go("/repos")} title="Repositories">
+            {collapsed ? <Icon name="repo" /> : "Repositories"}
           </button>
           <button className={`btn ${collapsed ? "icon-only" : ""} ${route.page === "skills" ? "active" : ""}`}
             onClick={() => go("/skills")} title="Skills">
             {collapsed ? <Icon name="skills" /> : "Skills"}
           </button>
+          <button className={`btn ${collapsed ? "icon-only" : ""} ${route.page === "knowledge" ? "active" : ""}`}
+            onClick={() => go("/knowledge")} title="Knowledge">
+            {collapsed ? <Icon name="knowledge" /> : "Knowledge"}
+          </button>
           <button className={`btn ${collapsed ? "icon-only" : ""} ${route.page === "context" ? "active" : ""}`}
-            onClick={() => go("/context")} title="Contexto global">
-            {collapsed ? <Icon name="book" /> : "Contexto global"}
+            onClick={() => go("/context")} title="Global context">
+            {collapsed ? <Icon name="book" /> : "Global context"}
           </button>
         </div>
       </aside>

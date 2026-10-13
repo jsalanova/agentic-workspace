@@ -2,16 +2,27 @@ services:
   workspace:
     build: .
     ports:
-      - "127.0.0.1:${WORKSPACE_PORT:-8000}:8000"  # solo localhost: la API puede ejecutar comandos
+      - "127.0.0.1:${WORKSPACE_PORT:-8000}:8000"  # localhost only: the API can run commands
     environment:
       WORKSPACE_DATABASE_URL: sqlite:////data/workspace.db
       WORKSPACE_REPOS_ROOT: /repos
+      WORKSPACE_QDRANT_URL: http://qdrant:6333
     volumes:
       - workspace-data:/data
-      # Monorepo: se monta entero (necesita su .git) y se registran sus carpetas como repos.
+      # Monorepo: mounted whole (needs its .git) and its folders are registered as repos.
       - ~/Dev/my-org/monorepo:/repos/monorepo
-      # Repo suelto: - ~/Dev/otro-repo:/repos/otro-repo
+      # Standalone repo: - ~/Dev/otro-repo:/repos/otro-repo
+    depends_on:
+      - qdrant
+    restart: unless-stopped
+
+  # Knowledge base (RAG). No published ports: only reachable from the backend.
+  qdrant:
+    image: qdrant/qdrant:v1.16.1
+    volumes:
+      - qdrant-data:/qdrant/storage
     restart: unless-stopped
 
 volumes:
   workspace-data:
+  qdrant-data:

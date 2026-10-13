@@ -38,9 +38,13 @@ def write_doc(db: Session, epic_id: int, name: str, content: str, author: str) -
     doc.content = content
     doc.updated_by = author
     db.commit()
+    from app.modules.knowledge import service as knowledge
+    knowledge.on_epic_doc_written(db, doc)
     return doc
 
 
 def delete_doc(db: Session, epic_id: int, name: str) -> None:
     db.delete(get_doc(db, epic_id, name))
     db.commit()
+    from app.modules.knowledge import service as knowledge
+    knowledge.on_epic_doc_deleted(epic_id, name)

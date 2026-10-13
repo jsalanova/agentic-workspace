@@ -167,7 +167,7 @@ a { color: var(--foam); }
 .terminal-inner .xterm-viewport::-webkit-scrollbar-track { background: transparent; }
 .terminal-inner .xterm-viewport::-webkit-scrollbar-thumb { background: var(--hl-high); border-radius: 4px; }
 
-/* Dock de terminales */
+/* Terminal dock */
 .dock { position: relative; display: flex; flex-direction: column; flex: none; overflow: hidden; background: var(--surface); border-top: 1px solid var(--hl-med); min-height: 0; }
 .dock-resize { position: absolute; top: 0; left: 0; right: 0; height: 6px; cursor: ns-resize; z-index: 5; }
 .dock-resize:hover { background: var(--iris, #c4a7e7); opacity: .5; }

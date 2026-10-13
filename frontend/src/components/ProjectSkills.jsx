@@ -12,8 +12,8 @@ export default function ProjectSkills({ projectId, version, onError }) {
 
   return (
     <div className="page">
-      <p className="muted">Activa o desactiva skills para este proyecto. Las desactivadas no llegan a ningún agente de sus épicas.</p>
-      {rows.length === 0 && <p className="muted">La biblioteca está vacía: impórtalas en <a href="#/skills">Skills</a>.</p>}
+      <p className="muted">Enable or disable skills for this project. Disabled skills never reach any agent in its epics.</p>
+      {rows.length === 0 && <p className="muted">The library is empty: import them in <a href="#/skills">Skills</a>.</p>}
       {rows.map((r) => (
         <div key={r.skill.id} className="skill-card">
           <div className="row">
@@ -22,7 +22,7 @@ export default function ProjectSkills({ projectId, version, onError }) {
               <div className="muted">{r.skill.description}</div>
             </div>
             <button className={`btn small ${r.enabled ? "good" : ""}`} onClick={() => toggle(r)}>
-              {r.enabled ? "Activa" : "Desactivada"}
+              {r.enabled ? "Enabled" : "Disabled"}
             </button>
           </div>
         </div>

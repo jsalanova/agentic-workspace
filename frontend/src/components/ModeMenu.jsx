@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MODES } from "../modes.js";
 
-// Botón con desplegable de modos. El menú va en un portal para no recortarse dentro del dock.
+// Button with a mode dropdown. The menu is rendered in a portal so it isn't clipped inside the dock.
 export default function ModeMenu({ label, title, className = "btn small", up = false, onPick }) {
   const btn = useRef(null);
   const [pos, setPos] = useState(null);

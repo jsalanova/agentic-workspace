@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""aw — CLI del Agentic Workspace para agentes (Copilot/Claude CLI).
+"""aw — Agentic Workspace CLI for agents (Copilot/Claude CLI).
 
-Solo opera sobre la épica de la sesión (WORKSPACE_EPIC_ID). No existe `done`:
-las tareas las aprueba el humano desde la UI.
+It only operates on the session's epic (WORKSPACE_EPIC_ID). There is no `done`:
+tasks are approved by the human from the UI.
 """
 import argparse
 import json
@@ -10,12 +10,13 @@ import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 API = os.environ.get("WORKSPACE_API", "http://127.0.0.1:8000").rstrip("/")
 PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
-READ = {"context", "board", "next", "show", "skills", "skill", "doc", "status", "diff"}
-# Comandos permitidos por modo (WORKSPACE_MODE); executor y modos desconocidos: todos.
+READ = {"context", "board", "next", "show", "skills", "skill", "doc", "search", "status", "diff"}
+# Commands allowed per mode (WORKSPACE_MODE); executor and unknown modes: all of them.
 MODE_COMMANDS = {
     "planner": READ | {"add", "edit", "note"},
     "reviewer": READ | {"add", "edit", "note", "verify"},
@@ -31,7 +32,7 @@ def die(msg, code=1):
 def epic_id():
     v = os.environ.get("WORKSPACE_EPIC_ID")
     if not v or not v.isdigit():
-        die("WORKSPACE_EPIC_ID no está definido: ejecuta aw desde una terminal del Agentic Workspace.")
+        die("WORKSPACE_EPIC_ID is not set: run aw from an Agentic Workspace terminal.")
     return int(v)
 
 
@@ -54,11 +55,11 @@ def call(method, path, body=None):
             pass
         die(f"{e.code} {detail}")
     except urllib.error.URLError as e:
-        die(f"no puedo conectar con {API}: {e.reason}")
+        die(f"cannot connect to {API}: {e.reason}")
 
 
 def call_quiet(method, path):
-    """Como call() pero lanza LookupError si es 404 (para 'crear si no existe')."""
+    """Like call() but raises LookupError on 404 (for 'create if missing')."""
     try:
         with urllib.request.urlopen(urllib.request.Request(API + path, method=method), timeout=30) as r:
             return json.loads(r.read())
@@ -67,14 +68,14 @@ def call_quiet(method, path):
             raise LookupError(path)
         die(f"{e.code} {e.read().decode(errors='replace')}")
     except urllib.error.URLError as e:
-        die(f"no puedo conectar con {API}: {e.reason}")
+        die(f"cannot connect to {API}: {e.reason}")
 
 
 def my_task(tid):
-    """Tarea de la épica de la sesión; rechaza las de otras épicas."""
+    """Task of the session's epic; rejects tasks from other epics."""
     t = call("GET", f"/api/tasks/{tid}")
     if t["epic_id"] != epic_id():
-        die(f"la tarea #{tid} no pertenece a la épica #{epic_id()} de esta sesión.")
+        die(f"task #{tid} does not belong to this session's epic #{epic_id()}.")
     return t
 
 
@@ -88,9 +89,9 @@ def show_task(t):
     if t.get("description"):
         print(f"\n{t['description']}")
     if t.get("blocked_reason"):
-        print(f"\nBloqueada: {t['blocked_reason']}")
+        print(f"\nBlocked: {t['blocked_reason']}")
     if t["acceptance_criteria"]:
-        print("\nCriterios de aceptación:")
+        print("\nAcceptance criteria:")
         for c in t["acceptance_criteria"]:
             print(f"  - {c}")
     for n in t.get("notes", []):
@@ -98,11 +99,11 @@ def show_task(t):
 
 
 def skills_hint(path):
-    """Lista las skills efectivas; el agente debe aplicarlas (SKILL.md primero)."""
+    """Lists the effective skills; the agent must apply them (SKILL.md first)."""
     eff = call("GET", path)["effective"]
     if not eff:
         return
-    print("\nSkills activas (aplícalas; lee cada una con `aw skill <nombre>`):")
+    print("\nActive skills (apply them; read each one with `aw skill <name>`):")
     for s in eff:
         print(f"  - {s['name']}: {s['description']}")
 
@@ -115,16 +116,16 @@ def cmd_context(_):
 def cmd_skills(_):
     eff = call("GET", f"/api/epics/{epic_id()}/skills")["effective"]
     if not eff:
-        print("No hay skills activas en esta épica.")
+        print("There are no active skills in this epic.")
         return
     for s in eff:
-        print(f"{s['name']} ({s['file_count']} referencias)\n  {s['description']}")
+        print(f"{s['name']} ({s['file_count']} references)\n  {s['description']}")
 
 
 def cmd_skill(a):
     eff = {s["name"] for s in call("GET", f"/api/epics/{epic_id()}/skills")["effective"]}
     if a.name not in eff:
-        die(f"la skill «{a.name}» no está activa en esta épica (`aw skills`).")
+        die(f"skill «{a.name}» is not active in this epic (`aw skills`).")
     if a.ref:
         ref = a.ref if "/" in a.ref or a.ref.endswith(".md") else f"references/{a.ref}"
         if not ref.endswith(".md"):
@@ -134,9 +135,24 @@ def cmd_skill(a):
     d = call("GET", f"/api/skills/{a.name}")
     print(d["body"])
     if d["file_paths"]:
-        print("\nReferencias (léelas bajo demanda con `aw skill %s <nombre>`):" % a.name)
+        print("\nReferences (read them on demand with `aw skill %s <name>`):" % a.name)
         for p in d["file_paths"]:
             print(f"  - {p}")
+
+
+def cmd_search(a):
+    q = urllib.parse.urlencode({"q": " ".join(a.query), "epic_id": epic_id(), "limit": a.limit})
+    hits = call("GET", f"/api/knowledge/search?{q}")["hits"]
+    if not hits:
+        print("No results in the knowledge base.")
+        return
+    for i, h in enumerate(hits, 1):
+        where = f"document «{h['doc_name']}» of epic #{h['epic_id']} (aw doc show {h['doc_name']})" if h["kind"] == "epic_doc" \
+            else "guide"
+        print(f"[{i}] {h['title']} · {where} · relevance {h['score']}")
+        if h["heading"]:
+            print(f"    § {h['heading']}")
+        print("    " + h["text"].replace("\n", "\n    ") + "\n")
 
 
 def cmd_board(_):
@@ -144,14 +160,14 @@ def cmd_board(_):
     ready = set(b["ready_task_ids"])
     for status, tasks in b["columns"].items():
         for t in tasks:
-            print(line(t) + ("   <- lista" if t["id"] in ready else ""))
-    print(f"\nListas para empezar (por prioridad): {', '.join('#%d' % i for i in b['ready_task_ids']) or 'ninguna'}")
+            print(line(t) + ("   <- ready" if t["id"] in ready else ""))
+    print(f"\nReady to start (by priority): {', '.join('#%d' % i for i in b['ready_task_ids']) or 'none'}")
 
 
 def cmd_next(_):
     b = call("GET", f"/api/epics/{epic_id()}/board")
     if not b["ready_task_ids"]:
-        print("No hay tareas listas (TODO con dependencias resueltas).")
+        print("No tasks are ready (TODO with resolved dependencies).")
         return
     show_task(call("GET", f"/api/tasks/{b['ready_task_ids'][0]}"))
 
@@ -175,9 +191,9 @@ def cmd_start(a):
 
 
 def cmd_review(a):
-    print("Ejecutando verificación y pasando a IN_REVIEW…")
+    print("Running verification and moving to IN_REVIEW…")
     set_status(a.id, "IN_REVIEW")
-    print("En revisión: ahora la aprueba el humano.")
+    print("In review: the human approves it now.")
 
 
 def cmd_block(a):
@@ -197,7 +213,7 @@ def cmd_add(a):
 def cmd_edit(a):
     t = my_task(a.id)
     if t["status"] not in ("TODO", "BLOCKED"):
-        die(f"solo se editan tareas TODO o BLOCKED (la #{a.id} está {t['status']}).")
+        die(f"only TODO or BLOCKED tasks can be edited (#{a.id} is {t['status']}).")
     body = {}
     if a.title is not None:
         body["title"] = a.title
@@ -210,7 +226,7 @@ def cmd_edit(a):
     if a.depends:
         body["depends_on"] = a.depends
     if not body:
-        die("nada que cambiar: usa --title, -d, -p, -c o --depends.")
+        die("nothing to change: use --title, -d, -p, -c or --depends.")
     print(line(call("PATCH", f"/api/tasks/{a.id}", body)))
 
 
@@ -221,12 +237,12 @@ def cmd_doc(a):
         for d in docs:
             print(f"{d['name']:<28} {d['size']:>7} B  {d['updated_by']}  {d['updated_at']}")
         if not docs:
-            print("No hay documentos en esta épica.")
+            print("There are no documents in this epic.")
         return
     if not a.name:
-        die(f"`aw doc {a.action}` necesita el nombre del documento.")
+        die(f"`aw doc {a.action}` needs the document name.")
     if not re.match(r"^[a-z0-9][a-z0-9_-]{0,63}$", a.name):
-        die("nombre inválido: usa minúsculas, dígitos, '-' o '_' (p. ej. research-busqueda).")
+        die("invalid name: use lowercase letters, digits, '-' or '_' (e.g. research-search).")
     if a.action == "show":
         print(call("GET", f"{base}/{a.name}")["content"])
     elif a.action == "write":
@@ -235,31 +251,31 @@ def cmd_doc(a):
                 with open(a.file, encoding="utf-8") as f:
                     content = f.read()
             except OSError as e:
-                die(f"no puedo leer {a.file}: {e.strerror}")
+                die(f"cannot read {a.file}: {e.strerror}")
         else:
             content = sys.stdin.read()
         if not content.strip():
-            die("contenido vacío: pásalo por stdin (heredoc) o con --file.")
+            die("empty content: pass it via stdin (heredoc) or with --file.")
         if a.append:
             try:
                 content = call_quiet("GET", f"{base}/{a.name}")["content"].rstrip("\n") + "\n\n" + content
             except LookupError:
                 pass
         d = call("PUT", f"{base}/{a.name}", {"content": content, "author": "agent"})
-        print(f"{d['name']} guardado ({d['size']} B)")
+        print(f"{d['name']} saved ({d['size']} B)")
 
 
 def cmd_note(a):
     my_task(a.id)
     call("POST", f"/api/tasks/{a.id}/notes", {"content": a.text, "author": "agent"})
-    print(f"Nota añadida a #{a.id}.")
+    print(f"Note added to #{a.id}.")
 
 
 def cmd_status(_):
     for r in call("GET", f"/api/epics/{epic_id()}/workspace"):
-        state = "limpio" if r["clean"] else "con cambios"
-        print(f"repo {r['repo_id']} {r['repo_name']}: rama {r['current_branch']} ({state}); "
-              f"rama de épica: {r['epic_branch'] or '-'}; verify: {r['verify_command'] or '-'}")
+        state = "clean" if r["clean"] else "with changes"
+        print(f"repo {r['repo_id']} {r['repo_name']}: branch {r['current_branch']} ({state}); "
+              f"epic branch: {r['epic_branch'] or '-'}; verify: {r['verify_command'] or '-'}")
 
 
 def cmd_branch(_):
@@ -286,15 +302,15 @@ def cmd_commit(a):
 def cmd_diff(_):
     for d in call("GET", f"/api/epics/{epic_id()}/diff"):
         print(f"== {d['repo_name']}: {d['branch']} vs {d['base_branch']}"
-              f"{' (cambios sin commitear)' if d['uncommitted_changes'] else ''}")
+              f"{' (uncommitted changes)' if d['uncommitted_changes'] else ''}")
         for c in d["commits"]:
             print(f"  {c['sha'][:8]} {c['subject']}")
-        print(d["diff"] + ("\n[diff truncado]" if d["truncated"] else ""))
+        print(d["diff"] + ("\n[diff truncated]" if d["truncated"] else ""))
 
 
 def main():
     p = argparse.ArgumentParser(prog="aw", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = p.add_subparsers(dest="cmd", required=True, metavar="comando")
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="command")
 
     def add(name, fn, help_, *args):
         sp = sub.add_parser(name, help=help_)
@@ -304,44 +320,47 @@ def main():
         return sp
 
     tid = ("id", {"type": int})
-    add("context", cmd_context, "contexto completo de la épica (léelo primero)")
-    add("skills", cmd_skills, "skills activas de la épica")
-    add("skill", cmd_skill, "lee una skill o una de sus referencias", ("name", {}), ("ref", {"nargs": "?"}))
-    sp = add("doc", cmd_doc, "documentos de la épica (investigación, spec, design...)",
+    add("context", cmd_context, "full epic context (read it first)")
+    add("skills", cmd_skills, "active skills of the epic")
+    add("skill", cmd_skill, "read a skill or one of its references", ("name", {}), ("ref", {"nargs": "?"}))
+    sp = add("doc", cmd_doc, "epic documents (research, spec, design...)",
              ("action", {"choices": ["list", "show", "write"]}), ("name", {"nargs": "?"}))
-    sp.add_argument("--file", help="leer el contenido de un fichero en vez de stdin")
-    sp.add_argument("--append", action="store_true", help="añadir al final en vez de reemplazar")
-    add("board", cmd_board, "tablero de la épica y tareas listas")
-    add("next", cmd_next, "detalle de la siguiente tarea lista")
-    add("show", cmd_show, "detalle de una tarea (con notas)", tid)
+    sp.add_argument("--file", help="read the content from a file instead of stdin")
+    sp.add_argument("--append", action="store_true", help="append to the end instead of replacing")
+    sp = add("search", cmd_search, "search the knowledge base (guides and project documents)",
+             ("query", {"nargs": "+"}))
+    sp.add_argument("--limit", type=int, default=5, help="results (1-20)")
+    add("board", cmd_board, "epic board and ready tasks")
+    add("next", cmd_next, "details of the next ready task")
+    add("show", cmd_show, "details of a task (with notes)", tid)
     add("start", cmd_start, "TODO -> IN_PROGRESS", tid)
-    add("review", cmd_review, "verifica y pasa a IN_REVIEW", tid)
-    add("block", cmd_block, "marca como BLOCKED con motivo", tid, ("reason", {}))
-    add("todo", cmd_todo, "devuelve a TODO", tid)
-    sp = add("add", cmd_add, "crea una tarea en la épica", ("title", {}))
+    add("review", cmd_review, "verify and move to IN_REVIEW", tid)
+    add("block", cmd_block, "mark as BLOCKED with a reason", tid, ("reason", {}))
+    add("todo", cmd_todo, "move back to TODO", tid)
+    sp = add("add", cmd_add, "create a task in the epic", ("title", {}))
     sp.add_argument("-d", "--description", default="")
     sp.add_argument("-p", "--priority", choices=PRIORITIES, default="MEDIUM")
-    sp.add_argument("-c", "--criteria", action="append", default=[], help="criterio de aceptación (repetible)")
-    sp.add_argument("--depends", type=int, action="append", default=[], help="id de tarea previa (repetible)")
-    sp = add("edit", cmd_edit, "edita una tarea TODO/BLOCKED (-c y --depends reemplazan la lista)", tid)
+    sp.add_argument("-c", "--criteria", action="append", default=[], help="acceptance criterion (repeatable)")
+    sp.add_argument("--depends", type=int, action="append", default=[], help="id of a prerequisite task (repeatable)")
+    sp = add("edit", cmd_edit, "edit a TODO/BLOCKED task (-c and --depends replace the list)", tid)
     sp.add_argument("--title")
     sp.add_argument("-d", "--description")
     sp.add_argument("-p", "--priority", choices=PRIORITIES)
-    sp.add_argument("-c", "--criteria", action="append", default=[], help="criterio (repetible; reemplaza todos)")
-    sp.add_argument("--depends", type=int, action="append", default=[], help="id previo (repetible; reemplaza)")
-    add("note", cmd_note, "añade una nota a la tarea", tid, ("text", {}))
-    add("status", cmd_status, "estado git de los repos de la épica")
-    add("branch", cmd_branch, "crea/activa la rama de la épica (antes de editar)")
-    add("verify", cmd_verify, "ejecuta los comandos de verificación")
-    sp = add("commit", cmd_commit, "commit de todos los cambios de un repo", ("repo", {"type": int}), ("message", {}))
-    sp.add_argument("--task", type=int, help="tarea a la que pertenece el commit")
-    add("diff", cmd_diff, "commits y diff de la rama de la épica")
+    sp.add_argument("-c", "--criteria", action="append", default=[], help="criterion (repeatable; replaces all)")
+    sp.add_argument("--depends", type=int, action="append", default=[], help="prerequisite id (repeatable; replaces)")
+    add("note", cmd_note, "add a note to the task", tid, ("text", {}))
+    add("status", cmd_status, "git status of the epic's repos")
+    add("branch", cmd_branch, "create/activate the epic branch (before editing)")
+    add("verify", cmd_verify, "run the verification commands")
+    sp = add("commit", cmd_commit, "commit all changes of a repo", ("repo", {"type": int}), ("message", {}))
+    sp.add_argument("--task", type=int, help="task the commit belongs to")
+    add("diff", cmd_diff, "commits and diff of the epic branch")
 
     a = p.parse_args()
     mode = os.environ.get("WORKSPACE_MODE", "executor")
     allowed = MODE_COMMANDS.get(mode)
     if allowed is not None and a.cmd not in allowed:
-        die(f"`aw {a.cmd}` no está permitido en modo {mode}. Permitidos: {', '.join(sorted(allowed))}.")
+        die(f"`aw {a.cmd}` is not allowed in {mode} mode. Allowed: {', '.join(sorted(allowed))}.")
     a.fn(a)
 
 

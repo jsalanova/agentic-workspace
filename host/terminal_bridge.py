@@ -1,10 +1,10 @@
-"""Puente de terminal que corre en el HOST (tu Mac), no en Docker.
+"""Terminal bridge that runs on the HOST (your Mac), not in Docker.
 
-Abre un pty con Copilot CLI / Claude CLI / shell en la carpeta del repo de una épica
-y lo expone por WebSocket para xterm.js. Solo escucha en 127.0.0.1 y solo abre
-carpetas de repos registrados en el workspace.
+Opens a pty with Copilot CLI / Claude CLI / shell in the repo folder of an epic
+and exposes it over WebSocket for xterm.js. It only listens on 127.0.0.1 and only opens
+folders of repos registered in the workspace.
 
-Uso: ./host/run.sh
+Usage: ./host/run.sh
 """
 import asyncio
 import fcntl
@@ -39,19 +39,19 @@ ALLOWED_ORIGINS = {
         "BRIDGE_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000,http://localhost:5173"
     ).split(",")
 }
-ALLOWED_HOSTS = {"localhost", "127.0.0.1", "[::1]"}  # anti DNS-rebinding: el bridge abre shells en tu Mac
+ALLOWED_HOSTS = {"localhost", "127.0.0.1", "[::1]"}  # anti DNS-rebinding: the bridge opens shells on your Mac
 CLIS = {"copilot": "copilot", "claude": "claude", "shell": os.environ.get("SHELL", "/bin/zsh")}
 
 app = FastAPI(title="Agentic Workspace terminal bridge")
 app.add_middleware(CORSMiddleware, allow_origins=sorted(ALLOWED_ORIGINS), allow_methods=["GET", "DELETE"])
 
-# sid -> cliente `tmux attach` de un WebSocket (líder de su grupo vía pty.fork); la sesión real vive en tmux.
+# sid -> `tmux attach` client of a WebSocket (leader of its group via pty.fork); the real session lives in tmux.
 SESSIONS: Dict[int, dict] = {}
 SESSION_IDS = itertools.count(1)
 
 
 def load_mounts() -> List[Tuple[str, str]]:
-    """Pares (ruta en el contenedor, ruta en el host) leídos de docker-compose.yml."""
+    """(container path, host path) pairs read from docker-compose.yml."""
     mounts = []
     text = (ROOT / "docker-compose.yml").read_text()
     for line in text.splitlines():
@@ -68,13 +68,13 @@ def to_host_path(container_path: str) -> Optional[str]:
     return None
 
 
-# Las sesiones viven en un servidor tmux PROPIO (socket "aw-workspace", sin config de usuario):
-# no comparte sesiones, ajustes ni atajos con tu tmux de diario. Nunca se usa el servidor por defecto.
+# Sessions live in a DEDICATED tmux server (socket "aw-workspace", no user config):
+# it shares no sessions, settings or shortcuts with your everyday tmux. The default server is never used.
 TMUX = shutil.which("tmux")
 TMUX_SOCKET = "aw-workspace"
 SESSION_PREFIX = "aw-"
 KEY_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
-TMUX_SETUP = [  # opciones globales del servidor aislado; la UI es xterm.js, así que sin barra ni prefix
+TMUX_SETUP = [  # global options of the isolated server; the UI is xterm.js, so no status bar or prefix
     ["set-option", "-g", "status", "off"],
     ["set-option", "-g", "prefix", "None"],
     ["set-option", "-g", "mouse", "off"],
@@ -87,17 +87,17 @@ TMUX_SETUP = [  # opciones globales del servidor aislado; la UI es xterm.js, as�
 
 
 SECRET_NAME = re.compile(r"(TOKEN|SECRET|PASSW|PASSWD|API_?KEY|CREDENTIAL|PRIVATE|_KEY$|^AWS_|^NPM_CONFIG_)", re.I)
-CLI_ENV_KEEP = re.compile(r"^(COPILOT_|GH_TOKEN$|GITHUB_TOKEN$|ANTHROPIC_|CLAUDE_)")  # credenciales de los propios CLIs
+CLI_ENV_KEEP = re.compile(r"^(COPILOT_|GH_TOKEN$|GITHUB_TOKEN$|ANTHROPIC_|CLAUDE_)")  # the CLIs' own credentials
 
 
 def agent_env() -> dict:
-    """Entorno del agente: el del bridge sin variables que parezcan secretos (salvo las de Copilot/Claude)."""
+    """Agent environment: the bridge's own, minus variables that look like secrets (except Copilot/Claude ones)."""
     return {k: v for k, v in os.environ.items() if CLI_ENV_KEEP.match(k) or not SECRET_NAME.search(k)}
 
 
 def tmux_env() -> dict:
     env = dict(agent_env(), TERM="xterm-256color")
-    env.pop("TMUX", None)  # por si el bridge se lanzó desde dentro de tu tmux
+    env.pop("TMUX", None)  # in case the bridge was launched from inside your tmux
     env.pop("TMUX_PANE", None)
     return env
 
@@ -128,12 +128,12 @@ def tmux_kill(name: str):
     tmux_run("kill-session", "-t", f"={name}")
 
 
-NET_DENY = ["shell(curl:*)", "shell(wget:*)", "shell(nc:*)"]  # el agente usa `aw`, no la API a mano (p. ej. verify_command)
+NET_DENY = ["shell(curl:*)", "shell(wget:*)", "shell(nc:*)"]  # the agent uses `aw`, not the API by hand (e.g. verify_command)
 READ_ONLY_DENY = ["write", "shell(git commit:*)", "shell(git push:*)", "shell(git checkout:*)",
                   "shell(git reset:*)", "shell(rm:*)", "shell(sudo:*)"] + NET_DENY
 DESTRUCTIVE_DENY = ["shell(git push:*)", "shell(git reset --hard:*)", "shell(git clean:*)", "shell(git branch -D:*)",
                     "shell(git checkout:*)", "shell(git switch:*)", "shell(rm -rf:*)", "shell(sudo:*)"] + NET_DENY
-MODES = {  # modo -> flags --deny-tool de Copilot (aw aplica además su propia lista por modo)
+MODES = {  # mode -> Copilot --deny-tool flags (aw also applies its own per-mode list)
     "executor": DESTRUCTIVE_DENY,
     "planner": READ_ONLY_DENY,
     "reviewer": READ_ONLY_DENY,
@@ -143,7 +143,7 @@ PROMPTS_DIR = Path(__file__).parent / "prompts"
 
 
 def bootstrap_prompt(epic_id: int, title: str, mode: str = "executor") -> str:
-    """Se relee de host/prompts/<modo>.md en cada sesión: editar el prompt no requiere reiniciar el bridge."""
+    """Re-read from host/prompts/<mode>.md on every session: editing the prompt does not require restarting the bridge."""
     text = (PROMPTS_DIR / f"{mode}.md").read_text(encoding="utf-8")
     return " ".join(text.split()).replace("{epic_id}", str(epic_id)).replace("{title}", title)
 
@@ -159,7 +159,7 @@ def kill_group(pid: int, sig: int) -> bool:
 
 
 async def reap(pid: int):
-    """Mata el grupo de procesos sin bloquear el event loop: SIGHUP, luego SIGKILL si no sale."""
+    """Kills the process group without blocking the event loop: SIGHUP, then SIGKILL if it does not exit."""
     for sig, wait in ((signal.SIGHUP, 3), (signal.SIGKILL, 2)):
         if not kill_group(pid, sig):
             break
@@ -169,7 +169,7 @@ async def reap(pid: int):
             except ChildProcessError:
                 return
             if done:
-                kill_group(pid, signal.SIGKILL)  # restos del grupo
+                kill_group(pid, signal.SIGKILL)  # leftovers of the group
                 return
             await asyncio.sleep(0.1)
     try:
@@ -179,7 +179,7 @@ async def reap(pid: int):
 
 
 async def reap_session(info: dict):
-    if info.get("reaped"):  # evita matar un pgid reutilizado tras el waitpid
+    if info.get("reaped"):  # avoids killing a pgid reused after waitpid
         return
     info["reaped"] = True
     await reap(info["pid"])
@@ -191,23 +191,23 @@ def host_ok(host_header: Optional[str]) -> bool:
 
 
 def check_origin(request: Request):
-    """Solo páginas del workspace (Origin permitido) y Host local; un navegador siempre envía Origin."""
+    """Only workspace pages (allowed Origin) and a local Host; a browser always sends Origin."""
     if not host_ok(request.headers.get("host")):
-        raise HTTPException(403, "Host no permitido")
+        raise HTTPException(403, "Host not allowed")
     if request.headers.get("origin") not in ALLOWED_ORIGINS:
-        raise HTTPException(403, "Origen no permitido")
+        raise HTTPException(403, "Origin not allowed")
 
 
 @app.get("/sessions", dependencies=[Depends(check_origin)])
 def list_sessions():
-    """Sesiones tmux vivas del workspace (sobreviven a recargar la página)."""
+    """Live tmux sessions of the workspace (they survive a page reload)."""
     return tmux_sessions() if TMUX else []
 
 
 @app.delete("/sessions/{key}", dependencies=[Depends(check_origin)])
 async def kill_session(key: str):
     if not KEY_RE.match(key):
-        raise HTTPException(400, "Clave no válida")
+        raise HTTPException(400, "Invalid key")
     name = SESSION_PREFIX + key
     for info in [i for i in SESSIONS.values() if i["key"] == key]:
         await reap_session(info)
@@ -226,7 +226,7 @@ async def kill_all_sessions():
 
 @app.on_event("shutdown")
 def cleanup():
-    # Solo se sueltan los clientes de attach; las sesiones tmux siguen vivas para reconectar.
+    # Only the attach clients are released; the tmux sessions stay alive so they can be reattached.
     for info in list(SESSIONS.values()):
         kill_group(info["pid"], signal.SIGKILL)
 
@@ -249,20 +249,20 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
         await ws.close()
 
     if not TMUX:
-        return await fail("Necesito tmux en tu Mac (brew install tmux). Usa un servidor propio y no toca tu tmux.")
+        return await fail("tmux is required on your Mac (brew install tmux). It uses its own server and does not touch your tmux.")
     if not KEY_RE.match(session):
-        return await fail("Clave de sesión no válida")
+        return await fail("Invalid session key")
     if mode not in MODES:
-        return await fail(f"Modo desconocido: {mode}")
+        return await fail(f"Unknown mode: {mode}")
     if cli not in CLIS:
-        return await fail(f"CLI desconocido: {cli}")
+        return await fail(f"Unknown CLI: {cli}")
     name = SESSION_PREFIX + session
     exists = tmux_has(name)
     if resume and not exists:
-        return await fail("La sesión ya no existe (terminó o la mataste). Pulsa «Reiniciar» para abrir una nueva.")
+        return await fail("The session no longer exists (it ended or you killed it). Press «Restart» to open a new one.")
     binary = shutil.which(CLIS[cli])
     if not exists and not binary:
-        return await fail(f"No encuentro '{CLIS[cli]}' en el PATH de tu Mac.")
+        return await fail(f"Cannot find '{CLIS[cli]}' in your Mac's PATH.")
 
     if not exists:
         try:
@@ -271,12 +271,12 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
                 r.raise_for_status()
                 data = r.json()
         except Exception as e:
-            return await fail(f"No puedo leer la épica {epic} en {API}: {e}")
+            return await fail(f"Cannot read epic {epic} at {API}: {e}")
 
         host_paths = [to_host_path(r["path"]) for r in data["repos"]]
         missing = [r["name"] for r, p in zip(data["repos"], host_paths) if not p or not os.path.isdir(p)]
         if missing:
-            return await fail(f"Repos sin montaje en docker-compose.yml o inexistentes en el host: {', '.join(missing)}")
+            return await fail(f"Repos with no mount in docker-compose.yml or missing on the host: {', '.join(missing)}")
 
         cwd, extra = host_paths[0], host_paths[1:]
         argv = [binary]
@@ -297,11 +297,11 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
         create += [";", "new-session", "-d", "-s", name, "-c", cwd, "-x", str(cols), "-y", str(rows)]
         for k, v in session_env.items():
             create += ["-e", f"{k}={v}"]
-        # tmux no aplica PATH vía -e (se queda con el del servidor), así que va por `env` en el comando.
+        # tmux does not apply PATH via -e (it keeps the server's), so it is passed through `env` in the command.
         create += [shlex.join(["env", f"PATH={session_env['PATH']}", *argv])]
         r = tmux_run(*create)
         if r.returncode != 0:
-            return await fail(f"No pude crear la sesión tmux: {r.stderr.strip()}")
+            return await fail(f"Could not create the tmux session: {r.stderr.strip()}")
 
     attach = tmux_cmd("attach-session", "-d", "-t", f"={name}")
     pid, fd = pty.fork()
@@ -337,7 +337,7 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
             if not chunk:
                 break
             await ws.send_text(decoder.decode(chunk))
-        await ws.send_text("\r\n\x1b[90m[sesión terminada]\x1b[0m\r\n")
+        await ws.send_text("\r\n\x1b[90m[session ended]\x1b[0m\r\n")
         await ws.close()
 
     out_task = asyncio.create_task(pump_out())

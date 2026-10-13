@@ -5,6 +5,8 @@ import tempfile
 os.environ["WORKSPACE_DATABASE_URL"] = "sqlite://"
 os.environ["WORKSPACE_REPOS_ROOT"] = tempfile.mkdtemp(prefix="aw-repos-")
 os.environ["WORKSPACE_COMMAND_TIMEOUT"] = "10"
+os.environ["WORKSPACE_QDRANT_URL"] = ":memory:"
+os.environ["WORKSPACE_EMBEDDER"] = "hash"
 os.environ["WORKSPACE_ALLOWED_HOSTS"] = "localhost,127.0.0.1,testserver"
 
 import shutil
@@ -16,6 +18,8 @@ import app.modules.kanban.models  # noqa: F401
 import app.modules.repos.models  # noqa: F401
 import app.modules.skills.models  # noqa: F401
 import app.modules.docs.models  # noqa: F401
+import app.modules.knowledge.models  # noqa: F401
+from app.modules.knowledge import vectorstore
 import app.modules.workspace.models  # noqa: F401
 from app.core.config import settings
 from app.core.database import Base, engine
@@ -24,6 +28,7 @@ from app.main import app
 
 @pytest.fixture()
 def client():
+    vectorstore.reset_for_tests()
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     for entry in os.listdir(settings.repos_root):

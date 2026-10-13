@@ -27,16 +27,16 @@ export default function SkillEditor({ skill, readOnly = false, onClose, onSaved,
   const setValue = (v) => (current === SKILL_MD ? setBody(v) : setFiles({ ...files, [current]: v }));
 
   const addFile = () => {
-    const p = window.prompt("Ruta de la referencia (p. ej. references/notas.md):", "references/");
+    const p = window.prompt("Reference path (e.g. references/notes.md):", "references/");
     if (!p || !p.trim()) return;
     const path = p.trim();
-    if (path === SKILL_MD || path in files) return onError("Ya existe un fichero con esa ruta.");
+    if (path === SKILL_MD || path in files) return onError("A file with that path already exists.");
     setFiles({ ...files, [path]: "" });
     setCurrent(path);
   };
 
   const removeFile = () => {
-    if (current === SKILL_MD || !window.confirm(`¿Quitar "${current}"?`)) return;
+    if (current === SKILL_MD || !window.confirm(`Remove "${current}"?`)) return;
     const { [current]: _drop, ...rest } = files;
     setFiles(rest);
     setCurrent(SKILL_MD);
@@ -59,17 +59,17 @@ export default function SkillEditor({ skill, readOnly = false, onClose, onSaved,
       <motion.form className="modal skill-editor" onClick={(e) => e.stopPropagation()} onSubmit={save}
         initial={{ opacity: 0, y: 24, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 24, scale: 0.97 }} transition={{ type: "spring", stiffness: 380, damping: 30 }}>
-        <h2>{!skill ? "Nueva skill" : readOnly ? `Skill: ${skill.name}` : `Editar skill: ${skill.name}`}</h2>
-        {!ready ? <p className="muted">Cargando…</p> : (
+        <h2>{!skill ? "New skill" : readOnly ? `Skill: ${skill.name}` : `Edit skill: ${skill.name}`}</h2>
+        {!ready ? <p className="muted">Loading…</p> : (
           <>
             <div className="row">
               {!skill && (
-                <label className="field">Nombre (slug)
+                <label className="field">Name (slug)
                   <input className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)}
-                    placeholder="mi-skill" pattern="[a-z0-9][a-z0-9_\-]*" required />
+                    placeholder="my-skill" pattern="[a-z0-9][a-z0-9_\-]*" required />
                 </label>
               )}
-              <label className="field grow">Descripción (cuándo debe aplicarse)
+              <label className="field grow">Description (when it should apply)
                 <input className="input" value={description} readOnly={readOnly} onChange={(e) => setDescription(e.target.value)} />
               </label>
             </div>
@@ -77,14 +77,14 @@ export default function SkillEditor({ skill, readOnly = false, onClose, onSaved,
               {paths.map((p) => (
                 <button key={p} type="button" className={`chip ${p === current ? "on" : ""}`} onClick={() => setCurrent(p)}>{p}</button>
               ))}
-              {!readOnly && <button type="button" className="chip" onClick={addFile}>+ referencia</button>}
+              {!readOnly && <button type="button" className="chip" onClick={addFile}>+ reference</button>}
             </div>
             <textarea className="input tall" readOnly={readOnly} value={value} onChange={(e) => setValue(e.target.value)}
-              required={current === SKILL_MD} placeholder={current === SKILL_MD ? "Contenido de SKILL.md (sin frontmatter)" : ""} />
+              required={current === SKILL_MD} placeholder={current === SKILL_MD ? "SKILL.md content (no frontmatter)" : ""} />
             <div className="row" style={{ marginTop: 12 }}>
-              {!readOnly && <button className="btn primary">Guardar</button>}
-              <button type="button" className="btn" onClick={onClose}>{readOnly ? "Cerrar" : "Cancelar"}</button>
-              {!readOnly && current !== SKILL_MD && <button type="button" className="btn small danger" onClick={removeFile}>Quitar referencia</button>}
+              {!readOnly && <button className="btn primary">Save</button>}
+              <button type="button" className="btn" onClick={onClose}>{readOnly ? "Close" : "Cancel"}</button>
+              {!readOnly && current !== SKILL_MD && <button type="button" className="btn small danger" onClick={removeFile}>Remove reference</button>}
             </div>
           </>
         )}

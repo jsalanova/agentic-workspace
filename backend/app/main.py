@@ -10,6 +10,7 @@ from app.core.security import LocalOnlyMiddleware
 from app.modules.kanban.router import router as kanban_router
 from app.modules.repos.router import router as repos_router
 from app.modules.docs.router import router as docs_router
+from app.modules.knowledge.router import router as knowledge_router
 from app.modules.skills.router import router as skills_router
 from app.modules.workspace.router import router as workspace_router
 
@@ -37,6 +38,7 @@ app.include_router(kanban_router)
 app.include_router(workspace_router)
 app.include_router(skills_router)
 app.include_router(docs_router)
+app.include_router(knowledge_router)
 
 
 @app.get("/api/health", tags=["meta"])

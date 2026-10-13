@@ -29,7 +29,7 @@ export default function TaskDrawer({ taskId, tasks, version, onClose, onError })
 
   const save = () => run(async () => {
     const depends_on = form.deps.split(/[,\s]+/).filter(Boolean).map(Number);
-    if (depends_on.some(Number.isNaN)) throw new Error("Dependencias: usa IDs numéricos separados por comas.");
+    if (depends_on.some(Number.isNaN)) throw new Error("Dependencies: use numeric IDs separated by commas.");
     await api.updateTask(task.id, {
       title: form.title, description: form.description, priority: form.priority,
       acceptance_criteria: form.criteria.split("\n").map((s) => s.trim()).filter(Boolean),
@@ -40,7 +40,7 @@ export default function TaskDrawer({ taskId, tasks, version, onClose, onError })
   });
 
   const remove = () => run(async () => {
-    if (!window.confirm("¿Eliminar esta tarea?")) return;
+    if (!window.confirm("Delete this task?")) return;
     await api.deleteTask(task.id);
     onClose();
   });
@@ -64,30 +64,30 @@ export default function TaskDrawer({ taskId, tasks, version, onClose, onError })
           <button className="btn small" onClick={onClose}>✕</button>
         </div>
         <div className="drawer-body">
-        {task.blocked_reason && <p className="blocked-reason">Bloqueada: {task.blocked_reason}</p>}
+        {task.blocked_reason && <p className="blocked-reason">Blocked: {task.blocked_reason}</p>}
 
-        <label className="field">Título<input className="input" value={form.title} onChange={set("title")} /></label>
-        <label className="field">Descripción<AutoTextarea value={form.description} onChange={set("description")} minHeight={180} /></label>
-        <label className="field">Criterios de aceptación (uno por línea)
+        <label className="field">Title<input className="input" value={form.title} onChange={set("title")} /></label>
+        <label className="field">Description<AutoTextarea value={form.description} onChange={set("description")} minHeight={180} /></label>
+        <label className="field">Acceptance criteria (one per line)
           <AutoTextarea value={form.criteria} onChange={set("criteria")} minHeight={140} />
         </label>
         <div className="row">
-          <label className="field">Prioridad
+          <label className="field">Priority
             <select className="input" value={form.priority} onChange={set("priority")}>
               {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
             </select>
           </label>
-          <label className="field grow">Depende de (IDs)
+          <label className="field grow">Depends on (IDs)
             <input className="input" value={form.deps} onChange={set("deps")}
               placeholder={others.slice(0, 3).map((t) => t.id).join(", ")} />
           </label>
         </div>
-        <h4>Skills de la tarea</h4>
+        <h4>Task skills</h4>
         <SkillSelect version={version} onError={onError} inheritHint
           load={() => api.taskSkills(task.id)} save={(ids) => api.setTaskSkills(task.id, ids)} />
 
-        <h4>Notas de ejecución</h4>
-        {task.notes.length === 0 && <p className="muted">Sin notas todavía.</p>}
+        <h4>Execution notes</h4>
+        {task.notes.length === 0 && <p className="muted">No notes yet.</p>}
         {task.notes.map((n) => (
           <div key={n.id} className={`note ${n.author}`}>
             <small>{n.author} · {new Date(n.created_at + "Z").toLocaleString()}</small>
@@ -95,16 +95,16 @@ export default function TaskDrawer({ taskId, tasks, version, onClose, onError })
           </div>
         ))}
         <form onSubmit={send} className="row">
-          <input className="input" placeholder="Añadir nota…" value={note} onChange={(e) => setNote(e.target.value)} />
-          <button className="btn">Enviar</button>
+          <input className="input" placeholder="Add a note…" value={note} onChange={(e) => setNote(e.target.value)} />
+          <button className="btn">Send</button>
         </form>
         </div>
         <div className="drawer-footer">
-          <button className="btn primary" onClick={save}>Guardar</button>
+          <button className="btn primary" onClick={save}>Save</button>
           {task.status === "IN_REVIEW" && (
-            <button className="btn good" onClick={() => run(() => api.approve(task.id))}>Aprobar</button>
+            <button className="btn good" onClick={() => run(() => api.approve(task.id))}>Approve</button>
           )}
-          <button className="btn danger" onClick={remove}>Eliminar</button>
+          <button className="btn danger" onClick={remove}>Delete</button>
         </div>
 
       </motion.div>

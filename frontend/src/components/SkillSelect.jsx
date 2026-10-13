@@ -12,7 +12,7 @@ export default function SkillSelect({ load, save, version, onError, inheritHint 
   }, [version]);
 
   if (!data) return null;
-  if (all.length === 0) return <p className="muted">La biblioteca está vacía: impórtalas en <a href="#/skills">Skills</a>.</p>;
+  if (all.length === 0) return <p className="muted">The library is empty: import them in <a href="#/skills">Skills</a>.</p>;
 
   const ids = data.assigned.map((s) => s.id);
   const effective = new Set(data.effective.map((s) => s.id));
@@ -35,11 +35,11 @@ export default function SkillSelect({ load, save, version, onError, inheritHint 
       {inheritHint && (
         <p className="muted">
           {data.inherited
-            ? `Hereda de la épica: ${data.effective.map((s) => s.name).join(", ") || "ninguna"}.`
-            : "Selección propia: sustituye a las de la épica."}
+            ? `Inherits from the epic: ${data.effective.map((s) => s.name).join(", ") || "none"}.`
+            : "Own selection: replaces the epic's."}
         </p>
       )}
-      {ids.some((i) => !effective.has(i)) && <p className="muted">Las atenuadas están desactivadas en este proyecto.</p>}
+      {ids.some((i) => !effective.has(i)) && <p className="muted">Dimmed ones are disabled in this project.</p>}
     </>
   );
 }

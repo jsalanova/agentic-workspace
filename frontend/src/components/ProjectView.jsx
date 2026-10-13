@@ -6,7 +6,7 @@ import ContextView from "./ContextView.jsx";
 import ProjectSkills from "./ProjectSkills.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
 
-const COLUMNS = [["TODO", "Por hacer"], ["IN_PROGRESS", "En curso"], ["DONE", "Hecha"]];
+const COLUMNS = [["TODO", "To do"], ["IN_PROGRESS", "In progress"], ["DONE", "Done"]];
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 
 function NewEpic({ project, repos, onClose, onCreated, onError }) {
@@ -29,24 +29,24 @@ function NewEpic({ project, repos, onClose, onCreated, onError }) {
       <motion.form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}
         initial={{ opacity: 0, y: 24, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 24, scale: 0.97 }} transition={{ type: "spring", stiffness: 380, damping: 30 }}>
-        <h2>Nueva épica en {project.name}</h2>
-        <label className="field">Título
+        <h2>New epic in {project.name}</h2>
+        <label className="field">Title
           <input className="input" autoFocus value={form.title} onChange={set("title")} required />
         </label>
-        <label className="field">Descripción / alcance
+        <label className="field">Description / scope
           <textarea className="input" value={form.description} onChange={set("description")} />
         </label>
-        <label className="field">Prioridad
+        <label className="field">Priority
           <select className="input" value={form.priority} onChange={set("priority")}>
             {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
           </select>
         </label>
-        <div className="field">Repos adicionales (además de {project.repo.name})
+        <div className="field">Additional repos (besides {project.repo.name})
           <RepoMultiSelect repos={repos} value={extra} onChange={setExtra} exclude={[project.repo_id]} />
         </div>
         <div className="row">
-          <button className="btn primary">Crear épica</button>
-          <button type="button" className="btn" onClick={onClose}>Cancelar</button>
+          <button className="btn primary">Create epic</button>
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
         </div>
       </motion.form>
     </motion.div>
@@ -67,7 +67,7 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onD
 
   const run = async (fn) => { try { onError(""); await fn(); } catch (e) { onError(e.message); } };
 
-  if (!project || !board) return <div className="empty">Cargando…</div>;
+  if (!project || !board) return <div className="empty">Loading…</div>;
 
   return (
     <>
@@ -80,15 +80,15 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onD
         </div>
         <div className="row">
           <div className="tabs">
-            <button className={`tab ${tab === "epics" ? "active" : ""}`} onClick={() => setTab("epics")}>Épicas</button>
-            <button className={`tab ${tab === "context" ? "active" : ""}`} onClick={() => setTab("context")}>Contexto</button>
+            <button className={`tab ${tab === "epics" ? "active" : ""}`} onClick={() => setTab("epics")}>Epics</button>
+            <button className={`tab ${tab === "context" ? "active" : ""}`} onClick={() => setTab("context")}>Context</button>
             <button className={`tab ${tab === "skills" ? "active" : ""}`} onClick={() => setTab("skills")}>Skills</button>
           </div>
           <button className="btn small danger" onClick={() => run(async () => {
-            if (!window.confirm(`¿Eliminar "${project.name}" con todas sus épicas y tareas?`)) return;
+            if (!window.confirm(`Delete "${project.name}" with all its epics and tasks?`)) return;
             await api.deleteProject(project.id);
             onDeleted();
-          })}>Eliminar</button>
+          })}>Delete</button>
         </div>
       </div>
 
@@ -99,7 +99,7 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onD
       ) : (
         <>
           <div className="toolbar">
-            <button className="btn primary" onClick={() => setCreating(true)}>+ Nueva épica</button>
+            <button className="btn primary" onClick={() => setCreating(true)}>+ New epic</button>
           </div>
           <KanbanBoard columns={COLUMNS} data={board.columns}
             onOpen={(epic) => onOpenEpic(epic.id)}
@@ -112,7 +112,7 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onD
                   <div className="title">{epic.title}</div>
                   <div className="meta">
                     <span className={`badge prio-${epic.priority}`}>{epic.priority}</span>
-                    <span>{c.DONE || 0}/{total} tareas</span>
+                    <span>{c.DONE || 0}/{total} tasks</span>
                     {epic.repo_ids.length > 0 && <span>+{epic.repo_ids.length} repos</span>}
                     <span>#{epic.id}</span>
                   </div>

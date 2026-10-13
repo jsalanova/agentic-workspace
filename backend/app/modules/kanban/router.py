@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.events import bus
 from app.modules.kanban import schemas, service
+from app.modules.knowledge import service as knowledge
 from app.modules.kanban.models import Project, ProjectStatus, Task, TaskStatus
 from app.modules.repos.schemas import RepoOut
 from app.modules.workspace import service as workspace_service
@@ -85,6 +86,7 @@ def delete_project(project_id: int, db: Session = Depends(get_db)):
     """Permanently delete a project with all its epics and tasks (repo files are untouched). Prefer archiving."""
     db.delete(_call(service.get_project, db, project_id))
     db.commit()
+    knowledge.on_project_deleted(project_id)
     _emit("project.deleted", project_id, id=project_id)
 
 
@@ -155,6 +157,7 @@ def delete_epic(epic_id: int, db: Session = Depends(get_db)):
     pid = epic.project_id
     db.delete(epic)
     db.commit()
+    knowledge.on_epic_deleted(epic_id)
     _emit("epic.deleted", pid, id=epic_id)
 
 

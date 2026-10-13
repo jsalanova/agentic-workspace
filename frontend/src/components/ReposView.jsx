@@ -33,42 +33,42 @@ export default function ReposView({ version, onError }) {
   };
 
   const editVerify = (r) => {
-    const v = window.prompt(`Comando de verificación de "${r.name}" (vacío = ninguno):`, r.verify_command || "");
+    const v = window.prompt(`Verification command for "${r.name}" (empty = none):`, r.verify_command || "");
     if (v !== null) run(() => api.updateRepo(r.id, { verify_command: v }));
   };
 
   return (
     <div className="page">
-      <h2>Repositorios</h2>
+      <h2>Repositories</h2>
       <p className="muted">
-        Acceso controlado desde <code>docker-compose.yml</code>: cada repo se monta bajo <code>{data.root || "/repos"}</code>.
-        El path es relativo a esa carpeta; para un monorepo usa <code>monorepo/mi-servicio</code>.
+        Access is controlled from <code>docker-compose.yml</code>: each repo is mounted under <code>{data.root || "/repos"}</code>.
+        The path is relative to that folder; for a monorepo use <code>monorepo/my-service</code>.
       </p>
 
       <form className="panel" onSubmit={add}>
-        <h4>Registrar repo</h4>
+        <h4>Register repo</h4>
         <div className="row">
-          <label className="field grow">Path (relativo a {data.root || "/repos"})
+          <label className="field grow">Path (relative to {data.root || "/repos"})
             <input className="input" value={form.path} onChange={set("path")} placeholder="monorepo/service-search" required />
           </label>
-          <label className="field grow">Nombre
+          <label className="field grow">Name
             <input className="input" value={form.name} onChange={set("name")} placeholder="service-search" />
           </label>
         </div>
         <div className="row">
-          <label className="field grow">Comando de verificación (opcional)
+          <label className="field grow">Verification command (optional)
             <input className="input" value={form.verify_command} onChange={set("verify_command")} placeholder="pytest -q" />
           </label>
-          <label className="field grow">URL para clonar (opcional)
+          <label className="field grow">Clone URL (optional)
             <input className="input" value={form.clone_url} onChange={set("clone_url")} placeholder="https://github.com/org/repo.git" />
           </label>
         </div>
-        <button className="btn primary">Registrar</button>
+        <button className="btn primary">Register</button>
       </form>
 
       {found.length > 0 && (
         <div className="panel">
-          <h4>Detectados en {data.root} (sin registrar)</h4>
+          <h4>Detected in {data.root} (unregistered)</h4>
           <div className="chips">
             {found.map((f) => (
               <button key={f.path} className="chip" type="button"
@@ -79,7 +79,7 @@ export default function ReposView({ version, onError }) {
       )}
 
       <table className="table">
-        <thead><tr><th>Nombre</th><th>Path</th><th>Rama</th><th>Verificación</th><th /></tr></thead>
+        <thead><tr><th>Name</th><th>Path</th><th>Branch</th><th>Verification</th><th /></tr></thead>
         <tbody>
           {data.repos.map((r) => {
             const s = status[r.id];
@@ -87,13 +87,13 @@ export default function ReposView({ version, onError }) {
               <tr key={r.id}>
                 <td><b>{r.name}</b></td>
                 <td><code>{r.path}</code></td>
-                <td>{s ? (s.is_repo ? <>{s.current_branch} {s.clean ? "" : "· cambios"}</> : <span className="badge fail">no disponible</span>) : "…"}</td>
-                <td><code>{r.verify_command || "—"}</code> <button className="btn small" onClick={() => editVerify(r)}>editar</button></td>
-                <td><button className="btn small danger" onClick={() => window.confirm(`¿Quitar "${r.name}" del registro?`) && run(() => api.deleteRepo(r.id))}>Quitar</button></td>
+                <td>{s ? (s.is_repo ? <>{s.current_branch} {s.clean ? "" : "· changes"}</> : <span className="badge fail">unavailable</span>) : "…"}</td>
+                <td><code>{r.verify_command || "—"}</code> <button className="btn small" onClick={() => editVerify(r)}>edit</button></td>
+                <td><button className="btn small danger" onClick={() => window.confirm(`Remove "${r.name}" from the registry?`) && run(() => api.deleteRepo(r.id))}>Remove</button></td>
               </tr>
             );
           })}
-          {data.repos.length === 0 && <tr><td colSpan="5" className="muted">Aún no hay repos registrados.</td></tr>}
+          {data.repos.length === 0 && <tr><td colSpan="5" className="muted">No repos registered yet.</td></tr>}
         </tbody>
       </table>
     </div>

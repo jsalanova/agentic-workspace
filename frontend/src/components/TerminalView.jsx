@@ -14,7 +14,7 @@ const themeColors = () => ({
   selectionBackground: css("--hl-med") || "#403d52",
 });
 
-// Un panel = una sesión tmux en el host. Cerrar el WebSocket solo desconecta; matarla es explícito (Detener / cerrar pestaña).
+// One panel = one tmux session on the host. Closing the WebSocket only disconnects; killing it is explicit (Stop / close tab).
 export default function TerminalView({ sessionKey, resume = false, epicId, mode = "executor", visible, active = true, onStatus, registerSend }) {
   const host = useRef(null);
   const term = useRef(null);
@@ -40,8 +40,8 @@ export default function TerminalView({ sessionKey, resume = false, epicId, mode 
     ws.onmessage = (e) => t.write(e.data);
     ws.onclose = () => { if (socket.current === ws) updateStatus("idle"); };
     ws.onerror = () => {
-      t.write("\r\n\x1b[31mNo puedo conectar con el puente de terminal en tu Mac.\x1b[0m\r\n" +
-        "Arráncalo con: \x1b[1m./host/run.sh\x1b[0m\r\n");
+      t.write("\r\n\x1b[31mCannot connect to the terminal bridge on your Mac.\x1b[0m\r\n" +
+        "Start it with: \x1b[1m./host/run.sh\x1b[0m\r\n");
       updateStatus("idle");
     };
   };
@@ -68,7 +68,7 @@ export default function TerminalView({ sessionKey, resume = false, epicId, mode 
     });
     const mo = new MutationObserver(() => { t.options.theme = themeColors(); });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    const timer = setTimeout(() => connect(resume), 50); // el timeout evita doble arranque con StrictMode
+    const timer = setTimeout(() => connect(resume), 50); // the timeout avoids a double start under StrictMode
     return () => {
       clearTimeout(timer); ro.disconnect(); mo.disconnect(); sub.dispose();
       const ws = socket.current; socket.current = null; ws?.close();
@@ -81,7 +81,7 @@ export default function TerminalView({ sessionKey, resume = false, epicId, mode 
   }, [visible, active]);
 
   useEffect(() => {
-    // Escribe texto en el pty como si lo tecleara el usuario y lo envía con Enter.
+    // Writes text into the pty as if the user typed it, then submits it with Enter.
     registerSend?.((text) => {
       const ws = socket.current;
       if (!ws || ws.readyState !== 1) return false;
@@ -93,11 +93,11 @@ export default function TerminalView({ sessionKey, resume = false, epicId, mode 
   }, []);
 
   const stop = async () => {
-    try { await fetch(`${BRIDGE_HTTP}/sessions/${sessionKey}`, { method: "DELETE" }); } catch { /* puente apagado */ }
+    try { await fetch(`${BRIDGE_HTTP}/sessions/${sessionKey}`, { method: "DELETE" }); } catch { /* bridge is down */ }
     socket.current?.close();
     updateStatus("idle");
   };
-  const label = { running: "● en ejecución", connecting: "conectando…", idle: "sin sesión" }[status];
+  const label = { running: "● running", connecting: "connecting…", idle: "no session" }[status];
 
   return (
     <div className="terminal-wrap" style={{ display: visible ? "flex" : "none" }}>
@@ -109,8 +109,8 @@ export default function TerminalView({ sessionKey, resume = false, epicId, mode 
           <option value="shell">Shell</option>
         </select>
         {status === "idle"
-          ? <button className="btn primary small" onClick={() => connect(false)}>{started ? "Reiniciar" : "Iniciar"}</button>
-          : <button className="btn danger small" onClick={stop}>Detener</button>}
+          ? <button className="btn primary small" onClick={() => connect(false)}>{started ? "Restart" : "Start"}</button>
+          : <button className="btn danger small" onClick={stop}>Stop</button>}
         <span className="desc">{label}</span>
       </div>
       <div className="terminal-host"><div className="terminal-inner" ref={host} /></div>

@@ -1,0 +1,173 @@
+import logging
+from typing import List, Optional
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.modules.docs.models import EpicDoc
+from app.modules.kanban.models import Epic
+from app.modules.kanban.service import Conflict, NotFound
+from app.modules.knowledge import chunking, embedder, vectorstore
+from app.modules.knowledge.models import KnowledgeDoc
+from app.modules.knowledge.schemas import Hit
+
+log = logging.getLogger("knowledge")
+MAX_BYTES = 512 * 1024
+
+
+class Unavailable(Exception):
+    """The vector store or the embedder cannot be reached."""
+
+
+# ---- indexing -------------------------------------------------------------------------------------------------
+
+def _index(source_key: str, text: str, base_payload: dict) -> int:
+    pieces = chunking.chunk_markdown(text)
+    if not pieces:
+        vectorstore.replace_source(source_key, [], [])
+        return 0
+    emb = embedder.get_embedder()
+    vectorstore.ensure_collection(emb.dim)
+    texts = ["{}\n{}".format(h, t) if h else t for h, t in pieces]
+    vectorstore.replace_source(source_key, [{**base_payload, "heading": h, "text": t} for h, t in pieces],
+                               emb.embed(texts), emb.embed_sparse(texts))
+    return len(pieces)
+
+
+def _index_guide(g: KnowledgeDoc) -> int:
+    return _index("guide:{}".format(g.id), g.content, {
+        "kind": "guide", "project_id": g.project_id or 0, "guide_id": g.id, "title": g.title})
+
+
+def _index_epic_doc(db: Session, d: EpicDoc) -> int:
+    epic = db.get(Epic, d.epic_id)
+    if epic is None:
+        return 0
+    return _index("epic:{}:{}".format(d.epic_id, d.name), d.content, {
+        "kind": "epic_doc", "project_id": epic.project_id, "epic_id": d.epic_id, "doc_name": d.name,
+        "title": "{} / {}".format(epic.title, d.name)})
+
+
+def _safe(fn, *args):
+    """Indexing is best effort: a down Qdrant must never block saving a guide or an epic document."""
+    try:
+        return fn(*args)
+    except Exception as e:  # noqa: BLE001
+        log.warning("knowledge indexing skipped: %s", e)
+        return 0
+
+
+def on_epic_doc_written(db: Session, doc: EpicDoc) -> None:
+    _safe(_index_epic_doc, db, doc)
+
+
+def on_epic_doc_deleted(epic_id: int, name: str) -> None:
+    _safe(lambda: vectorstore.delete_where(source_key="epic:{}:{}".format(epic_id, name)))
+
+
+def on_epic_deleted(epic_id: int) -> None:
+    _safe(lambda: vectorstore.delete_where(epic_id=epic_id))
+
+
+def on_project_deleted(project_id: int) -> None:
+    _safe(lambda: vectorstore.delete_where(project_id=project_id))
+
+
+# ---- guides CRUD ----------------------------------------------------------------------------------------------
+
+def list_guides(db: Session, project_id: Optional[int] = None) -> List[KnowledgeDoc]:
+    q = select(KnowledgeDoc).order_by(KnowledgeDoc.title)
+    if project_id is not None:
+        q = q.where((KnowledgeDoc.project_id == project_id) | (KnowledgeDoc.project_id.is_(None)))
+    return list(db.scalars(q))
+
+
+def get_guide(db: Session, guide_id: int) -> KnowledgeDoc:
+    g = db.get(KnowledgeDoc, guide_id)
+    if not g:
+        raise NotFound("Guide {} not found.".format(guide_id))
+    return g
+
+
+def _check_size(content: str) -> None:
+    if len(content.encode("utf-8")) > MAX_BYTES:
+        raise Conflict("Guide too large (max {} KB).".format(MAX_BYTES // 1024))
+
+
+def create_guide(db: Session, title: str, content: str, project_id: Optional[int]) -> KnowledgeDoc:
+    from app.modules.kanban.models import Project
+    if project_id is not None and db.get(Project, project_id) is None:
+        raise NotFound("Project {} not found.".format(project_id))
+    _check_size(content)
+    g = KnowledgeDoc(title=title.strip(), content=content, project_id=project_id)
+    db.add(g)
+    db.commit()
+    _safe(_index_guide, g)
+    return g
+
+
+def update_guide(db: Session, guide_id: int, title: Optional[str], content: Optional[str]) -> KnowledgeDoc:
+    g = get_guide(db, guide_id)
+    if title is not None:
+        g.title = title.strip()
+    if content is not None:
+        _check_size(content)
+        g.content = content
+    db.commit()
+    _safe(_index_guide, g)
+    return g
+
+
+def delete_guide(db: Session, guide_id: int) -> None:
+    g = get_guide(db, guide_id)
+    db.delete(g)
+    db.commit()
+    _safe(lambda: vectorstore.delete_where(source_key="guide:{}".format(guide_id)))
+
+
+# ---- search / admin -------------------------------------------------------------------------------------------
+
+def search(query: str, project_id: Optional[int], limit: int = 5) -> List[Hit]:
+    try:
+        emb = embedder.get_embedder()
+        sparse = emb.embed_sparse_query(query) if settings.hybrid_search else None
+        points = vectorstore.search(emb.embed_query(query), sparse, project_id, limit)
+    except Exception as e:  # noqa: BLE001
+        raise Unavailable(str(e))
+    hits = []
+    for p in points:
+        pl = p.payload or {}
+        hits.append(Hit(score=round(float(p.score), 4), kind=pl.get("kind", ""), title=pl.get("title", ""),
+                        heading=pl.get("heading", ""), text=pl.get("text", ""),
+                        project_id=pl.get("project_id") or None, epic_id=pl.get("epic_id"),
+                        doc_name=pl.get("doc_name"), guide_id=pl.get("guide_id")))
+    return hits
+
+
+def status() -> dict:
+    name = "hash" if settings.embedder == "hash" else settings.embedding_model
+    try:
+        return {"ok": True, "embedder": name, "points": vectorstore.count()}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "embedder": name, "points": 0, "error": str(e)}
+
+
+def reindex(db: Session) -> dict:
+    """Rebuild the whole collection from the database (use after changing the embedding model or losing Qdrant)."""
+    try:
+        emb = embedder.get_embedder()
+        vectorstore.ensure_collection(emb.dim, recreate=True)
+        guides = list(db.scalars(select(KnowledgeDoc)))
+        docs = list(db.scalars(select(EpicDoc)))
+        chunks = sum(_index_guide(g) for g in guides) + sum(_index_epic_doc(db, d) for d in docs)
+    except Exception as e:  # noqa: BLE001
+        raise Unavailable(str(e))
+    return {"guides": len(guides), "epic_docs": len(docs), "chunks": chunks}
+
+
+def project_of_epic(db: Session, epic_id: int) -> int:
+    epic = db.get(Epic, epic_id)
+    if not epic:
+        raise NotFound("Epic {} not found.".format(epic_id))
+    return epic.project_id

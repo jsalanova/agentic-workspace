@@ -11,8 +11,8 @@ import SkillSelect from "./SkillSelect.jsx";
 import TaskDrawer from "./TaskDrawer.jsx";
 
 const COLUMNS = [
-  ["TODO", "Por hacer"], ["IN_PROGRESS", "En curso"], ["BLOCKED", "Bloqueada"],
-  ["IN_REVIEW", "En revisión"], ["DONE", "Hecha"],
+  ["TODO", "To do"], ["IN_PROGRESS", "In progress"], ["BLOCKED", "Blocked"],
+  ["IN_REVIEW", "In review"], ["DONE", "Done"],
 ];
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 
@@ -27,23 +27,23 @@ function Details({ epic, project, repos, version, onError }) {
 
   return (
     <div className="page">
-      <label className="field">Título<input className="input" value={form.title} onChange={set("title")} /></label>
-      <label className="field">Descripción / alcance
+      <label className="field">Title<input className="input" value={form.title} onChange={set("title")} /></label>
+      <label className="field">Description / scope
         <AutoTextarea value={form.description} onChange={set("description")} minHeight={260} maxHeight={640} />
       </label>
-      <label className="field">Prioridad
+      <label className="field">Priority
         <select className="input" value={form.priority} onChange={set("priority")}>
           {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
         </select>
       </label>
-      <div className="field">Repos de la épica (principal: <b>{project.repo.name}</b>; marca los adicionales)
+      <div className="field">Epic repos (main: <b>{project.repo.name}</b>; check the additional ones)
         <RepoMultiSelect repos={repos} value={extra} onChange={setExtra} exclude={[project.repo_id]} />
       </div>
-      <h4 style={{ marginTop: 24 }}>Skills de la épica</h4>
+      <h4 style={{ marginTop: 24 }}>Epic skills</h4>
       <SkillSelect version={version} onError={onError}
         load={() => api.epicSkills(epic.id)} save={(ids) => api.setEpicSkills(epic.id, ids)} />
       <div className="sticky-footer">
-        <button className="btn primary" onClick={save}>Guardar</button>
+        <button className="btn primary" onClick={save}>Save</button>
       </div>
     </div>
   );
@@ -55,7 +55,7 @@ function AgentContext({ epicId, version, onError }) {
   if (!ctx) return null;
   return (
     <div className="page">
-      <h4>Contexto que recibe el agente (global + proyecto + épica + repos)</h4>
+      <h4>Context the agent receives (global + project + epic + repos)</h4>
       <div className="combined">{ctx.combined}</div>
     </div>
   );
@@ -75,16 +75,16 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
 
   const run = async (fn) => { try { onError(""); await fn(); } catch (e) { onError(e.message); } };
 
-  if (!epic || !board) return <div className="empty">Cargando…</div>;
+  if (!epic || !board) return <div className="empty">Loading…</div>;
 
   const move = (task, target) => run(async () => {
     if (target === "DONE") {
-      if (task.status !== "IN_REVIEW") throw new Error("Solo las tareas en revisión pueden aprobarse (DONE).");
+      if (task.status !== "IN_REVIEW") throw new Error("Only tasks in review can be approved (DONE).");
       return api.approve(task.id);
     }
     let reason;
     if (target === "BLOCKED") {
-      reason = window.prompt("Motivo del bloqueo:");
+      reason = window.prompt("Block reason:");
       if (!reason) return;
     }
     return api.setStatus(task.id, target, reason);
@@ -105,23 +105,23 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
             <div className="desc">🗂 {epic.repos.map((r) => r.name).join(", ")}</div>
           </div>
           <div className="row epic-actions">
-            <ModeMenu className="btn small primary" label="▸ Terminal" title="Abrir una terminal del agente con un modo (se mantiene al cambiar de pestaña)"
+            <ModeMenu className="btn small primary" label="▸ Terminal" title="Open an agent terminal with a mode (it persists when you switch tabs)"
               onPick={(mode) => onOpenTerminal(epic, mode)} />
             <button className="btn small danger" onClick={() => run(async () => {
-              if (!window.confirm(`¿Eliminar la épica "${epic.title}" y sus tareas?`)) return;
+              if (!window.confirm(`Delete epic "${epic.title}" and its tasks?`)) return;
               await api.deleteEpic(epic.id);
               onDeleted();
-            })}>Eliminar</button>
+            })}>Delete</button>
           </div>
         </div>
         <div className="tabs">
-          {tabBtn("tasks", "Tareas")}{tabBtn("docs", "Documentos")}{tabBtn("git", "Git")}{tabBtn("details", "Detalles")}{tabBtn("agent", "Contexto agente")}
+          {tabBtn("tasks", "Tasks")}{tabBtn("docs", "Documents")}{tabBtn("git", "Git")}{tabBtn("details", "Details")}{tabBtn("agent", "Agent context")}
         </div>
       </div>
 
       {tab === "tasks" && (
         <KanbanBoard columns={COLUMNS} data={board.columns} readyIds={new Set(board.ready_task_ids)}
-          addPlaceholder="Nueva tarea…"
+          addPlaceholder="New task…"
           onAdd={(title) => run(() => api.createTask(epic.id, { title }))}
           onOpen={(t) => setTaskId(t.id)} onMove={move}
           renderCard={(t) => (
@@ -136,7 +136,7 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
               {t.status === "BLOCKED" && t.blocked_reason && <div className="blocked-reason">{t.blocked_reason}</div>}
               {t.status === "IN_REVIEW" && (
                 <button className="btn good small" style={{ marginTop: 8 }}
-                  onClick={(e) => { e.stopPropagation(); run(() => api.approve(t.id)); }}>Aprobar</button>
+                  onClick={(e) => { e.stopPropagation(); run(() => api.approve(t.id)); }}>Approve</button>
               )}
             </>
           )} />

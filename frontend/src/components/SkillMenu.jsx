@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api.js";
 
-// Botón que abre un modal con las skills activas de la épica; al elegir una, se la pide al agente.
+// Button that opens a modal with the epic's active skills; picking one asks the agent to apply it.
 export default function SkillMenu({ epicId, disabled, onPick }) {
   const [open, setOpen] = useState(false);
   const [skills, setSkills] = useState(null);
@@ -28,22 +28,22 @@ export default function SkillMenu({ epicId, disabled, onPick }) {
   return (
     <>
       <button className="btn small" disabled={disabled} onClick={show}
-        title="Pedir al agente de la terminal activa que aplique una skill">✨ Aplicar skill</button>
+        title="Ask the active terminal's agent to apply a skill">✨ Apply skill</button>
       {open && createPortal(
         <div className="modal-bg" onClick={() => setOpen(false)}>
           <div className="modal skill-picker" onClick={(e) => e.stopPropagation()}>
             <div className="row" style={{ justifyContent: "space-between" }}>
-              <h2 style={{ margin: 0 }}>Aplicar skill</h2>
+              <h2 style={{ margin: 0 }}>Apply skill</h2>
               <button className="btn small" onClick={() => setOpen(false)}>✕</button>
             </div>
-            <p className="muted">Se la pedirá al agente de la terminal activa.</p>
+            <p className="muted">It will be requested from the active terminal's agent.</p>
             {skills && skills.length > 0 && (
-              <input className="input" autoFocus type="search" placeholder="Filtrar…" value={q} onChange={(e) => setQ(e.target.value)} />
+              <input className="input" autoFocus type="search" placeholder="Filter…" value={q} onChange={(e) => setQ(e.target.value)} />
             )}
             <div className="skill-picker-list">
-              {skills === null && <p className="muted">Cargando…</p>}
-              {skills && skills.length === 0 && <p className="muted">Esta épica no tiene skills activas. Asígnalas en la pestaña Detalles.</p>}
-              {skills && skills.length > 0 && shown.length === 0 && <p className="muted">Ninguna coincide.</p>}
+              {skills === null && <p className="muted">Loading…</p>}
+              {skills && skills.length === 0 && <p className="muted">This epic has no active skills. Assign them in the Details tab.</p>}
+              {skills && skills.length > 0 && shown.length === 0 && <p className="muted">No matches.</p>}
               {shown.map((s) => (
                 <button key={s.id} className="mode-item" onClick={() => { setOpen(false); onPick(s.name); }}>
                   <span><b>{s.name}</b><small>{s.description}</small></span>

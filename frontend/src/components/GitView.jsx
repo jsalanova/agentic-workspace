@@ -23,9 +23,9 @@ export default function GitView({ epic, version, onError }) {
   return (
     <div className="page">
       <div className="row" style={{ marginBottom: 12 }}>
-        <button className="btn primary" onClick={() => run(() => api.startBranches(epic.id))}>Crear / cambiar a ramas de la épica</button>
-        <button className="btn" onClick={() => run(async () => setDiffs(await api.diff(epic.id)))}>Ver diff</button>
-        <button className="btn" onClick={() => run(async () => setVerif(await api.verify(epic.id)))}>Verificar todo</button>
+        <button className="btn primary" onClick={() => run(() => api.startBranches(epic.id))}>Create / switch to epic branches</button>
+        <button className="btn" onClick={() => run(async () => setDiffs(await api.diff(epic.id)))}>View diff</button>
+        <button className="btn" onClick={() => run(async () => setVerif(await api.verify(epic.id)))}>Verify all</button>
       </div>
 
       {ws.map((r) => (
@@ -33,22 +33,22 @@ export default function GitView({ epic, version, onError }) {
           <div className="row" style={{ justifyContent: "space-between" }}>
             <div><b>{r.repo_name}</b> <code>{r.path}</code></div>
             <div className="meta">
-              {!r.is_repo ? <span className="badge fail">no disponible</span> : (
+              {!r.is_repo ? <span className="badge fail">unavailable</span> : (
                 <>
-                  <span>rama actual <b>{r.current_branch}</b></span>
-                  <span>{r.clean ? "limpio" : "con cambios"}</span>
-                  {r.epic_branch ? <span>🌿 {r.epic_branch} ← {r.base_branch}</span> : <span>sin rama de épica</span>}
+                  <span>current branch <b>{r.current_branch}</b></span>
+                  <span>{r.clean ? "clean" : "has changes"}</span>
+                  {r.epic_branch ? <span>🌿 {r.epic_branch} ← {r.base_branch}</span> : <span>no epic branch</span>}
                 </>
               )}
             </div>
           </div>
-          <div className="meta">verificación: <code>{r.verify_command || "—"}</code></div>
+          <div className="meta">verification: <code>{r.verify_command || "—"}</code></div>
           <form className="row" style={{ marginTop: 8 }} onSubmit={(e) => {
             e.preventDefault();
             const m = (msgs[r.repo_id] || "").trim();
             if (m) run(async () => { await api.commit(epic.id, r.repo_id, m); setMsgs({ ...msgs, [r.repo_id]: "" }); setDiffs(null); });
           }}>
-            <input className="input" placeholder="Mensaje de commit…" value={msgs[r.repo_id] || ""}
+            <input className="input" placeholder="Commit message…" value={msgs[r.repo_id] || ""}
               onChange={(e) => setMsgs({ ...msgs, [r.repo_id]: e.target.value })} />
             <button className="btn small" disabled={!r.epic_branch}>Commit</button>
           </form>
@@ -57,10 +57,10 @@ export default function GitView({ epic, version, onError }) {
 
       {verif && (
         <div className="panel">
-          <h4>Resultado de verificación</h4>
+          <h4>Verification result</h4>
           {verif.map((v) => (
             <div key={v.id}>
-              <span className={`badge ${v.exit_code === 0 ? "ok" : "fail"}`}>{v.exit_code === 0 ? "OK" : `falló (${v.exit_code})`}</span>{" "}
+              <span className={`badge ${v.exit_code === 0 ? "ok" : "fail"}`}>{v.exit_code === 0 ? "OK" : `failed (${v.exit_code})`}</span>{" "}
               <code>{v.command}</code> <span className="meta">{v.duration_ms} ms</span>
               {v.output && <pre className="combined">{v.output}</pre>}
             </div>
@@ -72,7 +72,7 @@ export default function GitView({ epic, version, onError }) {
         <div key={d.repo_id} className="panel">
           <h4>{d.repo_name}: {d.branch} ← {d.base_branch}</h4>
           <div className="meta">
-            {d.commits.length} commit(s){d.uncommitted_changes && " · cambios sin commit"}{d.truncated && " · diff truncado"}
+            {d.commits.length} commit(s){d.uncommitted_changes && " · uncommitted changes"}{d.truncated && " · diff truncated"}
           </div>
           {d.commits.map((c) => <div key={c.sha} className="meta"><code>{c.sha}</code> {c.subject}</div>)}
           {d.diff && (
@@ -83,8 +83,8 @@ export default function GitView({ epic, version, onError }) {
         </div>
       ))}
 
-      <h4>Historial de comandos</h4>
-      {runs.length === 0 && <p className="muted">Sin actividad todavía.</p>}
+      <h4>Command history</h4>
+      {runs.length === 0 && <p className="muted">No activity yet.</p>}
       {runs.map((r) => (
         <div key={r.id} className="run" onClick={() => setOpen(open === r.id ? null : r.id)}>
           <div className="meta">

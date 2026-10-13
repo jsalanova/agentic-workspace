@@ -18,22 +18,22 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
 
   const active = terms.find((t) => t.id === activeId);
   const applySkill = (name) => {
-    const ok = senders.current[activeId]?.(`Aplica la skill ${name}: léela con \`aw skill ${name}\` y síguela para esta tarea.`);
-    if (!ok) window.alert("La terminal activa no tiene una sesión en ejecución.");
+    const ok = senders.current[activeId]?.(`Apply skill ${name}: read it with \`aw skill ${name}\` and follow it for this task.`);
+    if (!ok) window.alert("The active terminal has no running session.");
   };
 
   const close = async (t) => {
-    if (status[t.id] && status[t.id] !== "idle" && !window.confirm(`La sesión «${t.title}» sigue en ejecución. ¿Matarla?`)) return;
-    try { await fetch(`${BRIDGE_HTTP}/sessions/${t.id}`, { method: "DELETE" }); } catch { /* puente apagado */ }
+    if (status[t.id] && status[t.id] !== "idle" && !window.confirm(`Session "${t.title}" is still running. Kill it?`)) return;
+    try { await fetch(`${BRIDGE_HTTP}/sessions/${t.id}`, { method: "DELETE" }); } catch { /* bridge is down */ }
     setStatus((prev) => { const n = { ...prev }; delete n[t.id]; return n; });
     onClose(t.id);
   };
 
   const closeAll = async () => {
-    if (!window.confirm(`¿Matar las ${terms.length} terminales (y cualquier proceso huérfano del puente)?`)) return;
+    if (!window.confirm(`Kill all ${terms.length} terminals (and any orphaned bridge processes)?`)) return;
     onCloseAll();
     setStatus({});
-    try { await fetch(`${BRIDGE_HTTP}/sessions`, { method: "DELETE" }); } catch { /* puente apagado */ }
+    try { await fetch(`${BRIDGE_HTTP}/sessions`, { method: "DELETE" }); } catch { /* bridge is down */ }
   };
 
   const startDrag = (e) => {
@@ -55,9 +55,9 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
     <motion.div className="dock" initial={{ y: 40, opacity: 0, height: open ? height : BAR_H }}
       animate={{ y: 0, opacity: 1, height: open ? height : BAR_H }}
       transition={isDragging ? { duration: 0 } : { type: "spring", stiffness: 320, damping: 34 }}>
-      {open && <div className="dock-resize" onPointerDown={startDrag} title="Arrastra para cambiar el alto" />}
+      {open && <div className="dock-resize" onPointerDown={startDrag} title="Drag to resize" />}
       <div className="dock-bar">
-        <button className="btn small icon-only" onClick={onToggle} title={open ? "Minimizar" : "Abrir terminales"}>
+        <button className="btn small icon-only" onClick={onToggle} title={open ? "Minimize" : "Open terminals"}>
           <motion.span style={{ display: "inline-block" }} animate={{ rotate: open ? 0 : 180 }}>⌄</motion.span>
         </button>
         <div className="dock-tabs">
@@ -67,13 +67,13 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
               <span className={`dot ${status[t.id] || "idle"}`} />
               <span title={modeOf(t.mode).label}>{modeOf(t.mode).icon}</span>
               <span className="dock-tab-title">{t.title}</span>
-              <button className="dock-x" title="Cerrar y matar sesión" onClick={(e) => { e.stopPropagation(); close(t); }}>×</button>
+              <button className="dock-x" title="Close and kill session" onClick={(e) => { e.stopPropagation(); close(t); }}>×</button>
             </div>
           ))}
         </div>
         {active && <SkillMenu epicId={active.epicId} disabled={(status[active.id] || "idle") !== "running" || !open} onPick={applySkill} />}
-        <ModeMenu up label="+ Terminal" title="Nueva terminal para la épica activa" onPick={onNew} />
-        <button className="btn small danger" onClick={closeAll} title="Matar todas las terminales">Matar todas</button>
+        <ModeMenu up label="+ Terminal" title="New terminal for the active epic" onPick={onNew} />
+        <button className="btn small danger" onClick={closeAll} title="Kill all terminals">Kill all</button>
       </div>
       <div className="dock-body">
         {terms.map((t) => (

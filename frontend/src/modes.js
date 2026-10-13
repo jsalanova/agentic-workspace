@@ -1,9 +1,9 @@
-// Modos de sesión del agente. El prompt y los permisos de cada uno viven en host/prompts y el bridge.
+// Agent session modes. Each mode's prompt and permissions live in host/prompts and the bridge.
 export const MODES = [
-  { id: "executor", icon: "⚙️", label: "Ejecutor", hint: "Implementa las tareas (TDD, commits, revisión)" },
-  { id: "planner", icon: "🧭", label: "Planificador", hint: "De una idea a proposal, spec, design y tareas" },
-  { id: "reviewer", icon: "🔍", label: "Revisor", hint: "Code review de la rama; crea tareas con los hallazgos" },
-  { id: "researcher", icon: "📚", label: "Investigador", hint: "Explora el código y guarda conclusiones en un documento" },
+  { id: "executor", icon: "⚙️", label: "Executor", hint: "Implements the tasks (TDD, commits, review)" },
+  { id: "planner", icon: "🧭", label: "Planner", hint: "From an idea to proposal, spec, design and tasks" },
+  { id: "reviewer", icon: "🔍", label: "Reviewer", hint: "Code review of the branch; creates tasks from the findings" },
+  { id: "researcher", icon: "📚", label: "Researcher", hint: "Explores the code and saves conclusions in a document" },
 ];
 
 export const modeOf = (id) => MODES.find((m) => m.id === id) || MODES[0];
