@@ -15,8 +15,10 @@ class GitError(Exception):
 
 
 def _git(repo: str, *args: str, limit: int = 20000) -> RunResult:
-    # safe.directory=* avoids "dubious ownership" errors on bind-mounted volumes
-    result = run(["git", "-c", "safe.directory=*", *args], cwd=repo, timeout=settings.command_timeout,
+    # safe.directory=* avoids "dubious ownership" errors on bind-mounted volumes.
+    # --no-optional-locks: read-only calls (status/diff) must not take .git/index.lock, which would block the
+    # user's own git (or leave a stale lock if the call is killed on timeout). Writes still lock as required.
+    result = run(["git", "--no-optional-locks", "-c", "safe.directory=*", *args], cwd=repo, timeout=settings.command_timeout,
                  max_output=limit)
     if not result.ok:
         raise GitError(result.output.strip() or "git {} failed".format(args[0]))

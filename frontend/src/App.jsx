@@ -7,6 +7,7 @@ import { api, subscribeEvents } from "./api.js";
 import ContextView from "./components/ContextView.jsx";
 import EpicView from "./components/EpicView.jsx";
 import TerminalDock from "./components/TerminalDock.jsx";
+import { BRIDGE_HTTP } from "./components/TerminalView.jsx";
 import ProjectView from "./components/ProjectView.jsx";
 import ReposView from "./components/ReposView.jsx";
 import SkillsView from "./components/SkillsView.jsx";
@@ -97,17 +98,29 @@ export default function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem("theme") || "main");
 
   const toggleRef = useRef(null);
-  const [terms, setTerms] = useState([]); // sesiones de terminal; viven mientras la app esté abierta
-  const [activeTerm, setActiveTerm] = useState(null);
+  // Las terminales viven en tmux (en el host); aquí solo se recuerda cuáles hay para reconectar tras recargar.
+  const [terms, setTerms] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("terms") || "[]").map((t) => ({ ...t, resume: true })); } catch { return []; }
+  });
+  const [activeTerm, setActiveTerm] = useState(() => localStorage.getItem("activeTerm") || null);
+  useEffect(() => {
+    localStorage.setItem("terms", JSON.stringify(terms.map(({ resume, ...t }) => t)));
+    if (activeTerm) localStorage.setItem("activeTerm", activeTerm); else localStorage.removeItem("activeTerm");
+  }, [terms, activeTerm]);
+  useEffect(() => { // descarta pestañas cuya sesión tmux ya no existe (si el puente responde)
+    fetch(`${BRIDGE_HTTP}/sessions`).then((r) => r.json()).then((live) => {
+      const keys = new Set(live.map((x) => x.key));
+      setTerms((ts) => ts.filter((t) => keys.has(t.id)));
+    }).catch(() => {});
+  }, []);
   const [dockOpen, setDockOpen] = useState(true);
   const [dockHeight, setDockHeight] = useState(() => Math.max(320, Number(localStorage.getItem("dockHeight")) || 520));
-  const termSeq = useRef(0);
   const openTerminal = (epic, mode = "executor", forceNew = false) => {
     const existing = terms.find((t) => t.epicId === epic.id && t.mode === mode);
     setDockOpen(true);
     if (existing && !forceNew) return setActiveTerm(existing.id);
     const n = terms.filter((t) => t.epicId === epic.id && t.mode === mode).length + 1;
-    const id = ++termSeq.current;
+    const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
     setTerms((ts) => [...ts, { id, epicId: epic.id, mode, title: `${epic.title}${n > 1 ? ` (${n})` : ""}` }]);
     setActiveTerm(id);
   };

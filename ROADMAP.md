@@ -14,10 +14,8 @@ Pendiente: probarlo de punta a punta con una tarea real.
 - Pendiente: sesiones a nivel de proyecto (sin épica) y `aw epic create`, para crear una épica a partir de una investigación.
 - Pendiente: probar los modos y las skills `aw-*` con un agente real; borrar las skills originales `openspec-plus-*`.
 
-### 2. Sesiones de terminal persistentes
-Hoy recargar la página mata las terminales.
-
-- Usar `tmux` o un buffer de salida en el bridge para poder reconectar sin perder el trabajo del agente.
+### 2. Sesiones de terminal persistentes — *hecho*
+Cada terminal corre en un servidor tmux propio (`tmux -L aw-workspace`, sin config de usuario), aislado de tu tmux de diario. Recargar la página reconecta; cerrar la pestaña, «Detener» o «Matar todas» matan la sesión. Pendiente: probarlo con un agente real.
 
 ### 3. Seguridad
 - Lista de comandos permitidos.
@@ -32,4 +30,4 @@ Hoy recargar la página mata las terminales.
 - Mejor descubrimiento de carpetas de monorepo.
 
 ## Recomendación
-Hacer el 1 y, justo después, el 2: sin persistencia es fácil perder una sesión larga del agente.
+Siguiente: sesiones a nivel de proyecto (`aw epic create`), luego seguridad.

@@ -14,8 +14,8 @@ const themeColors = () => ({
   selectionBackground: css("--hl-med") || "#403d52",
 });
 
-// Un panel = una sesión (un pty en el host). Al desmontarse cierra el WebSocket y el puente mata el proceso.
-export default function TerminalView({ epicId, mode = "executor", visible, active = true, onStatus, registerSend }) {
+// Un panel = una sesión tmux en el host. Cerrar el WebSocket solo desconecta; matarla es explícito (Detener / cerrar pestaña).
+export default function TerminalView({ sessionKey, resume = false, epicId, mode = "executor", visible, active = true, onStatus, registerSend }) {
   const host = useRef(null);
   const term = useRef(null);
   const fit = useRef(null);
@@ -27,14 +27,14 @@ export default function TerminalView({ epicId, mode = "executor", visible, activ
 
   const updateStatus = (s) => { setStatus(s); onStatus?.(s); };
 
-  const connect = () => {
+  const connect = (resuming = false) => {
     socket.current?.close();
     const t = term.current;
     t.reset();
     fit.current.fit();
     updateStatus("connecting");
     setStarted(true);
-    const ws = new WebSocket(`${BRIDGE_WS}/ws/terminal?epic=${epicId}&mode=${mode}&cli=${cliRef.current}&cols=${t.cols}&rows=${t.rows}`);
+    const ws = new WebSocket(`${BRIDGE_WS}/ws/terminal?epic=${epicId}&mode=${mode}&session=${sessionKey}${resuming ? "&resume=1" : ""}&cli=${cliRef.current}&cols=${t.cols}&rows=${t.rows}`);
     socket.current = ws;
     ws.onopen = () => { updateStatus("running"); t.focus(); };
     ws.onmessage = (e) => t.write(e.data);
@@ -68,7 +68,7 @@ export default function TerminalView({ epicId, mode = "executor", visible, activ
     });
     const mo = new MutationObserver(() => { t.options.theme = themeColors(); });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    const timer = setTimeout(connect, 50); // el timeout evita doble arranque con StrictMode
+    const timer = setTimeout(() => connect(resume), 50); // el timeout evita doble arranque con StrictMode
     return () => {
       clearTimeout(timer); ro.disconnect(); mo.disconnect(); sub.dispose();
       const ws = socket.current; socket.current = null; ws?.close();
@@ -92,7 +92,11 @@ export default function TerminalView({ epicId, mode = "executor", visible, activ
     });
   }, []);
 
-  const stop = () => { socket.current?.close(); updateStatus("idle"); };
+  const stop = async () => {
+    try { await fetch(`${BRIDGE_HTTP}/sessions/${sessionKey}`, { method: "DELETE" }); } catch { /* puente apagado */ }
+    socket.current?.close();
+    updateStatus("idle");
+  };
   const label = { running: "● en ejecución", connecting: "conectando…", idle: "sin sesión" }[status];
 
   return (
@@ -105,7 +109,7 @@ export default function TerminalView({ epicId, mode = "executor", visible, activ
           <option value="shell">Shell</option>
         </select>
         {status === "idle"
-          ? <button className="btn primary small" onClick={connect}>{started ? "Reiniciar" : "Iniciar"}</button>
+          ? <button className="btn primary small" onClick={() => connect(false)}>{started ? "Reiniciar" : "Iniciar"}</button>
           : <button className="btn danger small" onClick={stop}>Detener</button>}
         <span className="desc">{label}</span>
       </div>
