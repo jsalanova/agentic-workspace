@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { api } from "../api.js";
+import SkillSelect from "./SkillSelect.jsx";
 
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 
@@ -86,6 +87,10 @@ export default function TaskDrawer({ taskId, tasks, version, onClose, onError })
           )}
           <button className="btn danger" onClick={remove}>Eliminar</button>
         </div>
+
+        <h4>Skills de la tarea</h4>
+        <SkillSelect version={version} onError={onError} inheritHint
+          load={() => api.taskSkills(task.id)} save={(ids) => api.setTaskSkills(task.id, ids)} />
 
         <h4>Notas de ejecución</h4>
         {task.notes.length === 0 && <p className="muted">Sin notas todavía.</p>}

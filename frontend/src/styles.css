@@ -178,3 +178,17 @@ a { color: var(--foam); }
 .dot.connecting { background: var(--gold, #f6c177); }
 .dock-body { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .dock-body .terminal-wrap { padding: 0 12px 10px; gap: 6px; }
+
+.skill-card { background: var(--surface); border: 1px solid var(--hl-med); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+.skill-card h4 { margin: 0 0 4px; }
+.skill-card .row { justify-content: space-between; align-items: flex-start; }
+.skill-card pre { max-height: 320px; overflow: auto; background: var(--overlay); padding: 10px; border-radius: 8px; white-space: pre-wrap; font-size: 12px; }
+.chip.off { opacity: 0.55; }
+.modal.skill-editor { width: min(860px, 96%); }
+.skill-editor textarea.input.tall { min-height: 360px; }
+
+.mode-menu { position: fixed; z-index: 40; width: 320px; background: var(--surface); border: 1px solid var(--hl-med); border-radius: 10px; padding: 6px; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
+.mode-item { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 8px 10px; cursor: pointer; }
+.mode-item:hover { background: var(--overlay); }
+.mode-item small { display: block; color: var(--subtle); font-size: 12px; margin-top: 2px; }
+.mode-icon { font-size: 18px; line-height: 1.2; }

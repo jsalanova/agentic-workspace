@@ -13,6 +13,8 @@ from fastapi.testclient import TestClient
 
 import app.modules.kanban.models  # noqa: F401
 import app.modules.repos.models  # noqa: F401
+import app.modules.skills.models  # noqa: F401
+import app.modules.docs.models  # noqa: F401
 import app.modules.workspace.models  # noqa: F401
 from app.core.config import settings
 from app.core.database import Base, engine

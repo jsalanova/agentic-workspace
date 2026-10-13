@@ -58,6 +58,8 @@ def init_db() -> None:
     import app.modules.repos.models  # noqa: F401  (registers tables)
     import app.modules.kanban.models  # noqa: F401
     import app.modules.workspace.models  # noqa: F401
+    import app.modules.skills.models  # noqa: F401
+    import app.modules.docs.models  # noqa: F401
 
     _check_legacy_schema()
     Base.metadata.create_all(engine)

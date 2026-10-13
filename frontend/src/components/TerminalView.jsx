@@ -15,7 +15,7 @@ const themeColors = () => ({
 });
 
 // Un panel = una sesión (un pty en el host). Al desmontarse cierra el WebSocket y el puente mata el proceso.
-export default function TerminalView({ epicId, visible, active = true, onStatus }) {
+export default function TerminalView({ epicId, mode = "executor", visible, active = true, onStatus }) {
   const host = useRef(null);
   const term = useRef(null);
   const fit = useRef(null);
@@ -34,7 +34,7 @@ export default function TerminalView({ epicId, visible, active = true, onStatus 
     fit.current.fit();
     updateStatus("connecting");
     setStarted(true);
-    const ws = new WebSocket(`${BRIDGE_WS}/ws/terminal?epic=${epicId}&cli=${cliRef.current}&cols=${t.cols}&rows=${t.rows}`);
+    const ws = new WebSocket(`${BRIDGE_WS}/ws/terminal?epic=${epicId}&mode=${mode}&cli=${cliRef.current}&cols=${t.cols}&rows=${t.rows}`);
     socket.current = ws;
     ws.onopen = () => { updateStatus("running"); t.focus(); };
     ws.onmessage = (e) => t.write(e.data);

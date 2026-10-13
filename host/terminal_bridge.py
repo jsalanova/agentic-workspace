@@ -16,6 +16,7 @@ import re
 import time
 import shutil
 import signal
+from pathlib import Path
 import struct
 import sys
 import termios
@@ -64,22 +65,21 @@ def to_host_path(container_path: str) -> Optional[str]:
     return None
 
 
-def bootstrap_prompt(epic_id: int, title: str) -> str:
-    return (
-        f"Eres el ingeniero de software de la épica #{epic_id} «{title}» del Agentic Workspace. "
-        "Trabajas SOLO con el comando `aw` (ya está en tu PATH; `aw --help` lista los comandos). "
-        "No uses curl contra la API. "
-        "Flujo: 1) `aw context` y `aw board` para entender el alcance. "
-        "2) `aw next` para ver la siguiente tarea lista y planifica antes de tocar código. "
-        "3) `aw branch` para crear la rama de la épica, luego `aw start <id>`. "
-        "4) Implementa en pequeño, respeta los criterios de aceptación y deja notas con `aw note <id> \"...\"`. "
-        "5) Ejecuta los tests/verificación (`aw verify`), haz commit con `aw commit <repo_id> \"mensaje\" --task <id>` "
-        "(ver ids con `aw status`) y pasa la tarea a revisión con `aw review <id>`. "
-        "6) Si te bloqueas: `aw block <id> \"motivo\"`. "
-        "Reglas: no existe `done`, solo el humano aprueba; trabaja una tarea a la vez; "
-        "no hagas push, no cambies de rama manualmente ni toques archivos fuera de los repos de la épica. "
-        "Empieza ahora con `aw context`."
-    )
+READ_ONLY_DENY = ["write", "shell(git commit:*)", "shell(git push:*)", "shell(git checkout:*)",
+                  "shell(git reset:*)", "shell(rm:*)"]
+MODES = {  # modo -> flags --deny-tool de Copilot (aw aplica además su propia lista por modo)
+    "executor": ["shell(git push:*)"],
+    "planner": READ_ONLY_DENY,
+    "reviewer": READ_ONLY_DENY,
+    "researcher": READ_ONLY_DENY,
+}
+PROMPTS_DIR = Path(__file__).parent / "prompts"
+
+
+def bootstrap_prompt(epic_id: int, title: str, mode: str = "executor") -> str:
+    """Se relee de host/prompts/<modo>.md en cada sesión: editar el prompt no requiere reiniciar el bridge."""
+    text = (PROMPTS_DIR / f"{mode}.md").read_text(encoding="utf-8")
+    return " ".join(text.split()).replace("{epic_id}", str(epic_id)).replace("{title}", title)
 
 
 def kill_group(pid: int, sig: int) -> bool:
@@ -158,7 +158,7 @@ def health():
 
 
 @app.websocket("/ws/terminal")
-async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copilot"),
+async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copilot"), mode: str = Query("executor"),
                    cols: int = 100, rows: int = 30):
     origin = ws.headers.get("origin")
     if origin and origin not in ALLOWED_ORIGINS:
@@ -170,6 +170,8 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
         await ws.send_text(f"\r\n\x1b[31m{msg}\x1b[0m\r\n")
         await ws.close()
 
+    if mode not in MODES:
+        return await fail(f"Modo desconocido: {mode}")
     if cli not in CLIS:
         return await fail(f"CLI desconocido: {cli}")
     binary = shutil.which(CLIS[cli])
@@ -194,9 +196,9 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
     if cli in ("copilot", "claude"):
         for p in extra:
             argv += ["--add-dir", p]
-        prompt = bootstrap_prompt(epic, data["title"])
+        prompt = bootstrap_prompt(epic, data["title"], mode)
         if cli == "copilot":
-            argv += ["--allow-tool=shell(aw:*)", "--deny-tool=shell(git push:*)", "-i", prompt]
+            argv += ["--allow-tool=shell(aw:*)"] + [f"--deny-tool={d}" for d in MODES[mode]] + ["-i", prompt]
         else:
             argv += [prompt]
 
@@ -204,12 +206,12 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
     if pid == 0:
         os.closerange(3, 1024)
         os.chdir(cwd)
-        env = dict(os.environ, TERM="xterm-256color", WORKSPACE_API=API, WORKSPACE_EPIC_ID=str(epic),
+        env = dict(os.environ, TERM="xterm-256color", WORKSPACE_API=API, WORKSPACE_EPIC_ID=str(epic), WORKSPACE_MODE=mode,
                    PATH=f"{HOST_DIR}{os.pathsep}{os.environ.get('PATH', '')}")
         os.execve(binary, argv, env)
 
     sid = next(SESSION_IDS)
-    SESSIONS[sid] = {"pid": pid, "epic": epic, "cli": cli, "started": time.time()}
+    SESSIONS[sid] = {"pid": pid, "epic": epic, "cli": cli, "mode": mode, "started": time.time()}
 
     def resize(c: int, r: int):
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", r, c, 0, 0))

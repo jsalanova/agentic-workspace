@@ -9,12 +9,14 @@ import EpicView from "./components/EpicView.jsx";
 import TerminalDock from "./components/TerminalDock.jsx";
 import ProjectView from "./components/ProjectView.jsx";
 import ReposView from "./components/ReposView.jsx";
+import SkillsView from "./components/SkillsView.jsx";
 
 // Hash routes (so the browser back button works): #/repos, #/context, #/project/:pid, #/project/:pid/epic/:eid
 function parseRoute(hash) {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   if (parts[0] === "repos") return { page: "repos" };
   if (parts[0] === "context") return { page: "context" };
+  if (parts[0] === "skills") return { page: "skills" };
   if (parts[0] === "project" && parts[1]) {
     const projectId = Number(parts[1]);
     if (parts[2] === "epic" && parts[3]) return { page: "epic", projectId, epicId: Number(parts[3]) };
@@ -29,6 +31,7 @@ const ICONS = {
   expand: "M9 6l6 6-6 6",
   repo: "M4 5a2 2 0 012-2h12v15H6a2 2 0 00-2 2zM4 20a2 2 0 012-2h12",
   book: "M4 4h16v16H4zM8 9h8M8 13h8M8 17h5",
+  skills: "M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z",
 };
 
 function Icon({ name }) {
@@ -99,13 +102,13 @@ export default function App() {
   const [dockOpen, setDockOpen] = useState(true);
   const [dockHeight, setDockHeight] = useState(() => Math.max(320, Number(localStorage.getItem("dockHeight")) || 520));
   const termSeq = useRef(0);
-  const openTerminal = (epic, forceNew = false) => {
-    const existing = terms.find((t) => t.epicId === epic.id);
+  const openTerminal = (epic, mode = "executor", forceNew = false) => {
+    const existing = terms.find((t) => t.epicId === epic.id && t.mode === mode);
     setDockOpen(true);
     if (existing && !forceNew) return setActiveTerm(existing.id);
-    const n = terms.filter((t) => t.epicId === epic.id).length + 1;
+    const n = terms.filter((t) => t.epicId === epic.id && t.mode === mode).length + 1;
     const id = ++termSeq.current;
-    setTerms((ts) => [...ts, { id, epicId: epic.id, title: `${epic.title}${n > 1 ? ` (${n})` : ""}` }]);
+    setTerms((ts) => [...ts, { id, epicId: epic.id, mode, title: `${epic.title}${n > 1 ? ` (${n})` : ""}` }]);
     setActiveTerm(id);
   };
   const closeTerm = (id) => {
@@ -159,6 +162,8 @@ export default function App() {
   let content;
   if (route.page === "repos") {
     content = <ReposView version={version} onError={setError} />;
+  } else if (route.page === "skills") {
+    content = <SkillsView version={version} onError={setError} />;
   } else if (route.page === "context") {
     content = <ContextView kind="global" version={version} onError={setError} />;
   } else if (route.page === "project") {
@@ -216,6 +221,10 @@ export default function App() {
             onClick={() => go("/repos")} title="Repositorios">
             {collapsed ? <Icon name="repo" /> : "Repositorios"}
           </button>
+          <button className={`btn ${collapsed ? "icon-only" : ""} ${route.page === "skills" ? "active" : ""}`}
+            onClick={() => go("/skills")} title="Skills">
+            {collapsed ? <Icon name="skills" /> : "Skills"}
+          </button>
           <button className={`btn ${collapsed ? "icon-only" : ""} ${route.page === "context" ? "active" : ""}`}
             onClick={() => go("/context")} title="Contexto global">
             {collapsed ? <Icon name="book" /> : "Contexto global"}
@@ -235,9 +244,9 @@ export default function App() {
         <TerminalDock terms={terms} activeId={activeTerm} open={dockOpen} height={dockHeight}
           onSelect={setActiveTerm} onClose={closeTerm} onToggle={() => setDockOpen((o) => !o)} onHeight={setHeight}
           onCloseAll={() => { setTerms([]); setActiveTerm(null); }}
-          onNew={() => {
+          onNew={(mode) => {
             const t = terms.find((x) => x.id === activeTerm) || terms[0];
-            if (t) openTerminal({ id: t.epicId, title: t.title.replace(/ \(\d+\)$/, "") }, true);
+            if (t) openTerminal({ id: t.epicId, title: t.title.replace(/ \(\d+\)$/, "") }, mode, true);
           }} />
       </main>
 

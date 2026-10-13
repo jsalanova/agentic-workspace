@@ -7,12 +7,20 @@ las tareas las aprueba el humano desde la UI.
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
 
 API = os.environ.get("WORKSPACE_API", "http://127.0.0.1:8000").rstrip("/")
 PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+READ = {"context", "board", "next", "show", "skills", "skill", "doc", "status", "diff"}
+# Comandos permitidos por modo (WORKSPACE_MODE); executor y modos desconocidos: todos.
+MODE_COMMANDS = {
+    "planner": READ | {"add", "edit", "note"},
+    "reviewer": READ | {"add", "edit", "note", "verify"},
+    "researcher": READ | {"note"},
+}
 
 
 def die(msg, code=1):
@@ -49,6 +57,19 @@ def call(method, path, body=None):
         die(f"no puedo conectar con {API}: {e.reason}")
 
 
+def call_quiet(method, path):
+    """Como call() pero lanza LookupError si es 404 (para 'crear si no existe')."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(API + path, method=method), timeout=30) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise LookupError(path)
+        die(f"{e.code} {e.read().decode(errors='replace')}")
+    except urllib.error.URLError as e:
+        die(f"no puedo conectar con {API}: {e.reason}")
+
+
 def my_task(tid):
     """Tarea de la épica de la sesión; rechaza las de otras épicas."""
     t = call("GET", f"/api/tasks/{tid}")
@@ -76,8 +97,46 @@ def show_task(t):
         print(f"\n[{n['author']} {n['created_at']}] {n['content']}")
 
 
+def skills_hint(path):
+    """Lista las skills efectivas; el agente debe aplicarlas (SKILL.md primero)."""
+    eff = call("GET", path)["effective"]
+    if not eff:
+        return
+    print("\nSkills activas (aplícalas; lee cada una con `aw skill <nombre>`):")
+    for s in eff:
+        print(f"  - {s['name']}: {s['description']}")
+
+
 def cmd_context(_):
     print(call("GET", f"/api/epics/{epic_id()}/context")["combined"])
+    skills_hint(f"/api/epics/{epic_id()}/skills")
+
+
+def cmd_skills(_):
+    eff = call("GET", f"/api/epics/{epic_id()}/skills")["effective"]
+    if not eff:
+        print("No hay skills activas en esta épica.")
+        return
+    for s in eff:
+        print(f"{s['name']} ({s['file_count']} referencias)\n  {s['description']}")
+
+
+def cmd_skill(a):
+    eff = {s["name"] for s in call("GET", f"/api/epics/{epic_id()}/skills")["effective"]}
+    if a.name not in eff:
+        die(f"la skill «{a.name}» no está activa en esta épica (`aw skills`).")
+    if a.ref:
+        ref = a.ref if "/" in a.ref or a.ref.endswith(".md") else f"references/{a.ref}"
+        if not ref.endswith(".md"):
+            ref += ".md"
+        print(call("GET", f"/api/skills/{a.name}/files/{ref}")["content"])
+        return
+    d = call("GET", f"/api/skills/{a.name}")
+    print(d["body"])
+    if d["file_paths"]:
+        print("\nReferencias (léelas bajo demanda con `aw skill %s <nombre>`):" % a.name)
+        for p in d["file_paths"]:
+            print(f"  - {p}")
 
 
 def cmd_board(_):
@@ -99,6 +158,7 @@ def cmd_next(_):
 
 def cmd_show(a):
     show_task(my_task(a.id))
+    skills_hint(f"/api/tasks/{a.id}/skills")
 
 
 def set_status(tid, status, reason=None):
@@ -132,6 +192,61 @@ def cmd_add(a):
     body = {"title": a.title, "description": a.description, "priority": a.priority,
             "acceptance_criteria": a.criteria, "depends_on": a.depends}
     print(line(call("POST", f"/api/epics/{epic_id()}/tasks", body)))
+
+
+def cmd_edit(a):
+    t = my_task(a.id)
+    if t["status"] not in ("TODO", "BLOCKED"):
+        die(f"solo se editan tareas TODO o BLOCKED (la #{a.id} está {t['status']}).")
+    body = {}
+    if a.title is not None:
+        body["title"] = a.title
+    if a.description is not None:
+        body["description"] = a.description
+    if a.priority:
+        body["priority"] = a.priority
+    if a.criteria:
+        body["acceptance_criteria"] = a.criteria
+    if a.depends:
+        body["depends_on"] = a.depends
+    if not body:
+        die("nada que cambiar: usa --title, -d, -p, -c o --depends.")
+    print(line(call("PATCH", f"/api/tasks/{a.id}", body)))
+
+
+def cmd_doc(a):
+    base = f"/api/epics/{epic_id()}/docs"
+    if a.action == "list":
+        docs = call("GET", base)
+        for d in docs:
+            print(f"{d['name']:<28} {d['size']:>7} B  {d['updated_by']}  {d['updated_at']}")
+        if not docs:
+            print("No hay documentos en esta épica.")
+        return
+    if not a.name:
+        die(f"`aw doc {a.action}` necesita el nombre del documento.")
+    if not re.match(r"^[a-z0-9][a-z0-9_-]{0,63}$", a.name):
+        die("nombre inválido: usa minúsculas, dígitos, '-' o '_' (p. ej. research-busqueda).")
+    if a.action == "show":
+        print(call("GET", f"{base}/{a.name}")["content"])
+    elif a.action == "write":
+        if a.file:
+            try:
+                with open(a.file, encoding="utf-8") as f:
+                    content = f.read()
+            except OSError as e:
+                die(f"no puedo leer {a.file}: {e.strerror}")
+        else:
+            content = sys.stdin.read()
+        if not content.strip():
+            die("contenido vacío: pásalo por stdin (heredoc) o con --file.")
+        if a.append:
+            try:
+                content = call_quiet("GET", f"{base}/{a.name}")["content"].rstrip("\n") + "\n\n" + content
+            except LookupError:
+                pass
+        d = call("PUT", f"{base}/{a.name}", {"content": content, "author": "agent"})
+        print(f"{d['name']} guardado ({d['size']} B)")
 
 
 def cmd_note(a):
@@ -190,6 +305,12 @@ def main():
 
     tid = ("id", {"type": int})
     add("context", cmd_context, "contexto completo de la épica (léelo primero)")
+    add("skills", cmd_skills, "skills activas de la épica")
+    add("skill", cmd_skill, "lee una skill o una de sus referencias", ("name", {}), ("ref", {"nargs": "?"}))
+    sp = add("doc", cmd_doc, "documentos de la épica (investigación, spec, design...)",
+             ("action", {"choices": ["list", "show", "write"]}), ("name", {"nargs": "?"}))
+    sp.add_argument("--file", help="leer el contenido de un fichero en vez de stdin")
+    sp.add_argument("--append", action="store_true", help="añadir al final en vez de reemplazar")
     add("board", cmd_board, "tablero de la épica y tareas listas")
     add("next", cmd_next, "detalle de la siguiente tarea lista")
     add("show", cmd_show, "detalle de una tarea (con notas)", tid)
@@ -202,6 +323,12 @@ def main():
     sp.add_argument("-p", "--priority", choices=PRIORITIES, default="MEDIUM")
     sp.add_argument("-c", "--criteria", action="append", default=[], help="criterio de aceptación (repetible)")
     sp.add_argument("--depends", type=int, action="append", default=[], help="id de tarea previa (repetible)")
+    sp = add("edit", cmd_edit, "edita una tarea TODO/BLOCKED (-c y --depends reemplazan la lista)", tid)
+    sp.add_argument("--title")
+    sp.add_argument("-d", "--description")
+    sp.add_argument("-p", "--priority", choices=PRIORITIES)
+    sp.add_argument("-c", "--criteria", action="append", default=[], help="criterio (repetible; reemplaza todos)")
+    sp.add_argument("--depends", type=int, action="append", default=[], help="id previo (repetible; reemplaza)")
     add("note", cmd_note, "añade una nota a la tarea", tid, ("text", {}))
     add("status", cmd_status, "estado git de los repos de la épica")
     add("branch", cmd_branch, "crea/activa la rama de la épica (antes de editar)")
@@ -211,6 +338,10 @@ def main():
     add("diff", cmd_diff, "commits y diff de la rama de la épica")
 
     a = p.parse_args()
+    mode = os.environ.get("WORKSPACE_MODE", "executor")
+    allowed = MODE_COMMANDS.get(mode)
+    if allowed is not None and a.cmd not in allowed:
+        die(f"`aw {a.cmd}` no está permitido en modo {mode}. Permitidos: {', '.join(sorted(allowed))}.")
     a.fn(a)
 
 

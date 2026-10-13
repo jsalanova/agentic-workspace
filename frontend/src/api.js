@@ -49,6 +49,11 @@ export const api = {
   setStatus: (id, status, reason) => request("PATCH", `/api/tasks/${id}/status`, { status, reason }),
   approve: (id) => request("POST", `/api/tasks/${id}/approve`),
   addNote: (id, content) => request("POST", `/api/tasks/${id}/notes`, { content, author: "human" }),
+  // epic documents
+  docs: (eid) => request("GET", `/api/epics/${eid}/docs`),
+  doc: (eid, name) => request("GET", `/api/epics/${eid}/docs/${name}`),
+  writeDoc: (eid, name, content) => request("PUT", `/api/epics/${eid}/docs/${name}`, { content, author: "human" }),
+  deleteDoc: (eid, name) => request("DELETE", `/api/epics/${eid}/docs/${name}`),
   // git / verification (per epic, per repo)
   workspace: (eid) => request("GET", `/api/epics/${eid}/workspace`),
   startBranches: (eid) => request("POST", `/api/epics/${eid}/branch`),
@@ -57,6 +62,20 @@ export const api = {
   verify: (eid) => request("POST", `/api/epics/${eid}/verify`),
   commands: (pid, epicId) => request("GET", `/api/projects/${pid}/commands${qs({ epic_id: epicId })}`),
   // context
+  // skills
+  skills: () => request("GET", "/api/skills"),
+  skill: (name) => request("GET", `/api/skills/${name}`),
+  skillFile: (name, path) => request("GET", `/api/skills/${name}/files/${path}`),
+  createSkill: (b) => request("POST", "/api/skills", b),
+  updateSkill: (name, b) => request("PUT", `/api/skills/${name}`, b),
+  importSkills: (url) => request("POST", "/api/skills/import", { url }),
+  deleteSkill: (name) => request("DELETE", `/api/skills/${name}`),
+  projectSkills: (pid) => request("GET", `/api/projects/${pid}/skills`),
+  setProjectSkill: (pid, sid, enabled) => request("PUT", `/api/projects/${pid}/skills/${sid}`, { enabled }),
+  epicSkills: (id) => request("GET", `/api/epics/${id}/skills`),
+  setEpicSkills: (id, skill_ids) => request("PUT", `/api/epics/${id}/skills`, { skill_ids }),
+  taskSkills: (id) => request("GET", `/api/tasks/${id}/skills`),
+  setTaskSkills: (id, skill_ids) => request("PUT", `/api/tasks/${id}/skills`, { skill_ids }),
   globalContext: () => request("GET", "/api/context"),
   saveGlobalContext: (content) => request("PUT", "/api/context", { content }),
   projectContext: (id) => request("GET", `/api/projects/${id}/context`),
@@ -68,7 +87,7 @@ const EVENT_TYPES = [
   "project.created", "project.updated", "project.deleted",
   "epic.created", "epic.updated", "epic.deleted",
   "task.created", "task.updated", "task.deleted", "task.status_changed", "task.note_added",
-  "context.updated", "workspace.updated",
+  "context.updated", "skill.changed", "doc.changed", "workspace.updated",
 ];
 
 // Subscribes to the SSE stream; EventSource reconnects automatically.

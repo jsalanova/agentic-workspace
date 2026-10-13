@@ -2,8 +2,11 @@ import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { api } from "../api.js";
 import KanbanBoard from "./KanbanBoard.jsx";
+import DocsView from "./DocsView.jsx";
 import GitView from "./GitView.jsx";
+import ModeMenu from "./ModeMenu.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
+import SkillSelect from "./SkillSelect.jsx";
 import TaskDrawer from "./TaskDrawer.jsx";
 
 const COLUMNS = [
@@ -12,7 +15,7 @@ const COLUMNS = [
 ];
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 
-function Details({ epic, project, repos, onError }) {
+function Details({ epic, project, repos, version, onError }) {
   const [form, setForm] = useState({ title: epic.title, description: epic.description, priority: epic.priority });
   const [extra, setExtra] = useState(epic.repo_ids);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
@@ -36,6 +39,9 @@ function Details({ epic, project, repos, onError }) {
         <RepoMultiSelect repos={repos} value={extra} onChange={setExtra} exclude={[project.repo_id]} />
       </div>
       <button className="btn primary" onClick={save}>Guardar</button>
+      <h4 style={{ marginTop: 24 }}>Skills de la épica</h4>
+      <SkillSelect version={version} onError={onError}
+        load={() => api.epicSkills(epic.id)} save={(ids) => api.setEpicSkills(epic.id, ids)} />
     </div>
   );
 }
@@ -96,9 +102,10 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
         </div>
         <div className="row">
           <div className="tabs">
-            {tabBtn("tasks", "Tareas")}{tabBtn("git", "Git")}{tabBtn("details", "Detalles")}{tabBtn("agent", "Contexto agente")}
+            {tabBtn("tasks", "Tareas")}{tabBtn("docs", "Documentos")}{tabBtn("git", "Git")}{tabBtn("details", "Detalles")}{tabBtn("agent", "Contexto agente")}
           </div>
-          <button className="btn small primary" onClick={() => onOpenTerminal(epic)} title="Abrir terminal del agente (se mantiene al cambiar de pestaña)">▸ Terminal</button>
+          <ModeMenu className="btn small primary" label="▸ Terminal" title="Abrir una terminal del agente con un modo (se mantiene al cambiar de pestaña)"
+            onPick={(mode) => onOpenTerminal(epic, mode)} />
           <button className="btn small danger" onClick={() => run(async () => {
             if (!window.confirm(`¿Eliminar la épica "${epic.title}" y sus tareas?`)) return;
             await api.deleteEpic(epic.id);
@@ -129,8 +136,9 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
             </>
           )} />
       )}
+      {tab === "docs" && <DocsView epicId={epic.id} version={version} onError={onError} />}
       {tab === "git" && <GitView epic={epic} version={version} onError={onError} />}
-      {tab === "details" && <Details key={epic.updated_at} epic={epic} project={project} repos={repos} onError={onError} />}
+      {tab === "details" && <Details key={epic.updated_at} epic={epic} project={project} repos={repos} version={version} onError={onError} />}
       {tab === "agent" && <AgentContext epicId={epic.id} version={version} onError={onError} />}
 
       <AnimatePresence>

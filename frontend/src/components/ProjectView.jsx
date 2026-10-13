@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { api } from "../api.js";
 import KanbanBoard from "./KanbanBoard.jsx";
 import ContextView from "./ContextView.jsx";
+import ProjectSkills from "./ProjectSkills.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
 
 const COLUMNS = [["TODO", "Por hacer"], ["IN_PROGRESS", "En curso"], ["DONE", "Hecha"]];
@@ -81,6 +82,7 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onD
           <div className="tabs">
             <button className={`tab ${tab === "epics" ? "active" : ""}`} onClick={() => setTab("epics")}>Épicas</button>
             <button className={`tab ${tab === "context" ? "active" : ""}`} onClick={() => setTab("context")}>Contexto</button>
+            <button className={`tab ${tab === "skills" ? "active" : ""}`} onClick={() => setTab("skills")}>Skills</button>
           </div>
           <button className="btn small danger" onClick={() => run(async () => {
             if (!window.confirm(`¿Eliminar "${project.name}" con todas sus épicas y tareas?`)) return;
@@ -90,7 +92,9 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onD
         </div>
       </div>
 
-      {tab === "context" ? (
+      {tab === "skills" ? (
+        <ProjectSkills projectId={project.id} version={version} onError={onError} />
+      ) : tab === "context" ? (
         <ContextView kind="project" projectId={project.id} version={version} onError={onError} />
       ) : (
         <>

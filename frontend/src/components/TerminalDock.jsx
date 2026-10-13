@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
+import ModeMenu from "./ModeMenu.jsx";
 import TerminalView, { BRIDGE_HTTP } from "./TerminalView.jsx";
+import { modeOf } from "../modes.js";
 
 const MIN_H = 160;
 const BAR_H = 47;
@@ -62,17 +64,18 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
             <div key={t.id} className={`dock-tab ${t.id === activeId ? "active" : ""}`}
               onClick={() => { onSelect(t.id); if (!open) onToggle(); }}>
               <span className={`dot ${status[t.id] || "idle"}`} />
+              <span title={modeOf(t.mode).label}>{modeOf(t.mode).icon}</span>
               <span className="dock-tab-title">{t.title}</span>
               <button className="dock-x" title="Cerrar y matar sesión" onClick={(e) => { e.stopPropagation(); close(t); }}>×</button>
             </div>
           ))}
         </div>
-        <button className="btn small" onClick={onNew} title="Nueva terminal para la épica activa">+ Terminal</button>
+        <ModeMenu up label="+ Terminal" title="Nueva terminal para la épica activa" onPick={onNew} />
         <button className="btn small danger" onClick={closeAll} title="Matar todas las terminales">Matar todas</button>
       </div>
       <div className="dock-body">
         {terms.map((t) => (
-          <TerminalView key={t.id} epicId={t.epicId} visible={t.id === activeId} active={open} onStatus={setOne(t.id)} />
+          <TerminalView key={t.id} epicId={t.epicId} mode={t.mode} visible={t.id === activeId} active={open} onStatus={setOne(t.id)} />
         ))}
       </div>
     </motion.div>
