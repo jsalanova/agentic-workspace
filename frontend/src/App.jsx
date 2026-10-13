@@ -184,7 +184,7 @@ export default function App() {
       onOpenEpic={(id) => go(`/project/${route.projectId}/epic/${id}`)} onDeleted={() => go("/")} onError={setError} />;
   } else if (route.page === "epic" && project) {
     content = <EpicView key={route.epicId} epicId={route.epicId} project={project} repos={repos} version={version}
-      onBack={goProject} onDeleted={goProject} onOpenTerminal={openTerminal} onError={setError} />;
+      onBack={goProject} onDeleted={goProject} onOpenEpic={(id) => go(`/project/${project.id}/epic/${id}`)} onOpenTerminal={openTerminal} onError={setError} />;
   } else {
     content = <div className="empty">Selecciona o crea un proyecto para empezar.</div>;
   }

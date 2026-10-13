@@ -61,7 +61,7 @@ function AgentContext({ epicId, version, onError }) {
   );
 }
 
-export default function EpicView({ epicId, project, repos, version, onBack, onDeleted, onOpenTerminal, onError }) {
+export default function EpicView({ epicId, project, repos, version, onBack, onDeleted, onOpenEpic, onOpenTerminal, onError }) {
   const [epic, setEpic] = useState(null);
   const [board, setBoard] = useState(null);
   const [tab, setTab] = useState("tasks");
@@ -141,7 +141,7 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
             </>
           )} />
       )}
-      {tab === "docs" && <DocsView epicId={epic.id} version={version} onError={onError} />}
+      {tab === "docs" && <DocsView epic={epic} projectId={project.id} version={version} onOpenEpic={onOpenEpic} onError={onError} />}
       {tab === "git" && <GitView epic={epic} version={version} onError={onError} />}
       {tab === "details" && <Details key={epic.updated_at} epic={epic} project={project} repos={repos} version={version} onError={onError} />}
       {tab === "agent" && <AgentContext epicId={epic.id} version={version} onError={onError} />}
