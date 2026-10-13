@@ -1,17 +1,18 @@
 # Roadmap
 
-Estado: repos → proyectos → épicas → tareas, kanban, git/verificación, UI con animaciones y dock de terminales (xterm.js + bridge en el host) **hecho**.
+Estado: repos → proyectos → épicas → tareas, kanban, git/verificación, UI con animaciones y dock de terminales (xterm.js + bridge en el host), biblioteca de skills, documentos de épica y modos de sesión **hecho**.
 
 ## Próximos pasos (por prioridad)
 
 ### 1. El agente trabaja el kanban de verdad — *primera versión hecha*
 Hecho: CLI `host/aw` (context, board, next, show, start, review, block, todo, add, note, status, branch, verify, commit, diff), limitado a la épica de la sesión y sin `done`. El bridge lo pone en el PATH y el prompt inicial obliga a usarlo. Copilot arranca con `aw` pre-aprobado y `git push` denegado.
-Pendiente: probarlo de punta a punta con una tarea real, y skills/plantillas por fase.
+Pendiente: probarlo de punta a punta con una tarea real.
 
-- Skills / plantillas de prompt por fase: planificar, implementar, verificar, revisar.
-- Forma segura y simple de mover tareas, comentar y reportar bloqueos, con permisos acotados en lugar de `curl` suelto.
-- Resultado esperado: abrir una épica, lanzar Copilot y que trabaje las tareas listas siguiendo el flujo de ingeniero (plan → ejecutar → verificar → revisar).
-- **Decisión pendiente:** `curl` contra la API (simple) o un pequeño script/CLI (`aw task start 3`) más fácil de permitir y más seguro.
+- Hecho: skills (biblioteca, asignación por proyecto/épica/tarea, `aw skill`), skills `aw-*` (proposal, spec, design, tasks, apply, tdd), documentos de épica (`aw doc`), `aw edit`.
+- Hecho: modos de sesión (Ejecutor, Planificador, Revisor, Investigador) con prompts en `host/prompts/` y permisos por modo.
+- Pendiente (paso 4): botón «Aplicar skill» que escribe el prompt en la terminal activa.
+- Pendiente: sesiones a nivel de proyecto (sin épica) y `aw epic create`, para crear una épica a partir de una investigación.
+- Pendiente: probar los modos y las skills `aw-*` con un agente real; borrar las skills originales `openspec-plus-*`.
 
 ### 2. Sesiones de terminal persistentes
 Hoy recargar la página mata las terminales.
