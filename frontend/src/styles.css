@@ -251,3 +251,11 @@ a { color: var(--foam); }
 .note-kind { font-size: 12px; font-weight: 600; text-transform: uppercase; }
 
 .archived-banner { margin: 12px 24px 0; padding: 8px 12px; border-radius: 8px; background: var(--surface); color: var(--subtle); border: 1px dashed var(--hl-med); }
+
+.modal.guide-modal { width: min(1100px, 96%); height: 90vh; max-height: 90vh; display: flex; flex-direction: column; gap: 12px; }
+.guide-head { align-items: center; }
+.guide-head h2 { margin: 0; }
+.guide-body { flex: 1; min-height: 0; overflow: auto; resize: none; font-family: ui-monospace, monospace; }
+.guide-read { font-family: inherit; padding: 4px 8px; }
+
+.pager { justify-content: center; align-items: center; gap: 12px; margin: 16px 0; }

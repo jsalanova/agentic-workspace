@@ -19,6 +19,13 @@ Siguiente candidato: validar con un agente real (ver TODO).
 - Pendiente: comprobar con un agente real que lo usa y que las guías le sirven; decidir qué más indexar (ADRs, convenciones del equipo, código, referencias de `solid`).
 - Opcional: sugerir resultados en `aw context`/`aw next`. Evitar duplicar contenido: la skill dice cuándo y por qué usar un patrón (`solid/references/design-patterns.md`), el RAG da el detalle.
 
+### Biblioteca de guías de ingeniería (knowledge, en inglés)
+- Objetivo: completar los patrones de diseño (ya importados) con guías cortas y accionables que el agente consulta con `aw search`. Cada guía: cuándo aplicarla, reglas, errores típicos y preguntas de checklist. Pocas y concisas: lo largo y genérico ensucia la búsqueda.
+- Primera tanda (texto propio, resúmenes de ideas, sin copiar libros): Testing (pirámide, test doubles, buenos tests, flaky/test smells, TDD y legacy), Refactoring (principios y catálogo), Code smells, Clean Code (nombres, funciones, errores, comentarios) y Clean Architecture (regla de dependencia, hexagonal, principios de componentes).
+- Siguientes, por orden de valor: Seguridad (OWASP Top 10/ASVS resumidos: secretos, validación, authz), API design y manejo de errores (idempotencia, versionado, paginación, reintentos), Concurrencia y fiabilidad (race conditions, transacciones, timeouts, circuit breaker), Git y code review (commits atómicos, qué mirar).
+- Lo más valioso: guías propias del equipo (convenciones de los repos, ADRs, errores pasados), que ningún libro aporta. Indexar los ADRs/convenciones existentes.
+- Validar con el agente real que las guías cambian sus decisiones; podar las que no aparezcan en búsquedas útiles.
+
 ### Import/export de skills y knowledge
 - Para migrar a otro equipo sin rehacer lo curado a mano. Solo skills y guías; repos, proyectos y épicas quedan fuera (dependen de rutas locales).
 - Formato: carpeta o `.zip` con `skills/<nombre>/SKILL.md` + referencias y `knowledge/*.md` con metadatos (título, ámbito), legible y versionable en git.
