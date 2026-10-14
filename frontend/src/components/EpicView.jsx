@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { api } from "../api.js";
 import KanbanBoard from "./KanbanBoard.jsx";
+import NotesView from "./NotesView.jsx";
 import DocsView from "./DocsView.jsx";
 import GitView from "./GitView.jsx";
 import ModeMenu from "./ModeMenu.jsx";
@@ -115,7 +116,7 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
           </div>
         </div>
         <div className="tabs">
-          {tabBtn("tasks", "Tasks")}{tabBtn("docs", "Documents")}{tabBtn("git", "Git")}{tabBtn("details", "Details")}{tabBtn("agent", "Agent context")}
+          {tabBtn("tasks", "Tasks")}{tabBtn("docs", "Documents")}{tabBtn("notes", "Notes")}{tabBtn("git", "Git")}{tabBtn("details", "Details")}{tabBtn("agent", "Agent context")}
         </div>
       </div>
 
@@ -141,7 +142,9 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
             </>
           )} />
       )}
-      {tab === "docs" && <DocsView epic={epic} projectId={project.id} version={version} onOpenEpic={onOpenEpic} onError={onError} />}
+      {tab === "docs" && <DocsView epic={epic} projectId={project.id} version={version} onOpenEpic={onOpenEpic}
+        onPlan={(name) => onOpenTerminal(epic, "planner", true, name)} onError={onError} />}
+      {tab === "notes" && <NotesView epicId={epic.id} version={version} onError={onError} />}
       {tab === "git" && <GitView epic={epic} version={version} onError={onError} />}
       {tab === "details" && <Details key={epic.updated_at} epic={epic} project={project} repos={repos} version={version} onError={onError} />}
       {tab === "agent" && <AgentContext epicId={epic.id} version={version} onError={onError} />}

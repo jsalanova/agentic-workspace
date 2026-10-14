@@ -107,6 +107,7 @@ code { font-family: ui-monospace, Menlo, monospace; color: var(--gold); }
 .btn.active { border-color: var(--iris); color: var(--rose); }
 .toolbar { padding: 12px 24px 0; }
 .page { padding: 16px 24px; overflow: auto; max-width: 960px; }
+.page.wide { max-width: none; }
 .page h2 { margin: 0 0 4px; color: var(--rose); }
 .panel { background: var(--surface); border: 1px solid var(--hl-low); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
 textarea.input.tall { min-height: 240px; }
@@ -213,3 +214,38 @@ a { color: var(--foam); }
 .modal.skill-picker { width: min(560px, 94%); }
 .skill-picker-list { margin-top: 10px; max-height: 55vh; overflow-y: auto; }
 .skill-picker .mode-item { border: 1px solid var(--hl-low); margin-bottom: 6px; }
+
+/* Markdown reader */
+.seg { display: inline-flex; border: 1px solid var(--hl-med); border-radius: 8px; overflow: hidden; }
+.seg button { background: transparent; border: 0; color: var(--subtle); padding: 4px 12px; cursor: pointer; font: inherit; font-size: 12px; }
+.seg button.on { background: var(--hl-med); color: var(--text); }
+.doc-read { margin-top: 10px; max-height: 65vh; overflow: auto; }
+.markdown { line-height: 1.6; font-size: 14px; overflow-wrap: anywhere; }
+.markdown > :first-child { margin-top: 0; }
+.markdown h1, .markdown h2, .markdown h3, .markdown h4 { margin: 1.4em 0 .5em; line-height: 1.25; }
+.markdown h1 { font-size: 1.6em; border-bottom: 1px solid var(--hl-med); padding-bottom: .3em; }
+.markdown h2 { font-size: 1.3em; border-bottom: 1px solid var(--hl-low); padding-bottom: .25em; }
+.markdown h3 { font-size: 1.1em; }
+.markdown p, .markdown ul, .markdown ol, .markdown pre, .markdown table, .markdown blockquote { margin: 0 0 1em; }
+.markdown ul, .markdown ol { padding-left: 1.6em; }
+.markdown a { color: var(--iris); }
+.markdown code { background: var(--overlay); padding: 1px 5px; border-radius: 4px; font-size: .9em; }
+.markdown pre { background: var(--overlay); padding: 12px; border-radius: 8px; overflow: auto; }
+.markdown pre code { background: none; padding: 0; color: var(--text); }
+.markdown blockquote { border-left: 3px solid var(--iris); padding: 2px 12px; color: var(--subtle); }
+.markdown table { border-collapse: collapse; display: block; overflow: auto; }
+.markdown th, .markdown td { border: 1px solid var(--hl-med); padding: 6px 10px; }
+.markdown th { background: var(--overlay); }
+.markdown hr { border: 0; border-top: 1px solid var(--hl-med); margin: 1.5em 0; }
+.markdown img { max-width: 100%; }
+
+.board-filter { display: flex; align-items: center; gap: 10px; padding: 12px 24px 0; }
+.board-filter .input { max-width: 320px; }
+.note-form { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.note-form .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.note-item { margin-bottom: 10px; border-left: 3px solid var(--overlay); }
+.note-item.k-discarded { border-left-color: var(--love); }
+.note-item.k-achieved { border-left-color: var(--pine); }
+.note-item.k-decision { border-left-color: var(--iris); }
+.note-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.note-kind { font-size: 12px; font-weight: 600; text-transform: uppercase; }

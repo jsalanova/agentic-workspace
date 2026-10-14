@@ -50,6 +50,10 @@ export const api = {
   approve: (id) => request("POST", `/api/tasks/${id}/approve`),
   addNote: (id, content) => request("POST", `/api/tasks/${id}/notes`, { content, author: "human" }),
   // epic documents
+  journal: (eid) => request("GET", `/api/epics/${eid}/journal`),
+  addJournal: (eid, kind, content) => request("POST", `/api/epics/${eid}/journal`, { kind, content, author: "human" }),
+  editJournal: (eid, id, patch) => request("PATCH", `/api/epics/${eid}/journal/${id}`, patch),
+  deleteJournal: (eid, id) => request("DELETE", `/api/epics/${eid}/journal/${id}`),
   docs: (eid) => request("GET", `/api/epics/${eid}/docs`),
   doc: (eid, name) => request("GET", `/api/epics/${eid}/docs/${name}`),
   writeDoc: (eid, name, content) => request("PUT", `/api/epics/${eid}/docs/${name}`, { content, author: "human" }),

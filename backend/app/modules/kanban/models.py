@@ -89,6 +89,9 @@ class Epic(Base):
         back_populates="epic", cascade="all, delete-orphan", order_by="Task.id"
     )
     repo_links: Mapped[List[EpicRepo]] = relationship(cascade="all, delete-orphan", lazy="selectin")
+    journal: Mapped[List["EpicNote"]] = relationship(
+        cascade="all, delete-orphan", order_by="EpicNote.id", lazy="select"
+    )
 
     @property
     def repo_ids(self) -> List[int]:
@@ -146,3 +149,17 @@ class TaskNote(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     task: Mapped[Task] = relationship(back_populates="notes")
+
+
+class EpicNote(Base):
+    """Journal entry of an epic: what was decided, achieved or discarded. Shown to agents in `aw context`."""
+
+    __tablename__ = "epic_notes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    epic_id: Mapped[int] = mapped_column(ForeignKey("epics.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="note")
+    content: Mapped[str] = mapped_column(Text)
+    author: Mapped[str] = mapped_column(String(20), default="human")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

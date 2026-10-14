@@ -77,7 +77,7 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
       </div>
       <div className="dock-body">
         {terms.map((t) => (
-          <TerminalView key={t.id} sessionKey={t.id} resume={t.resume} epicId={t.epicId} mode={t.mode} visible={t.id === activeId} active={open} onStatus={setOne(t.id)}
+          <TerminalView key={t.id} sessionKey={t.id} resume={t.resume} epicId={t.epicId} mode={t.mode} focus={t.focus} visible={t.id === activeId} active={open} onStatus={setOne(t.id)}
             registerSend={(fn) => { senders.current[t.id] = fn; }} />
         ))}
       </div>

@@ -98,10 +98,8 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onD
         <ContextView kind="project" projectId={project.id} version={version} onError={onError} />
       ) : (
         <>
-          <div className="toolbar">
-            <button className="btn primary" onClick={() => setCreating(true)}>+ New epic</button>
-          </div>
           <KanbanBoard columns={COLUMNS} data={board.columns}
+            actions={<button className="btn primary" onClick={() => setCreating(true)}>+ New epic</button>}
             onOpen={(epic) => onOpenEpic(epic.id)}
             onMove={(epic, status) => run(() => api.setEpicStatus(epic.id, status))}
             renderCard={(epic) => {

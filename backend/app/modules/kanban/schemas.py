@@ -154,6 +154,30 @@ class NoteOut(ORM):
     created_at: datetime
 
 
+EPIC_NOTE_KINDS = ("note", "decision", "achieved", "discarded")
+
+
+class EpicNoteIn(BaseModel):
+    kind: str = Field("note", description="One of: " + ", ".join(EPIC_NOTE_KINDS))
+    content: str = Field(..., min_length=1, max_length=20000)
+    author: str = Field("human", max_length=20)
+
+
+class EpicNoteUpdate(BaseModel):
+    kind: Optional[str] = None
+    content: Optional[str] = Field(None, min_length=1, max_length=20000)
+
+
+class EpicNoteOut(ORM):
+    id: int
+    epic_id: int
+    kind: str
+    content: str
+    author: str
+    created_at: datetime
+    updated_at: datetime
+
+
 class TaskOut(ORM):
     id: int
     epic_id: int

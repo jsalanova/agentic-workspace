@@ -4,7 +4,9 @@ Estado: repos → proyectos → épicas → tareas, kanban, git/verificación, U
 
 ## En curso
 
-Nada activo. Siguiente candidato: validar con un agente real (ver TODO).
+Hecho (sin commit): lector markdown de docs, "Plan tasks from this document", pestaña Notes (diario de la épica, visible en `aw context`) y filtro de texto en los kanbans.
+
+Siguiente candidato: validar con un agente real (ver TODO).
 
 ## TODO (pendiente, sin orden estricto)
 
@@ -16,6 +18,13 @@ Nada activo. Siguiente candidato: validar con un agente real (ver TODO).
 - Hecho: «Design check» obligatorio por tarea (¿SOLID? ¿encaja algún patrón?, con `aw search`) en `aw-tdd` (REFACTOR) y `aw-apply` (self-review y reviewer de calidad); el Executor lo anota con `aw note` y el Reviewer lo exige. Posible endurecimiento: que `aw review` avise o bloquee si falta la nota.
 - Pendiente: comprobar con un agente real que lo usa y que las guías le sirven; decidir qué más indexar (ADRs, convenciones del equipo, código, referencias de `solid`).
 - Opcional: sugerir resultados en `aw context`/`aw next`. Evitar duplicar contenido: la skill dice cuándo y por qué usar un patrón (`solid/references/design-patterns.md`), el RAG da el detalle.
+
+### Import/export de skills y knowledge
+- Para migrar a otro equipo sin rehacer lo curado a mano. Solo skills y guías; repos, proyectos y épicas quedan fuera (dependen de rutas locales).
+- Formato: carpeta o `.zip` con `skills/<nombre>/SKILL.md` + referencias y `knowledge/*.md` con metadatos (título, ámbito), legible y versionable en git.
+- Importar: crea o actualiza por nombre y reindexa el RAG. Decidir la política si ya existe (sobrescribir, saltar, preguntar).
+- Botones Export/Import en las vistas Skills y Knowledge, y un comando para hacerlo sin UI.
+- A decidir: guías de proyecto (importarlas como globales o mapear por nombre de proyecto) y skills importadas de git (solo referencia al origen o contenido completo; lo segundo es más portable).
 
 ### Seguridad
 - Revisar el contenedor: si corre como root y si el monorepo puede montarse de solo lectura salvo para git.

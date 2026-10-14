@@ -118,13 +118,15 @@ export default function App() {
   }, []);
   const [dockOpen, setDockOpen] = useState(true);
   const [dockHeight, setDockHeight] = useState(() => Math.max(320, Number(localStorage.getItem("dockHeight")) || 520));
-  const openTerminal = (epic, mode = "executor", forceNew = false) => {
+  // `focus` is the name of an epic document the session starts from (planner only); it always opens a new session.
+  const openTerminal = (epic, mode = "executor", forceNew = false, focus = "") => {
     const existing = terms.find((t) => t.epicId === epic.id && t.mode === mode);
     setDockOpen(true);
-    if (existing && !forceNew) return setActiveTerm(existing.id);
+    if (existing && !forceNew && !focus) return setActiveTerm(existing.id);
     const n = terms.filter((t) => t.epicId === epic.id && t.mode === mode).length + 1;
     const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
-    setTerms((ts) => [...ts, { id, epicId: epic.id, mode, title: `${epic.title}${n > 1 ? ` (${n})` : ""}` }]);
+    setTerms((ts) => [...ts, { id, epicId: epic.id, mode, ...(focus ? { focus } : {}),
+      title: `${epic.title}${focus ? ` — ${focus}` : ""}${n > 1 ? ` (${n})` : ""}` }]);
     setActiveTerm(id);
   };
   const closeTerm = (id) => {
@@ -268,7 +270,7 @@ export default function App() {
           onCloseAll={() => { setTerms([]); setActiveTerm(null); }}
           onNew={(mode) => {
             const t = terms.find((x) => x.id === activeTerm) || terms[0];
-            if (t) openTerminal({ id: t.epicId, title: t.title.replace(/ \(\d+\)$/, "") }, mode, true);
+            if (t) openTerminal({ id: t.epicId, title: t.title.replace(/( — .+)?( \(\d+\))?$/, "") }, mode, true);
           }} />
       </main>
 

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.modules.kanban import schemas
 from app.modules.kanban.models import (
     Epic,
+    EpicNote,
     EpicRepo,
     EpicStatus,
     Priority,
@@ -21,6 +22,7 @@ from app.modules.kanban.models import (
 from app.modules.repos.models import Repo
 
 GLOBAL_CONTEXT_KEY = "global_context"
+EPIC_NOTES_IN_CONTEXT = 30
 PRIORITY_ORDER = {Priority.CRITICAL: 0, Priority.HIGH: 1, Priority.MEDIUM: 2, Priority.LOW: 3}
 
 
@@ -63,6 +65,10 @@ def agent_context(db: Session, epic: Epic) -> schemas.AgentContext:
     combined = (
         "# Global context\n\n{g}\n\n# Project: {pn}\n\n{pc}\n\n# Epic #{eid}: {et}\n\n{ed}\n\n# Repositories\n\n{rl}\n"
     ).format(g=g, pn=project.name, pc=project.context_md, eid=epic.id, et=epic.title, ed=epic.description, rl=repo_lines)
+    notes = list_epic_notes(db, epic.id)[-EPIC_NOTES_IN_CONTEXT:]
+    if notes:
+        combined += "\n# Epic journal (decisions by the team; respect them, do not redo what was discarded)\n\n" + "\n".join(
+            "- [{}] {}".format(n.kind, " ".join(n.content.split())) for n in notes) + "\n"
     return schemas.AgentContext(
         global_context=g, project_context=project.context_md, epic_title=epic.title,
         epic_description=epic.description, repos=[schemas.RepoOut.model_validate(r) for r in repos],
@@ -285,6 +291,45 @@ def add_note(db: Session, task: Task, data: schemas.NoteCreate) -> TaskNote:
     db.add(note)
     db.commit()
     return note
+
+
+def list_epic_notes(db: Session, epic_id: int) -> List[EpicNote]:
+    return list(db.scalars(select(EpicNote).where(EpicNote.epic_id == epic_id).order_by(EpicNote.id)))
+
+
+def _check_kind(kind: str) -> None:
+    if kind not in schemas.EPIC_NOTE_KINDS:
+        raise Conflict("Invalid kind '{}': use one of {}.".format(kind, ", ".join(schemas.EPIC_NOTE_KINDS)))
+
+
+def get_epic_note(db: Session, epic_id: int, note_id: int) -> EpicNote:
+    note = db.get(EpicNote, note_id)
+    if not note or note.epic_id != epic_id:
+        raise NotFound("Note {} not found in epic {}".format(note_id, epic_id))
+    return note
+
+
+def add_epic_note(db: Session, epic: Epic, data: schemas.EpicNoteIn) -> EpicNote:
+    _check_kind(data.kind)
+    note = EpicNote(epic_id=epic.id, **data.model_dump())
+    db.add(note)
+    db.commit()
+    return note
+
+
+def update_epic_note(db: Session, note: EpicNote, data: schemas.EpicNoteUpdate) -> EpicNote:
+    if data.kind is not None:
+        _check_kind(data.kind)
+        note.kind = data.kind
+    if data.content is not None:
+        note.content = data.content
+    db.commit()
+    return note
+
+
+def delete_epic_note(db: Session, note: EpicNote) -> None:
+    db.delete(note)
+    db.commit()
 
 
 def build_board(db: Session, epic: Epic) -> schemas.Board:

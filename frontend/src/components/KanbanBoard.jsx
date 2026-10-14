@@ -3,10 +3,16 @@ import { AnimatePresence, motion } from "motion/react";
 
 // Generic drag & drop board used for both the epic board (3 columns) and the task board (5 columns).
 // Native HTML5 drag lives on an inner div: motion's own onDragStart would shadow it on a motion element.
-export default function KanbanBoard({ columns, data, renderCard, onMove, onOpen, onAdd, addPlaceholder, readyIds }) {
+export default function KanbanBoard({ columns, data, renderCard, onMove, onOpen, onAdd, addPlaceholder, readyIds, actions }) {
   const [over, setOver] = useState(null);
   const [title, setTitle] = useState("");
+  const [q, setQ] = useState("");
   const all = Object.values(data).flat();
+  const needle = q.trim().toLowerCase().replace(/^#/, "");
+  const matches = (i) => !needle || [i.id, i.title, i.priority, i.status].some((v) => String(v || "").toLowerCase().includes(needle));
+  const shown = (key) => (data[key] || []).filter(matches);
+  const total = all.length;
+  const visible = all.filter(matches).length;
 
   const drop = (e, target) => {
     e.preventDefault();
@@ -24,6 +30,14 @@ export default function KanbanBoard({ columns, data, renderCard, onMove, onOpen,
   };
 
   return (
+    <>
+    <div className="board-filter">
+      <input className="input" placeholder="Filter by title, #id or priority…" value={q}
+        onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQ("")} />
+      {needle && <span className="muted">{visible} / {total}</span>}
+      {needle && <button className="btn small" onClick={() => setQ("")}>Clear</button>}
+      {actions && <span style={{ marginLeft: "auto" }}>{actions}</span>}
+    </div>
     <div className="board" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(200px, 1fr))` }}>
       {columns.map(([key, label], idx) => (
         <motion.div key={key} className={`column col-${key} ${over === key ? "over" : ""}`}
@@ -34,12 +48,12 @@ export default function KanbanBoard({ columns, data, renderCard, onMove, onOpen,
           onDrop={(e) => drop(e, key)}>
           <h3>
             <span>{label}</span>
-            <motion.span key={(data[key] || []).length} initial={{ scale: 1.5 }} animate={{ scale: 1 }}>
-              {(data[key] || []).length}
+            <motion.span key={shown(key).length} initial={{ scale: 1.5 }} animate={{ scale: 1 }}>
+              {shown(key).length}
             </motion.span>
           </h3>
           <AnimatePresence initial={false} mode="popLayout">
-            {(data[key] || []).map((item) => (
+            {shown(key).map((item) => (
               <motion.div key={item.id} layout="position"
                 initial={{ opacity: 0, scale: 0.92 }} animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.92 }}
@@ -64,5 +78,6 @@ export default function KanbanBoard({ columns, data, renderCard, onMove, onOpen,
         </motion.div>
       ))}
     </div>
+    </>
   );
 }

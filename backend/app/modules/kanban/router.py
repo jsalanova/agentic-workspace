@@ -265,6 +265,39 @@ def add_note(task_id: int, body: schemas.NoteCreate, db: Session = Depends(get_d
     return note
 
 
+@router.get("/epics/{epic_id}/journal", response_model=List[schemas.EpicNoteOut], tags=["journal"],
+            summary="Epic journal")
+def list_journal(epic_id: int, db: Session = Depends(get_db)):
+    """Team notes about the epic (decisions, achievements, discarded ideas), oldest first."""
+    _call(service.get_epic, db, epic_id)
+    return service.list_epic_notes(db, epic_id)
+
+
+@router.post("/epics/{epic_id}/journal", response_model=schemas.EpicNoteOut, status_code=201, tags=["journal"],
+             summary="Add a journal entry")
+def add_journal(epic_id: int, body: schemas.EpicNoteIn, db: Session = Depends(get_db)):
+    epic = _call(service.get_epic, db, epic_id)
+    note = _call(service.add_epic_note, db, epic, body)
+    _emit("epic.journal_changed", epic.project_id, id=epic_id)
+    return note
+
+
+@router.patch("/epics/{epic_id}/journal/{note_id}", response_model=schemas.EpicNoteOut, tags=["journal"],
+              summary="Edit a journal entry")
+def update_journal(epic_id: int, note_id: int, body: schemas.EpicNoteUpdate, db: Session = Depends(get_db)):
+    epic = _call(service.get_epic, db, epic_id)
+    note = _call(service.update_epic_note, db, _call(service.get_epic_note, db, epic_id, note_id), body)
+    _emit("epic.journal_changed", epic.project_id, id=epic_id)
+    return note
+
+
+@router.delete("/epics/{epic_id}/journal/{note_id}", status_code=204, tags=["journal"], summary="Delete a journal entry")
+def delete_journal(epic_id: int, note_id: int, db: Session = Depends(get_db)):
+    epic = _call(service.get_epic, db, epic_id)
+    _call(service.delete_epic_note, db, _call(service.get_epic_note, db, epic_id, note_id))
+    _emit("epic.journal_changed", epic.project_id, id=epic_id)
+
+
 # ---------- Real-time ----------
 @router.get("/events", tags=["events"], summary="Server-Sent Events stream",
             response_class=StreamingResponse)

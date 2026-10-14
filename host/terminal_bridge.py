@@ -142,10 +142,25 @@ MODES = {  # mode -> Copilot --deny-tool flags (aw also applies its own per-mode
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 
 
-def bootstrap_prompt(epic_id: int, title: str, mode: str = "executor") -> str:
+DOC_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+FOCUS_PROMPT = (
+    "The user opened this session to plan the work from the epic document «{doc}» (usually the output of a research session). "
+    "FIRST run `aw doc show {doc}` and read it fully; it is the primary input, then continue with `aw context`, `aw doc list` and `aw board`. "
+    "Tell the user in one or two sentences what the document covers and which of the epic's documents already exist, then ask which path "
+    "they want: (A) derive the missing proposal, spec and design from this document, one phase at a time (aw-proposal, aw-spec, "
+    "aw-design) and then create the tasks with `aw-tasks`; or (B) quick plan: create the tasks straight from this document. "
+    "Choose B only if the user says so; in that case the user explicitly authorizes using `{doc}` as the sole source in place of "
+    "proposal/spec/design, which overrides the aw-tasks prerequisite check. Slice it into vertical tasks with `aw add` (title, "
+    "description, verifiable acceptance criteria, dependencies), cite `{doc}` in each description, and finish with `aw board` "
+    "to review the plan with the user."
+)
+
+
+def bootstrap_prompt(epic_id: int, title: str, mode: str = "executor", focus: str = "") -> str:
     """Re-read from host/prompts/<mode>.md on every session: editing the prompt does not require restarting the bridge."""
     text = (PROMPTS_DIR / f"{mode}.md").read_text(encoding="utf-8")
-    return " ".join(text.split()).replace("{epic_id}", str(epic_id)).replace("{title}", title)
+    prompt = " ".join(text.split()).replace("{epic_id}", str(epic_id)).replace("{title}", title)
+    return f"{prompt} {FOCUS_PROMPT.format(doc=focus)}" if focus else prompt
 
 
 def kill_group(pid: int, sig: int) -> bool:
@@ -238,7 +253,7 @@ def health():
 
 @app.websocket("/ws/terminal")
 async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copilot"), mode: str = Query("executor"),
-                   session: str = Query(...), resume: bool = False, cols: int = 100, rows: int = 30):
+                   session: str = Query(...), focus: str = "", resume: bool = False, cols: int = 100, rows: int = 30):
     if not host_ok(ws.headers.get("host")) or ws.headers.get("origin") not in ALLOWED_ORIGINS:
         await ws.close(code=1008)
         return
@@ -256,6 +271,8 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
         return await fail(f"Unknown mode: {mode}")
     if cli not in CLIS:
         return await fail(f"Unknown CLI: {cli}")
+    if focus and (mode != "planner" or not DOC_RE.match(focus)):
+        return await fail("Invalid focus document")
     name = SESSION_PREFIX + session
     exists = tmux_has(name)
     if resume and not exists:
@@ -283,7 +300,7 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
         if cli in ("copilot", "claude"):
             for p in extra:
                 argv += ["--add-dir", p]
-            prompt = bootstrap_prompt(epic, data["title"], mode)
+            prompt = bootstrap_prompt(epic, data["title"], mode, focus)
             if cli == "copilot":
                 argv += ["--allow-tool=shell(aw:*)"] + [f"--deny-tool={d}" for d in MODES[mode]] + ["-i", prompt]
             else:

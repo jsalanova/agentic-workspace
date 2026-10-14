@@ -15,7 +15,7 @@ const themeColors = () => ({
 });
 
 // One panel = one tmux session on the host. Closing the WebSocket only disconnects; killing it is explicit (Stop / close tab).
-export default function TerminalView({ sessionKey, resume = false, epicId, mode = "executor", visible, active = true, onStatus, registerSend }) {
+export default function TerminalView({ sessionKey, resume = false, epicId, mode = "executor", focus = "", visible, active = true, onStatus, registerSend }) {
   const host = useRef(null);
   const term = useRef(null);
   const fit = useRef(null);
@@ -34,7 +34,7 @@ export default function TerminalView({ sessionKey, resume = false, epicId, mode 
     fit.current.fit();
     updateStatus("connecting");
     setStarted(true);
-    const ws = new WebSocket(`${BRIDGE_WS}/ws/terminal?epic=${epicId}&mode=${mode}&session=${sessionKey}${resuming ? "&resume=1" : ""}&cli=${cliRef.current}&cols=${t.cols}&rows=${t.rows}`);
+    const ws = new WebSocket(`${BRIDGE_WS}/ws/terminal?epic=${epicId}&mode=${mode}&session=${sessionKey}${focus ? `&focus=${encodeURIComponent(focus)}` : ""}${resuming ? "&resume=1" : ""}&cli=${cliRef.current}&cols=${t.cols}&rows=${t.rows}`);
     socket.current = ws;
     ws.onopen = () => { updateStatus("running"); t.focus(); };
     ws.onmessage = (e) => t.write(e.data);
