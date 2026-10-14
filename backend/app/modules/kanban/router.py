@@ -111,9 +111,11 @@ def write_project_context(project_id: int, body: schemas.ContextBody, db: Sessio
 # ---------- Epics ----------
 @router.get("/projects/{project_id}/board", response_model=schemas.EpicBoard, tags=["epics"],
             summary="Epic board of a project")
-def get_epic_board(project_id: int, db: Session = Depends(get_db)):
-    """Epics of the project grouped by status (TODO, IN_PROGRESS, DONE), highest priority first."""
-    return service.build_epic_board(_call(service.get_project, db, project_id))
+def get_epic_board(project_id: int, archived: bool = Query(False, description="Show archived epics instead."),
+                   db: Session = Depends(get_db)):
+    """Epics of the project grouped by status (TODO, IN_PROGRESS, DONE), highest priority first.
+    Archived epics are hidden unless `archived=true`."""
+    return service.build_epic_board(_call(service.get_project, db, project_id), archived)
 
 
 @router.get("/projects/{project_id}/epics", response_model=List[schemas.EpicOut], tags=["epics"], summary="List epics")
@@ -147,6 +149,15 @@ def update_epic(epic_id: int, body: schemas.EpicUpdate, db: Session = Depends(ge
     """Edit title, description, priority or the extra repos (`repo_ids`). Does not change status."""
     epic = _call(service.update_epic, db, _call(service.get_epic, db, epic_id), body)
     _emit("epic.updated", epic.project_id, id=epic.id)
+    return _detail(db, epic)
+
+
+@router.patch("/epics/{epic_id}/archive", response_model=schemas.EpicDetail, tags=["epics"],
+              summary="Archive or unarchive an epic")
+def archive_epic(epic_id: int, body: schemas.EpicArchive, db: Session = Depends(get_db)):
+    """Hide an epic from the project board (nothing is deleted). Archived epics stay readable and can be restored."""
+    epic = service.set_epic_archived(db, _call(service.get_epic, db, epic_id), body.archived)
+    _emit("epic.updated", epic.project_id, id=epic.id, archived=bool(epic.archived))
     return _detail(db, epic)
 
 

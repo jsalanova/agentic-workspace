@@ -4,7 +4,7 @@ Estado: repos → proyectos → épicas → tareas, kanban, git/verificación, U
 
 ## En curso
 
-Hecho (sin commit): lector markdown de docs, "Plan tasks from this document", pestaña Notes (diario de la épica, visible en `aw context`) y filtro de texto en los kanbans.
+Hecho (sin commit): lector markdown de docs, "Plan tasks from this document", pestaña Notes (diario de la épica, visible en `aw context`) filtro de texto en los kanbans y archivado de épicas (ocultas del tablero; botón "📦 Archived" para verlas y "Unarchive" en la épica).
 
 Siguiente candidato: validar con un agente real (ver TODO).
 

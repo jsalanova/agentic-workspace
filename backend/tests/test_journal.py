@@ -17,3 +17,15 @@ def test_journal_crud_and_context(client):
     assert client.delete("{}/{}".format(url, nid)).status_code == 204
     assert client.delete("{}/{}".format(url, nid)).status_code == 404
     assert client.delete("/api/epics/{}".format(eid)).status_code == 204
+
+
+def test_archive_epic(client):
+    pid = mk_project(client, repo=mk_repo(client))
+    eid = mk_epic(client, pid)
+    board = lambda q="": client.get("/api/projects/{}/board{}".format(pid, q)).json()
+    assert client.patch("/api/epics/{}/archive".format(eid), json={"archived": True}).json()["archived"] is True
+    active, arch = board(), board("?archived=true")
+    assert sum(len(v) for v in active["columns"].values()) == 0 and active["archived_count"] == 1
+    assert [e["id"] for v in arch["columns"].values() for e in v] == [eid]
+    client.patch("/api/epics/{}/archive".format(eid), json={"archived": False})
+    assert sum(len(v) for v in board()["columns"].values()) == 1 and board()["archived_count"] == 0

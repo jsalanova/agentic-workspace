@@ -102,12 +102,17 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
         <div className="epic-title-row">
           <div className="epic-title">
             <button className="btn small" onClick={onBack}>← {project.name}</button>
-            <h1>{epic.title} <span className="badge">{epic.status}</span></h1>
+            <h1>{epic.title} <span className="badge">{epic.status}</span>{epic.archived && <span className="badge">📦 archived</span>}</h1>
             <div className="desc">🗂 {epic.repos.map((r) => r.name).join(", ")}</div>
           </div>
           <div className="row epic-actions">
             <ModeMenu className="btn small primary" label="▸ Terminal" title="Open an agent terminal with a mode (it persists when you switch tabs)"
               onPick={(mode) => onOpenTerminal(epic, mode)} />
+            <button className="btn small" onClick={() => run(async () => {
+              await api.archiveEpic(epic.id, !epic.archived);
+              if (!epic.archived) onBack();
+              else setEpic(await api.epic(epic.id));
+            })}>{epic.archived ? "Unarchive" : "Archive"}</button>
             <button className="btn small danger" onClick={() => run(async () => {
               if (!window.confirm(`Delete epic "${epic.title}" and its tasks?`)) return;
               await api.deleteEpic(epic.id);

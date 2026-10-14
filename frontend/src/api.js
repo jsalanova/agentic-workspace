@@ -32,11 +32,12 @@ export const api = {
   createProject: (b) => request("POST", "/api/projects", b),
   updateProject: (id, b) => request("PATCH", `/api/projects/${id}`, b),
   deleteProject: (id) => request("DELETE", `/api/projects/${id}`),
-  projectBoard: (id) => request("GET", `/api/projects/${id}/board`),
+  projectBoard: (id, archived = false) => request("GET", `/api/projects/${id}/board${archived ? "?archived=true" : ""}`),
   // epics
   createEpic: (pid, b) => request("POST", `/api/projects/${pid}/epics`, b),
   epic: (id) => request("GET", `/api/epics/${id}`),
   updateEpic: (id, b) => request("PATCH", `/api/epics/${id}`, b),
+  archiveEpic: (id, archived) => request("PATCH", `/api/epics/${id}/archive`, { archived }),
   deleteEpic: (id) => request("DELETE", `/api/epics/${id}`),
   setEpicStatus: (id, status) => request("PATCH", `/api/epics/${id}/status`, { status }),
   epicBoard: (id) => request("GET", `/api/epics/${id}/board`),

@@ -2,7 +2,7 @@ import enum
 from datetime import datetime
 from typing import List, Optional
 
-from sqlalchemy import JSON, DateTime, Enum, ForeignKey, Integer, String, Text, func
+from sqlalchemy import JSON, Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -81,6 +81,7 @@ class Epic(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[EpicStatus] = mapped_column(Enum(EpicStatus), default=EpicStatus.TODO)
     priority: Mapped[Priority] = mapped_column(Enum(Priority), default=Priority.MEDIUM)
+    archived: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True, default=False)  # NULL = not archived
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 

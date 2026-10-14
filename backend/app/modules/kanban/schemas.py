@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.modules.kanban.models import EpicStatus, Priority, ProjectStatus, TaskStatus
 from app.modules.repos.schemas import RepoOut
@@ -85,17 +85,27 @@ class EpicStatusChange(BaseModel):
     )
 
 
+class EpicArchive(BaseModel):
+    archived: bool = True
+
+
 class EpicOut(ORM):
     id: int
     project_id: int
     title: str
     description: str
     status: EpicStatus
+    archived: bool = False
     priority: Priority
     repo_ids: List[int]
     task_counts: Dict[str, int]
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("archived", mode="before")
+    @classmethod
+    def _null_is_false(cls, v):
+        return bool(v)
 
 
 class EpicDetail(EpicOut):
@@ -105,6 +115,7 @@ class EpicDetail(EpicOut):
 class EpicBoard(BaseModel):
     project_id: int
     columns: Dict[EpicStatus, List[EpicOut]]
+    archived_count: int = Field(0, description="Number of archived epics of the project (not in `columns` unless asked).")
 
 
 # ---------- Tasks ----------

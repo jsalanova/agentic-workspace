@@ -58,12 +58,13 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onD
   const [board, setBoard] = useState(null);
   const [tab, setTab] = useState("epics");
   const [creating, setCreating] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
 
   useEffect(() => {
-    Promise.all([api.project(projectId), api.projectBoard(projectId)])
+    Promise.all([api.project(projectId), api.projectBoard(projectId, showArchived)])
       .then(([p, b]) => { setProject(p); setBoard(b); })
       .catch((e) => onError(e.message));
-  }, [projectId, version]);
+  }, [projectId, version, showArchived]);
 
   const run = async (fn) => { try { onError(""); await fn(); } catch (e) { onError(e.message); } };
 
@@ -98,8 +99,14 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onD
         <ContextView kind="project" projectId={project.id} version={version} onError={onError} />
       ) : (
         <>
-          <KanbanBoard columns={COLUMNS} data={board.columns}
-            actions={<button className="btn primary" onClick={() => setCreating(true)}>+ New epic</button>}
+          {showArchived && <div className="archived-banner">📦 Archived epics — open one to restore it.</div>}
+          <KanbanBoard key={showArchived ? "archived" : "active"} columns={COLUMNS} data={board.columns}
+            actions={<>
+              <button className={`btn small ${showArchived ? "active" : ""}`} onClick={() => setShowArchived(!showArchived)}>
+                {showArchived ? "← Back to active" : `📦 Archived${board.archived_count ? ` (${board.archived_count})` : ""}`}
+              </button>{" "}
+              {!showArchived && <button className="btn primary" onClick={() => setCreating(true)}>+ New epic</button>}
+            </>}
             onOpen={(epic) => onOpenEpic(epic.id)}
             onMove={(epic, status) => run(() => api.setEpicStatus(epic.id, status))}
             renderCard={(epic) => {

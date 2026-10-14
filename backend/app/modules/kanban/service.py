@@ -119,6 +119,8 @@ def update_project(db: Session, project: Project, data: schemas.ProjectUpdate) -
 def epic_counts(project: Project) -> Dict[str, int]:
     counts = {s.value: 0 for s in EpicStatus}
     for e in project.epics:
+        if e.archived:
+            continue
         counts[e.status.value] += 1
     return counts
 
@@ -177,12 +179,20 @@ def change_epic_status(db: Session, epic: Epic, status: EpicStatus) -> Epic:
     return epic
 
 
-def build_epic_board(project: Project) -> schemas.EpicBoard:
+def set_epic_archived(db: Session, epic: Epic, archived: bool) -> Epic:
+    epic.archived = archived
+    db.commit()
+    return epic
+
+
+def build_epic_board(project: Project, archived: bool = False) -> schemas.EpicBoard:
     columns: Dict[EpicStatus, List[Epic]] = {s: [] for s in EpicStatus}
     for e in sorted(project.epics, key=lambda e: (PRIORITY_ORDER[e.priority], e.id)):
-        columns[e.status].append(e)
+        if bool(e.archived) == archived:
+            columns[e.status].append(e)
     return schemas.EpicBoard(
         project_id=project.id,
+        archived_count=sum(1 for e in project.epics if e.archived),
         columns={s: [schemas.EpicOut.model_validate(e) for e in es] for s, es in columns.items()},
     )
 
