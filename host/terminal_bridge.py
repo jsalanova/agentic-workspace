@@ -160,6 +160,9 @@ def bootstrap_prompt(epic_id: int, title: str, mode: str = "executor", focus: st
     """Re-read from host/prompts/<mode>.md on every session: editing the prompt does not require restarting the bridge."""
     text = (PROMPTS_DIR / f"{mode}.md").read_text(encoding="utf-8")
     prompt = " ".join(text.split()).replace("{epic_id}", str(epic_id)).replace("{title}", title)
+    kb = PROMPTS_DIR / "_knowledge.md"
+    if kb.exists():
+        prompt = f"{prompt} {' '.join(kb.read_text(encoding='utf-8').split())}"
     return f"{prompt} {FOCUS_PROMPT.format(doc=focus)}" if focus else prompt
 
 

@@ -15,7 +15,7 @@ import urllib.request
 
 API = os.environ.get("WORKSPACE_API", "http://127.0.0.1:8000").rstrip("/")
 PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
-READ = {"context", "board", "next", "show", "skills", "skill", "doc", "search", "status", "diff"}
+READ = {"context", "board", "next", "show", "skills", "skill", "doc", "search", "guide", "kb", "status", "diff"}
 # Commands allowed per mode (WORKSPACE_MODE); executor and unknown modes: all of them.
 MODE_COMMANDS = {
     "planner": READ | {"add", "edit", "note"},
@@ -135,26 +135,65 @@ def cmd_skill(a):
     d = call("GET", f"/api/skills/{a.name}")
     print(d["body"])
     print("\nKnowledge base: before a design or structural decision while applying this skill, "
-          "run `aw search \"<question>\"` (team guides, design-pattern guides, other epics' documents).")
+          "run `aw search \"<question>\"` (team guides, design-pattern guides, other epics' documents). "
+          "`aw kb` shows what to search for in each situation (security, API, database, tests...).")
     if d["file_paths"]:
         print("\nReferences (read them on demand with `aw skill %s <name>`):" % a.name)
         for p in d["file_paths"]:
             print(f"  - {p}")
 
 
+KB_TOPICS = """How to search: describe the problem or the situation in one sentence (any language works), try 2-3 phrasings, then read the
+section "Agent checklist" of the best guide. Use `aw guide <id>` to read a whole guide. Cite the guides you used.
+
+What to search for in each situation:
+  new or changed endpoint ........ "api design status codes", "pagination", "idempotency key", "security authorization"
+  user input, files, shell, SQL .. "input validation injection", "path traversal"
+  login, roles, permissions ...... "authentication authorization", "user can read another user's data"
+  secrets, config, logs, errors .. "secrets configuration", "logging sensitive data", "error handling"
+  external calls (HTTP, LLM) ..... "timeouts retries circuit breaker"
+  shared state, jobs, counters ... "race condition locks transactions"
+  tables, queries, migrations .... "database N+1 index migration"
+  choosing a collection/algorithm  "which data structure", "graph traversal", "sorting searching", "complexity"
+  writing or fixing tests ........ "unit test", "test doubles mock", "flaky test", "legacy code characterization"
+  refactoring or smells .......... "refactoring safe steps", "code smell <name>"
+  structure of a class or module . "single responsibility", "design pattern <problem>", "dependency rule layers"
+  naming, functions, comments .... "clean code names", "function too long"
+  commits, branches, reviews ..... "commit message", "code review checklist"
+  logs, metrics, health .......... "observability"
+"""
+
+
+def cmd_kb(_):
+    print(KB_TOPICS)
+    gs = call("GET", f"/api/knowledge/guides?project_id={call('GET', f'/api/epics/{epic_id()}')['project_id']}")
+    groups = {}
+    for g in gs:
+        groups.setdefault(g["title"].split(":")[0], []).append(g["title"].split(":", 1)[-1].strip())
+    print("Guides available (%d):" % len(gs))
+    for k in sorted(groups):
+        print(f"  {k} ({len(groups[k])}): " + "; ".join(sorted(groups[k]))[:160])
+
+
+def cmd_guide(a):
+    g = call("GET", f"/api/knowledge/guides/{a.id}")
+    print(g["content"])
+
+
 def cmd_search(a):
     q = urllib.parse.urlencode({"q": " ".join(a.query), "epic_id": epic_id(), "limit": a.limit})
     hits = call("GET", f"/api/knowledge/search?{q}")["hits"]
     if not hits:
-        print("No results in the knowledge base.")
+        print("No results in the knowledge base. Rephrase as a problem description or see `aw kb`.")
         return
     for i, h in enumerate(hits, 1):
         where = f"document «{h['doc_name']}» of epic #{h['epic_id']} (aw doc show {h['doc_name']})" if h["kind"] == "epic_doc" \
-            else "guide"
+            else f"guide #{h.get('guide_id')} (aw guide {h.get('guide_id')})"
         print(f"[{i}] {h['title']} · {where} · relevance {h['score']}")
         if h["heading"]:
             print(f"    § {h['heading']}")
         print("    " + h["text"].replace("\n", "\n    ") + "\n")
+    print("Tip: if the top results do not fit, rephrase the problem; `aw kb` lists topics and guides.")
 
 
 def cmd_board(_):
@@ -193,6 +232,10 @@ def cmd_start(a):
 
 
 def cmd_review(a):
+    notes = " ".join(str(n.get("content", "")) for n in my_task(a.id).get("notes", [])).lower()
+    if "design check" not in notes:
+        print("Warning: no «Design check» note on this task. Record it with "
+              "`aw note <id> \"Design check: SOLID …; pattern …; guides consulted: …\"` (the reviewer will flag it).")
     print("Running verification and moving to IN_REVIEW…")
     set_status(a.id, "IN_REVIEW")
     print("In review: the human approves it now.")
@@ -332,6 +375,8 @@ def main():
     sp = add("search", cmd_search, "search the knowledge base (guides and project documents)",
              ("query", {"nargs": "+"}))
     sp.add_argument("--limit", type=int, default=5, help="results (1-20)")
+    add("kb", cmd_kb, "how to search the knowledge base and what to search for in each situation")
+    add("guide", cmd_guide, "read a whole guide of the knowledge base", ("id", {"type": int}))
     add("board", cmd_board, "epic board and ready tasks")
     add("next", cmd_next, "details of the next ready task")
     add("show", cmd_show, "details of a task (with notes)", tid)
