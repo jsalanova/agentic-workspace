@@ -70,6 +70,12 @@ export const api = {
   // knowledge
   knowledgeStatus: () => request("GET", "/api/knowledge/status"),
   knowledgeReindex: () => request("POST", "/api/knowledge/reindex"),
+  importBackup: async (file, mode) => {
+    const res = await fetch(`/api/backup/import?mode=${mode}`, { method: "POST", headers: { "Content-Type": "application/zip" }, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : res.statusText);
+    return data;
+  },
   knowledgeSearch: (q, projectId) =>
     request("GET", `/api/knowledge/search?q=${encodeURIComponent(q)}&limit=8${projectId ? `&project_id=${projectId}` : ""}`),
   guides: (projectId) => request("GET", `/api/knowledge/guides${projectId ? `?project_id=${projectId}` : ""}`),

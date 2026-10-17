@@ -11,6 +11,7 @@ import { BRIDGE_HTTP } from "./components/TerminalView.jsx";
 import ProjectView from "./components/ProjectView.jsx";
 import ReposView from "./components/ReposView.jsx";
 import KnowledgeView from "./components/KnowledgeView.jsx";
+import ToolsView from "./components/ToolsView.jsx";
 import SkillsView from "./components/SkillsView.jsx";
 
 // Hash routes (so the browser back button works): #/repos, #/context, #/project/:pid, #/project/:pid/epic/:eid
@@ -20,6 +21,7 @@ function parseRoute(hash) {
   if (parts[0] === "context") return { page: "context" };
   if (parts[0] === "skills") return { page: "skills" };
   if (parts[0] === "knowledge") return { page: "knowledge" };
+  if (parts[0] === "tools") return { page: "tools" };
   if (parts[0] === "project" && parts[1]) {
     const projectId = Number(parts[1]);
     if (parts[2] === "epic" && parts[3]) return { page: "epic", projectId, epicId: Number(parts[3]) };
@@ -35,6 +37,7 @@ const ICONS = {
   repo: "M4 5a2 2 0 012-2h12v15H6a2 2 0 00-2 2zM4 20a2 2 0 012-2h12",
   book: "M4 4h16v16H4zM8 9h8M8 13h8M8 17h5",
   knowledge: "M12 3C7 3 4 5 4 7.5S7 12 12 12s8-2 8-4.5S17 3 12 3zM4 7.5v9C4 19 7 21 12 21s8-2 8-4.5v-9",
+  tools: "M14.7 6.3a4 4 0 00-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 005.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z",
   skills: "M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z",
 };
 
@@ -182,6 +185,8 @@ export default function App() {
     content = <ReposView version={version} onError={setError} />;
   } else if (route.page === "knowledge") {
     content = <KnowledgeView projects={projects} version={version} onError={setError} />;
+  } else if (route.page === "tools") {
+    content = <ToolsView version={version} onError={setError} />;
   } else if (route.page === "skills") {
     content = <SkillsView version={version} onError={setError} />;
   } else if (route.page === "context") {
@@ -252,6 +257,10 @@ export default function App() {
           <button className={`btn ${collapsed ? "icon-only" : ""} ${route.page === "context" ? "active" : ""}`}
             onClick={() => go("/context")} title="Global context">
             {collapsed ? <Icon name="book" /> : "Global context"}
+          </button>
+          <button className={`btn ${collapsed ? "icon-only" : ""} ${route.page === "tools" ? "active" : ""}`}
+            onClick={() => go("/tools")} title="Tools">
+            {collapsed ? <Icon name="tools" /> : "Tools"}
           </button>
         </div>
       </aside>

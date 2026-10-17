@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
 from app.core.database import init_db
 from app.core.security import LocalOnlyMiddleware
+from app.modules.backup.router import router as backup_router
 from app.modules.kanban.router import router as kanban_router
 from app.modules.repos.router import router as repos_router
 from app.modules.docs.router import router as docs_router
@@ -39,6 +40,7 @@ app.include_router(workspace_router)
 app.include_router(skills_router)
 app.include_router(docs_router)
 app.include_router(knowledge_router)
+app.include_router(backup_router)
 
 
 @app.get("/api/health", tags=["meta"])

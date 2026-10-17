@@ -31,12 +31,11 @@ Siguiente candidato: validar con un agente real (ver TODO).
 - Lo más valioso: guías propias del equipo (convenciones de los repos, ADRs, errores pasados), que ningún libro aporta. Indexar los ADRs/convenciones existentes.
 - Validar con el agente real que las guías cambian sus decisiones; podar las que no aparezcan en búsquedas útiles.
 
-### Import/export de skills y knowledge
-- Para migrar a otro equipo sin rehacer lo curado a mano. Solo skills y guías; repos, proyectos y épicas quedan fuera (dependen de rutas locales).
-- Formato: carpeta o `.zip` con `skills/<nombre>/SKILL.md` + referencias y `knowledge/*.md` con metadatos (título, ámbito), legible y versionable en git.
-- Importar: crea o actualiza por nombre y reindexa el RAG. Decidir la política si ya existe (sobrescribir, saltar, preguntar).
-- Botones Export/Import en las vistas Skills y Knowledge, y un comando para hacerlo sin UI.
-- A decidir: guías de proyecto (importarlas como globales o mapear por nombre de proyecto) y skills importadas de git (solo referencia al origen o contenido completo; lo segundo es más portable).
+### Import/export de skills y knowledge — hecho
+- Solo skills y guías globales; repos, proyectos, épicas y guías de proyecto quedan fuera (dependen de rutas e ids locales). Las guías y skills viven solo en la BD, no en git: la copia de seguridad es este export.
+- Formato `.zip`: `skills/<nombre>/SKILL.md` (+ referencias) y `guides/<id>-<slug>.md` con `title:` en el frontmatter.
+- API `GET /api/backup/export` y `POST /api/backup/import?mode=overwrite|skip` (zip como cuerpo). Las skills casan por nombre y las guías por título; el modo `skip` conserva lo existente y `overwrite` actualiza (las guías idénticas se saltan). Las guías cambiadas se reindexan en segundo plano.
+- UI: sección «Tools» del menú lateral (`#/tools`) con «Export .zip» / «Import .zip», modo (sobrescribir o conservar) e informe del resultado. CLI: `host/backup.sh export [dir] [--keep N]` (dir por defecto `$AW_BACKUP_DIR` o `~/aw-backups`; apúntalo a Google Drive) y `host/backup.sh import <zip> [--skip]`.
 
 ### Seguridad
 - Revisar el contenedor: si corre como root y si el monorepo puede montarse de solo lectura salvo para git.
@@ -47,4 +46,4 @@ Siguiente candidato: validar con un agente real (ver TODO).
 ### Pulido
 - Mostrar proyectos archivados en la UI (la API ya lo soporta).
 - Mejor descubrimiento de carpetas de monorepo.
-- LaunchAgent para arrancar el bridge solo.
+- Hecho: `host/launchagent.sh install|uninstall|restart|status|logs` arranca el bridge al iniciar sesión y lo reinicia si muere (mientras esté instalado, usar `restart` en vez de `run.sh`).
