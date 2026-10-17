@@ -29,7 +29,9 @@ def _index(source_key: str, text: str, base_payload: dict) -> int:
         return 0
     emb = embedder.get_embedder()
     vectorstore.ensure_collection(emb.dim)
-    texts = ["{}\n{}".format(h, t) if h else t for h, t in pieces]
+    title = base_payload.get("title", "")
+    # The title and heading are embedded with each chunk so a fragment keeps its topic.
+    texts = ["{}\n{}".format(" — ".join(x for x in (title, h) if x), t) for h, t in pieces]
     vectorstore.replace_source(source_key, [{**base_payload, "heading": h, "text": t} for h, t in pieces],
                                emb.embed(texts), emb.embed_sparse(texts))
     return len(pieces)

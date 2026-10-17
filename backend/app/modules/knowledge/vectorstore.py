@@ -83,13 +83,26 @@ def search(vector: List[float], sparse: Optional[tuple], project_id: Optional[in
         return c.query_points(COLLECTION, query=vector, using=DENSE, query_filter=flt, limit=limit,
                               with_payload=True).points
     wide = max(limit * 4, 20)
-    prefetch = [
-        models.Prefetch(query=vector, using=DENSE, filter=flt, limit=wide),
-        models.Prefetch(query=models.SparseVector(indices=sparse[0], values=sparse[1]), using=SPARSE, filter=flt,
-                        limit=wide),
-    ]
-    return c.query_points(COLLECTION, prefetch=prefetch, query=models.FusionQuery(fusion=models.Fusion.RRF),
-                          limit=limit, with_payload=True).points
+    dense = c.query_points(COLLECTION, query=vector, using=DENSE, query_filter=flt, limit=wide,
+                           with_payload=True).points
+    lexical = c.query_points(COLLECTION, query=models.SparseVector(indices=sparse[0], values=sparse[1]), using=SPARSE,
+                             query_filter=flt, limit=wide, with_payload=True).points
+    return _weighted_rrf(dense, lexical, settings.dense_weight)[:limit]
+
+
+def _weighted_rrf(dense, lexical, w: float, k: int = 60):
+    """Reciprocal rank fusion with a weight on the dense list; score is normalised so 1.0 = top in both lists."""
+    scored, points = {}, {}
+    for weight, hits in ((w, dense), (1 - w, lexical)):
+        for rank, p in enumerate(hits):
+            scored[p.id] = scored.get(p.id, 0.0) + weight / (k + rank)
+            points[p.id] = p
+    top = max(scored.values(), default=1.0) or 1.0
+    out = []
+    for pid, s in sorted(scored.items(), key=lambda kv: -kv[1]):
+        points[pid].score = round(s / top, 4)
+        out.append(points[pid])
+    return out
 
 
 def count() -> int:

@@ -76,6 +76,9 @@ class FastEmbedder:
 
     def embed_query(self, text: str) -> List[float]:
         # Retrieval models expect queries to be encoded differently from passages.
+        if settings.query_instruction:
+            text = "Instruct: {}\nQuery:{}".format(settings.query_instruction, text)
+            return list(map(float, next(iter(self.model.embed([text])))))
         return list(map(float, next(iter(self.model.query_embed(text)))))
 
 

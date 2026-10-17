@@ -19,7 +19,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Embedding model baked into the image: no download (or data leaving the machine) at runtime.
 ENV FASTEMBED_CACHE_PATH=/opt/fastembed
-RUN python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5'); from fastembed import SparseTextEmbedding; SparseTextEmbedding('Qdrant/bm25')"
+RUN python -c "from fastembed import TextEmbedding; TextEmbedding('Qwen/Qwen3-Embedding-0.6B-Q'); from fastembed import SparseTextEmbedding; SparseTextEmbedding('Qdrant/bm25')"
 
 COPY backend/app ./app
 COPY --from=ui /ui/dist /app/backend/static
