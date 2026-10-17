@@ -260,14 +260,15 @@ a { color: var(--foam); }
 
 .pager { justify-content: center; align-items: center; gap: 12px; margin: 16px 0; }
 
-/* Ambient Rosé Pine glow: soft drifting gradients behind the app (pure CSS, no JS) */
+/* Ambient Rosé Pine glow: soft drifting gradients behind the app. --px/--py (-1..1, set by ambientParallax.js from the
+   pointer) shift each blob by a different amount; without JS or with reduced motion they stay 0. */
 body::before {
   content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
   background:
-    radial-gradient(40% 50% at 15% 20%, color-mix(in srgb, var(--iris) 16%, transparent), transparent 70%),
-    radial-gradient(35% 45% at 85% 15%, color-mix(in srgb, var(--love) 10%, transparent), transparent 70%),
-    radial-gradient(45% 55% at 70% 90%, color-mix(in srgb, var(--pine) 16%, transparent), transparent 70%),
-    radial-gradient(30% 40% at 10% 85%, color-mix(in srgb, var(--rose) 9%, transparent), transparent 70%);
+    radial-gradient(40% 50% at calc(15% + var(--px, 0) * 4%) calc(20% + var(--py, 0) * 4%), color-mix(in srgb, var(--iris) 18%, transparent), transparent 70%),
+    radial-gradient(35% 45% at calc(85% - var(--px, 0) * 3%) calc(15% + var(--py, 0) * 3%), color-mix(in srgb, var(--love) 11%, transparent), transparent 70%),
+    radial-gradient(45% 55% at calc(70% + var(--px, 0) * 5%) calc(90% - var(--py, 0) * 4%), color-mix(in srgb, var(--pine) 18%, transparent), transparent 70%),
+    radial-gradient(30% 40% at calc(10% - var(--px, 0) * 2%) calc(85% - var(--py, 0) * 3%), color-mix(in srgb, var(--rose) 10%, transparent), transparent 70%);
   background-size: 140% 140%; background-position: 0% 0%;
   animation: ambient 40s ease-in-out infinite alternate;
 }
