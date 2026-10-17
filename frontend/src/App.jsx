@@ -12,6 +12,8 @@ import ProjectView from "./components/ProjectView.jsx";
 import ReposView from "./components/ReposView.jsx";
 import KnowledgeView from "./components/KnowledgeView.jsx";
 import ToolsView from "./components/ToolsView.jsx";
+import LandingView from "./components/LandingView.jsx";
+import Icon from "./components/Icon.jsx";
 import SkillsView from "./components/SkillsView.jsx";
 
 // Hash routes (so the browser back button works): #/repos, #/context, #/project/:pid, #/project/:pid/epic/:eid
@@ -28,24 +30,6 @@ function parseRoute(hash) {
     return { page: "project", projectId };
   }
   return { page: "home" };
-}
-
-const ICONS = {
-  plus: "M12 5v14M5 12h14",
-  collapse: "M15 6l-6 6 6 6",
-  expand: "M9 6l6 6-6 6",
-  repo: "M4 5a2 2 0 012-2h12v15H6a2 2 0 00-2 2zM4 20a2 2 0 012-2h12",
-  book: "M4 4h16v16H4zM8 9h8M8 13h8M8 17h5",
-  knowledge: "M12 3C7 3 4 5 4 7.5S7 12 12 12s8-2 8-4.5S17 3 12 3zM4 7.5v9C4 19 7 21 12 21s8-2 8-4.5v-9",
-  tools: "M14.7 6.3a4 4 0 00-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 005.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z",
-  skills: "M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z",
-};
-
-function Icon({ name }) {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name]} /></svg>
-  );
 }
 
 const go = (path) => { window.location.hash = path; };
@@ -197,6 +181,8 @@ export default function App() {
   } else if (route.page === "epic" && project) {
     content = <EpicView key={route.epicId} epicId={route.epicId} project={project} repos={repos} version={version}
       onBack={goProject} onDeleted={goProject} onOpenEpic={(id) => go(`/project/${project.id}/epic/${id}`)} onOpenTerminal={openTerminal} onError={setError} />;
+  } else if (route.page === "home") {
+    content = <LandingView repos={repos} projects={projects} version={version} onOpen={(path) => go(path)} onCreate={() => setCreating(true)} onError={setError} />;
   } else {
     content = <div className="empty">Select or create a project to get started.</div>;
   }
@@ -206,7 +192,7 @@ export default function App() {
     <div className="app" style={{ "--sb": collapsed ? "64px" : "260px" }}>
       <aside className={`sidebar ${collapsed ? "collapsed" : ""}`}>
         <div className="brand">
-          {!collapsed && <span className="brand-name">Agentic Workspace</span>}
+          {!collapsed && <span className="brand-name" style={{ cursor: "pointer" }} onClick={() => go("/")}>Agentic Workspace</span>}
           <div className="brand-actions">
             <span ref={toggleRef}>
               <Classic toggled={theme === "main"} toggle={() => toggleTheme(toggleRef.current)} duration={650}
@@ -218,6 +204,10 @@ export default function App() {
             </button>
           </div>
         </div>
+        <button className={`btn ${collapsed ? "icon-only" : ""} ${route.page === "home" ? "active" : ""}`}
+          onClick={() => go("/")} title="Home">
+          {collapsed ? <Icon name="home" /> : "Home"}
+        </button>
         <button className={collapsed ? "btn primary icon-only" : "btn primary"} onClick={() => setCreating(true)} title="New project">
           {collapsed ? <Icon name="plus" /> : "+ New project"}
         </button>

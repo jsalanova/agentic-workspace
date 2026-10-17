@@ -29,7 +29,9 @@ button, input, textarea, select { font: inherit; color: var(--text); }
 .project-item:hover { background: var(--hl-low); color: var(--text); }
 .project-item.active { background: var(--overlay); color: var(--rose); }
 .project-item.archived { opacity: .55; }
+
 .sidebar-footer { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+.sidebar.collapsed .sidebar-footer { align-items: center; }
 
 /* Controls */
 .btn { background: var(--overlay); border: 1px solid var(--hl-med); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
@@ -154,7 +156,6 @@ a { color: var(--foam); }
 .sidebar.collapsed .project-item { justify-content: center; padding: 6px 0; }
 .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--hl-med); display: flex; align-items: center; justify-content: center; font-weight: 700; color: var(--text); }
 .project-item.active .avatar { background: var(--iris); color: var(--base); }
-.sidebar.collapsed .sidebar-footer { align-items: center; }
 
 /* Terminal (xterm.js) */
 .terminal-wrap { flex-direction: column; gap: 10px; flex: 1; min-height: 0; overflow: hidden; padding: 0 24px 24px; }
@@ -277,3 +278,42 @@ body::before {
 .sidebar { background: color-mix(in srgb, var(--surface) 82%, transparent); backdrop-filter: blur(14px); }
 @keyframes ambient { to { background-position: 100% 100%; } }
 @media (prefers-reduced-motion: reduce) { body::before { animation: none; } }
+
+/* Landing: service cards with a neon glow and a spotlight that follows the pointer (--x/--y set in LandingView) */
+.service-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; margin-top: 20px; }
+.service-card {
+  position: relative; overflow: hidden; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 8px;
+  padding: 22px; min-height: 170px; border-radius: 16px; border: 1px solid var(--hl-med);
+  background: color-mix(in srgb, var(--surface) 78%, transparent); backdrop-filter: blur(10px);
+  transition: transform .25s ease, border-color .25s ease, box-shadow .3s ease;
+}
+.service-card::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .3s ease;
+  background: radial-gradient(240px circle at var(--x, 50%) var(--y, 50%), color-mix(in srgb, var(--c) 20%, transparent), transparent 70%);
+}
+.service-card > * { position: relative; }
+.service-card:hover, .service-card:focus-visible {
+  transform: translateY(-4px); border-color: var(--c); outline: none;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent),
+    0 0 18px color-mix(in srgb, var(--c) 38%, transparent), 0 0 48px color-mix(in srgb, var(--c) 18%, transparent);
+}
+.service-card:hover::before, .service-card:focus-visible::before { opacity: 1; }
+.service-icon { color: var(--c); display: inline-flex; transition: filter .3s ease; }
+.service-card:hover .service-icon { filter: drop-shadow(0 0 6px var(--c)); }
+.service-title { font-size: 17px; font-weight: 600; color: var(--text); }
+.service-text { color: var(--subtle); font-size: 13px; flex: 1; }
+.service-card .badge { align-self: flex-start; }
+@media (prefers-reduced-motion: reduce) { .service-card, .service-card:hover { transition: none; transform: none; } }
+.landing-title { margin: 0; text-align: center; }
+.landing-title.sub { margin: 0 0 12px; font-size: 14px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--subtle); }
+.project-card { min-height: 130px; }
+.project-card.archived { opacity: .55; }
+.project-card.new-card { align-items: center; justify-content: center; border-style: dashed; color: var(--subtle); }
+.service-text.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.landing { display: flex; flex-direction: column; }
+.landing-main { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 20px; min-height: 0; padding-bottom: 12px; }
+.landing-bottom { flex: none; padding-top: 12px; }
+.service-grid.centered { width: 100%; max-width: 1000px; margin: 0 auto; justify-content: center; }
+.service-grid.compact { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-top: 0; gap: 14px; }
+.service-grid.compact .service-card { min-height: 0; padding: 14px 16px; gap: 4px; }
+.service-grid.compact .service-text { display: none; }

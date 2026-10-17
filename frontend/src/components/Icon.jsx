@@ -1,0 +1,20 @@
+import React from "react";
+
+const ICONS = {
+  plus: "M12 5v14M5 12h14",
+  collapse: "M15 6l-6 6 6 6",
+  expand: "M9 6l6 6-6 6",
+  home: "M3 11l9-8 9 8M5 9.5V20h5v-6h4v6h5V9.5",
+  repo: "M4 5a2 2 0 012-2h12v15H6a2 2 0 00-2 2zM4 20a2 2 0 012-2h12",
+  book: "M4 4h16v16H4zM8 9h8M8 13h8M8 17h5",
+  knowledge: "M12 3C7 3 4 5 4 7.5S7 12 12 12s8-2 8-4.5S17 3 12 3zM4 7.5v9C4 19 7 21 12 21s8-2 8-4.5v-9",
+  tools: "M14.7 6.3a4 4 0 00-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 005.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z",
+  skills: "M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z",
+};
+
+export default function Icon({ name, size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name]} /></svg>
+  );
+}
