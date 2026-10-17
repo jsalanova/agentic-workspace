@@ -73,7 +73,7 @@ export default function KnowledgeView({ projects, version, onError }) {
   };
 
   return (
-    <div className="page">
+    <div className="page wide">
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h2 style={{ margin: 0 }}>Knowledge</h2>
         <button className="btn primary" onClick={() => setForm({ ...EMPTY })}>+ New guide</button>

@@ -21,7 +21,7 @@ export default function GitView({ epic, version, onError }) {
   const run = async (fn) => { try { onError(""); await fn(); load(); } catch (e) { onError(e.message); } };
 
   return (
-    <div className="page">
+    <div className="page wide">
       <div className="row" style={{ marginBottom: 12 }}>
         <button className="btn primary" onClick={() => run(() => api.startBranches(epic.id))}>Create / switch to epic branches</button>
         <button className="btn" onClick={() => run(async () => setDiffs(await api.diff(epic.id)))}>View diff</button>

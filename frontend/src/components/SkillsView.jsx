@@ -56,7 +56,7 @@ export default function SkillsView({ version, onError }) {
   };
 
   return (
-    <div className="page">
+    <div className="page wide">
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h2 style={{ margin: 0 }}>Skills</h2>
         <button className="btn primary" onClick={() => open(null, false)}>+ New skill</button>

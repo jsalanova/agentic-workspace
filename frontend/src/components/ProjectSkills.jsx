@@ -11,7 +11,7 @@ export default function ProjectSkills({ projectId, version, onError }) {
   };
 
   return (
-    <div className="page">
+    <div className="page wide">
       <p className="muted">Enable or disable skills for this project. Disabled skills never reach any agent in its epics.</p>
       {rows.length === 0 && <p className="muted">The library is empty: import them in <a href="#/skills">Skills</a>.</p>}
       {rows.map((r) => (

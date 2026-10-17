@@ -22,7 +22,7 @@ export default function ContextView({ kind, projectId, version, onError }) {
   };
 
   return (
-    <div className="page">
+    <div className="page wide">
       <h4>{kind === "global" ? "Global context (all projects)" : "Project context"}</h4>
       <textarea className="input tall" value={text} placeholder="Markdown…"
         onChange={(e) => { setText(e.target.value); setDirty(true); }} />

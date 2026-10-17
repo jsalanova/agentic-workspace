@@ -38,7 +38,7 @@ export default function ReposView({ version, onError }) {
   };
 
   return (
-    <div className="page">
+    <div className="page wide">
       <h2>Repositories</h2>
       <p className="muted">
         Access is controlled from <code>docker-compose.yml</code>: each repo is mounted under <code>{data.root || "/repos"}</code>.
