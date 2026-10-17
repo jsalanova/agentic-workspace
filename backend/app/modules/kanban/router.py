@@ -9,6 +9,7 @@ from app.core.database import get_db
 from app.core.events import bus
 from app.modules.kanban import schemas, service
 from app.modules.knowledge import service as knowledge
+from app.modules.skills import service as skills
 from app.modules.kanban.models import Project, ProjectStatus, Task, TaskStatus
 from app.modules.repos.schemas import RepoOut
 from app.modules.workspace import service as workspace_service
@@ -127,8 +128,10 @@ def list_epics(project_id: int, db: Session = Depends(get_db)):
 @router.post("/projects/{project_id}/epics", response_model=schemas.EpicOut, status_code=201, tags=["epics"],
              summary="Create epic")
 def create_epic(project_id: int, body: schemas.EpicCreate, db: Session = Depends(get_db)):
-    """Create an epic (a feature) in a project. `repo_ids` are EXTRA repos besides the project's primary one."""
+    """Create an epic (a feature) in a project. `repo_ids` are EXTRA repos besides the project's primary one.
+    The epic starts with every skill enabled in the project; change them with PUT /api/epics/{id}/skills."""
     epic = _call(service.create_epic, db, _call(service.get_project, db, project_id), body)
+    skills.assign_defaults(db, epic)
     _emit("epic.created", project_id, id=epic.id)
     return epic
 

@@ -247,6 +247,11 @@ def set_epic_skills(db: Session, epic: Epic, skill_ids: List[int]) -> None:
     db.commit()
 
 
+def assign_defaults(db: Session, epic: Epic) -> None:
+    """New epics start with every skill the project has enabled, so agents can follow the workflow from day one."""
+    set_epic_skills(db, epic, [s.id for s, on in project_skills(db, epic.project_id) if on])
+
+
 def set_task_skills(db: Session, task: Task, skill_ids: List[int]) -> None:
     skills = _skills_by_ids(db, skill_ids)
     db.execute(delete(TaskSkill).where(TaskSkill.task_id == task.id))

@@ -126,3 +126,12 @@ def test_deleting_things_cleans_assignments(client):
     assert client.delete("/api/tasks/{}".format(tid)).status_code == 204
     assert client.delete("/api/epics/{}".format(eid)).status_code == 204
     assert client.delete("/api/projects/{}".format(pid)).status_code == 204
+
+
+def test_new_epic_gets_the_projects_enabled_skills(client):
+    a, b = mk_skill(client, "alpha"), mk_skill(client, "beta")
+    pid = mk_project(client)
+    client.put("/api/projects/{}/skills/{}".format(pid, b), json=dict(enabled=False))
+    eid = mk_epic(client, pid)
+    assigned = client.get("/api/epics/{}/skills".format(eid)).json()["assigned"]
+    assert [s["name"] for s in assigned] == ["alpha"]

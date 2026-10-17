@@ -26,7 +26,7 @@ export default function SkillSelect({ load, save, version, onError, inheritHint 
       <div className="chips">
         {all.map((s) => (
           <label key={s.id} title={s.description}
-            className={`chip ${ids.includes(s.id) ? "on" : ""} ${ids.includes(s.id) && !effective.has(s.id) ? "off" : ""}`}>
+            className={`chip ${ids.includes(s.id) ? "on" : ""} ${ids.includes(s.id) && !effective.has(s.id) ? "off" : ""} ${data.inherited && effective.has(s.id) ? "inherited" : ""}`}>
             <input type="checkbox" checked={ids.includes(s.id)} onChange={() => toggle(s.id)} />
             {s.name}
           </label>

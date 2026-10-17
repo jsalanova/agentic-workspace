@@ -191,6 +191,7 @@ a { color: var(--foam); }
 .skill-card .row { justify-content: space-between; align-items: flex-start; }
 .skill-card pre { max-height: 320px; overflow: auto; background: var(--overlay); padding: 10px; border-radius: 8px; white-space: pre-wrap; font-size: 12px; }
 .chip.off { opacity: 0.55; }
+.chip.inherited { border-style: dashed; border-color: var(--iris); color: var(--iris); opacity: .8; }
 .modal.skill-editor { width: min(860px, 96%); }
 .skill-editor textarea.input.tall { min-height: 360px; }
 
