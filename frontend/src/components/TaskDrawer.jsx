@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { api } from "../api.js";
 import AutoTextarea from "./AutoTextarea.jsx";
 import SkillSelect from "./SkillSelect.jsx";
+import EpicDocs from "./EpicDocs.jsx";
 import { dialog } from "./Dialog.jsx";
 
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
@@ -86,6 +87,9 @@ export default function TaskDrawer({ taskId, tasks, version, onClose, onError })
         <h4>Task skills</h4>
         <SkillSelect version={version} onError={onError} inheritHint
           load={() => api.taskSkills(task.id)} save={(ids) => api.setTaskSkills(task.id, ids)} />
+
+        <h4>Epic documents</h4>
+        <EpicDocs epicId={task.epic_id} version={version} />
 
         <h4>Execution notes</h4>
         {task.notes.length === 0 && <p className="muted">No notes yet.</p>}

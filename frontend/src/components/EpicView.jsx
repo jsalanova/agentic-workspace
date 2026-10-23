@@ -4,6 +4,7 @@ import { api } from "../api.js";
 import KanbanBoard from "./KanbanBoard.jsx";
 import NotesView from "./NotesView.jsx";
 import DocsView from "./DocsView.jsx";
+import EpicDocs from "./EpicDocs.jsx";
 import GitView from "./GitView.jsx";
 import ModeMenu from "./ModeMenu.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
@@ -41,6 +42,8 @@ function Details({ epic, project, repos, version, onError }) {
       <div className="field">Epic repos (main: <b>{project.repo.name}</b>; check the additional ones)
         <RepoMultiSelect repos={repos} value={extra} onChange={setExtra} exclude={[project.repo_id]} />
       </div>
+      <h4 style={{ marginTop: 24 }}>Epic documents</h4>
+      <EpicDocs epicId={epic.id} version={version} />
       <h4 style={{ marginTop: 24 }}>Epic skills</h4>
       <SkillSelect version={version} onError={onError}
         load={() => api.epicSkills(epic.id)} save={(ids) => api.setEpicSkills(epic.id, ids)} />
