@@ -5,6 +5,7 @@ import KanbanBoard from "./KanbanBoard.jsx";
 import ContextView from "./ContextView.jsx";
 import ProjectSkills from "./ProjectSkills.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
+import { dialog } from "./Dialog.jsx";
 
 const COLUMNS = [["TODO", "To do"], ["IN_PROGRESS", "In progress"], ["DONE", "Done"]];
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
@@ -86,7 +87,7 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onD
             <button className={`tab ${tab === "skills" ? "active" : ""}`} onClick={() => setTab("skills")}>Skills</button>
           </div>
           <button className="btn small danger" onClick={() => run(async () => {
-            if (!window.confirm(`Delete "${project.name}" with all its epics and tasks?`)) return;
+            if (!(await dialog.confirm(`Delete "${project.name}" with all its epics and tasks?`, { danger: true, confirmText: "Delete" }))) return;
             await api.deleteProject(project.id);
             onDeleted();
           })}>Delete</button>

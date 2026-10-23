@@ -10,6 +10,7 @@ import RepoMultiSelect from "./RepoMultiSelect.jsx";
 import AutoTextarea from "./AutoTextarea.jsx";
 import SkillSelect from "./SkillSelect.jsx";
 import TaskDrawer from "./TaskDrawer.jsx";
+import { dialog } from "./Dialog.jsx";
 
 const COLUMNS = [
   ["TODO", "To do"], ["IN_PROGRESS", "In progress"], ["BLOCKED", "Blocked"],
@@ -85,7 +86,7 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
     }
     let reason;
     if (target === "BLOCKED") {
-      reason = window.prompt("Block reason:");
+      reason = await dialog.prompt("Block reason:", "", { title: "Block task", confirmText: "Block" });
       if (!reason) return;
     }
     return api.setStatus(task.id, target, reason);
@@ -114,7 +115,7 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
               else setEpic(await api.epic(epic.id));
             })}>{epic.archived ? "Unarchive" : "Archive"}</button>
             <button className="btn small danger" onClick={() => run(async () => {
-              if (!window.confirm(`Delete epic "${epic.title}" and its tasks?`)) return;
+              if (!(await dialog.confirm(`Delete epic "${epic.title}" and its tasks?`, { danger: true, confirmText: "Delete" }))) return;
               await api.deleteEpic(epic.id);
               onDeleted();
             })}>Delete</button>

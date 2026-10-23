@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { api } from "../api.js";
 import SkillEditor from "./SkillEditor.jsx";
+import { dialog } from "./Dialog.jsx";
 
 function SkillCard({ skill, onOpen, onDelete }) {
   return (
@@ -51,7 +52,7 @@ export default function SkillsView({ version, onError }) {
   };
 
   const remove = async (s) => {
-    if (!window.confirm(`Delete skill "${s.name}" from the library?`)) return;
+    if (!(await dialog.confirm(`Delete skill "${s.name}" from the library?`, { danger: true, confirmText: "Delete" }))) return;
     try { onError(""); await api.deleteSkill(s.name); load(); } catch (err) { onError(err.message); }
   };
 

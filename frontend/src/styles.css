@@ -318,3 +318,26 @@ body::before {
 .service-grid.compact { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-top: 0; gap: 14px; }
 .service-grid.compact .service-card { min-height: 0; padding: 14px 16px; gap: 4px; }
 .service-grid.compact .service-text { display: none; }
+
+/* Custom dialogs (replace window.confirm/prompt/alert) */
+.dialog-bg { z-index: 60; }
+.modal.dialog { width: min(440px, 94%); display: flex; flex-direction: column; gap: 14px; }
+.modal.dialog h2 { margin: 0; }
+.dialog-message { margin: 0; white-space: pre-wrap; color: var(--text); }
+.dialog-actions { justify-content: flex-end; gap: 8px; }
+.btn.danger-solid { background: var(--love); border-color: var(--love); color: var(--base); font-weight: 600; }
+
+/* Terminal dock: activity indicators and text size */
+.dock-tab.attention { border-color: var(--gold); color: var(--text); box-shadow: 0 0 10px color-mix(in srgb, var(--gold) 45%, transparent); animation: attention 1.6s ease-in-out infinite; }
+.bell { display: inline-block; font-size: 12px; line-height: 1; transform-origin: 50% 0; animation: ring 1.6s ease-in-out infinite; }
+.dot.working { background: var(--iris); animation: pulse 1s ease-in-out infinite; }
+.dock-badge { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--gold); color: var(--base); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; animation: attention 1.6s ease-in-out infinite; }
+.dock-bar .btn.icon-only { position: relative; }
+.font-ctl { display: flex; align-items: center; gap: 2px; flex: none; }
+.font-ctl .btn.icon-only { width: 28px; height: 24px; font-size: 12px; }
+.font-val { background: none; border: 0; color: var(--subtle); cursor: pointer; font-size: 12px; min-width: 22px; text-align: center; }
+.font-val:hover { color: var(--text); }
+@keyframes pulse { 50% { opacity: .35; } }
+@keyframes attention { 50% { box-shadow: 0 0 16px color-mix(in srgb, var(--gold) 70%, transparent); } }
+@keyframes ring { 0%, 60%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(14deg); } 20%, 40% { transform: rotate(-14deg); } }
+@media (prefers-reduced-motion: reduce) { .dock-tab.attention, .bell, .dot.working, .dock-badge { animation: none; } }

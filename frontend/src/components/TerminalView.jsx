@@ -15,7 +15,12 @@ const themeColors = () => ({
 });
 
 // One panel = one tmux session on the host. Closing the WebSocket only disconnects; killing it is explicit (Stop / close tab).
-export default function TerminalView({ sessionKey, resume = false, epicId, mode = "executor", focus = "", visible, active = true, onStatus, registerSend }) {
+// Output that follows a reconnect or a resize is the TUI redrawing, not the agent working.
+const REDRAW_GRACE_MS = 3000;
+// Silence for this long after output means the agent stopped (finished, or waiting for the user).
+const QUIET_MS = 4000;
+
+export default function TerminalView({ sessionKey, resume = false, epicId, mode = "executor", focus = "", visible, active = true, fontSize = 13, onStatus, onActivity, registerSend }) {
   const host = useRef(null);
   const term = useRef(null);
   const fit = useRef(null);
@@ -24,6 +29,13 @@ export default function TerminalView({ sessionKey, resume = false, epicId, mode 
   const [cli, setCli] = useState(cliRef.current);
   const [status, setStatus] = useState("idle");
   const [started, setStarted] = useState(false);
+  const seen = useRef(true); // the user is looking at this terminal (dock open and tab selected)
+  seen.current = visible && active;
+  const activity = useRef(null); // null | "working" | "waiting"
+  const quietTimer = useRef(0);
+  const ignoreUntil = useRef(0);
+  const setActivity = (a) => { if (activity.current !== a) { activity.current = a; onActivity?.(a); } };
+  const settle = () => setActivity(seen.current ? null : "waiting");
 
   const updateStatus = (s) => { setStatus(s); onStatus?.(s); };
 
@@ -34,11 +46,23 @@ export default function TerminalView({ sessionKey, resume = false, epicId, mode 
     fit.current.fit();
     updateStatus("connecting");
     setStarted(true);
+    ignoreUntil.current = Date.now() + REDRAW_GRACE_MS;
     const ws = new WebSocket(`${BRIDGE_WS}/ws/terminal?epic=${epicId}&mode=${mode}&session=${sessionKey}${focus ? `&focus=${encodeURIComponent(focus)}` : ""}${resuming ? "&resume=1" : ""}&cli=${cliRef.current}&cols=${t.cols}&rows=${t.rows}`);
     socket.current = ws;
     ws.onopen = () => { updateStatus("running"); t.focus(); };
-    ws.onmessage = (e) => t.write(e.data);
-    ws.onclose = () => { if (socket.current === ws) updateStatus("idle"); };
+    ws.onmessage = (e) => {
+      t.write(e.data);
+      if (Date.now() < ignoreUntil.current) return;
+      setActivity("working");
+      clearTimeout(quietTimer.current);
+      quietTimer.current = setTimeout(settle, QUIET_MS);
+    };
+    ws.onclose = () => {
+      if (socket.current !== ws) return;
+      updateStatus("idle");
+      clearTimeout(quietTimer.current);
+      settle(); // a session that ended also needs a look
+    };
     ws.onerror = () => {
       t.write("\r\n\x1b[31mCannot connect to the terminal bridge on your Mac.\x1b[0m\r\n" +
         "Start it with: \x1b[1m./host/run.sh\x1b[0m\r\n");
@@ -49,7 +73,7 @@ export default function TerminalView({ sessionKey, resume = false, epicId, mode 
   useEffect(() => {
     const t = new Terminal({
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-      fontSize: 13, cursorBlink: true, theme: themeColors(),
+      fontSize, cursorBlink: true, theme: themeColors(),
     });
     const f = new FitAddon();
     t.loadAddon(f);
@@ -57,6 +81,7 @@ export default function TerminalView({ sessionKey, resume = false, epicId, mode 
     term.current = t; fit.current = f;
     const ro = new ResizeObserver(() => {
       if (!host.current || !host.current.offsetParent) return;
+      ignoreUntil.current = Date.now() + 1500;
       f.fit();
       const ws = socket.current;
       if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "resize", cols: t.cols, rows: t.rows }));
@@ -70,7 +95,7 @@ export default function TerminalView({ sessionKey, resume = false, epicId, mode 
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     const timer = setTimeout(() => connect(resume), 50); // the timeout avoids a double start under StrictMode
     return () => {
-      clearTimeout(timer); ro.disconnect(); mo.disconnect(); sub.dispose();
+      clearTimeout(timer); clearTimeout(quietTimer.current); ro.disconnect(); mo.disconnect(); sub.dispose();
       const ws = socket.current; socket.current = null; ws?.close();
       t.dispose();
     };
@@ -78,7 +103,19 @@ export default function TerminalView({ sessionKey, resume = false, epicId, mode 
 
   useEffect(() => {
     if (visible && fit.current) requestAnimationFrame(() => { fit.current.fit(); if (active) term.current.focus(); });
+    if (visible && active && activity.current === "waiting") setActivity(null);
   }, [visible, active]);
+
+  useEffect(() => {
+    const t = term.current;
+    if (!t || t.options.fontSize === fontSize) return;
+    t.options.fontSize = fontSize;
+    if (host.current?.offsetParent) {
+      fit.current.fit();
+      const ws = socket.current;
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "resize", cols: t.cols, rows: t.rows }));
+    }
+  }, [fontSize]);
 
   useEffect(() => {
     // Writes text into the pty as if the user typed it, then submits it with Enter.

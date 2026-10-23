@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import Markdown from "./Markdown.jsx";
+import { dialog } from "./Dialog.jsx";
 
 // Epic documents (research, proposal, spec, design...) written by agents or humans.
 export default function DocsView({ epic, projectId, version, onOpenEpic, onPlan, onError }) {
@@ -23,8 +24,8 @@ export default function DocsView({ epic, projectId, version, onOpenEpic, onPlan,
     catch (e) { onError(e.message); }
   };
 
-  const create = () => {
-    const name = window.prompt("Document name (lowercase letters, digits, - or _):", "research-");
+  const create = async () => {
+    const name = await dialog.prompt("Document name (lowercase letters, digits, - or _):", "research-", { title: "New document", confirmText: "Create" });
     if (!name || !name.trim()) return;
     setCurrent({ name: name.trim(), content: "", saved: "", isNew: true, editing: true });
   };
@@ -39,7 +40,7 @@ export default function DocsView({ epic, projectId, version, onOpenEpic, onPlan,
   };
 
   const remove = async () => {
-    if (!window.confirm(`Delete "${current.name}"?`)) return;
+    if (!(await dialog.confirm(`Delete "${current.name}"?`, { danger: true, confirmText: "Delete" }))) return;
     try { if (!current.isNew) await api.deleteDoc(epicId, current.name); setCurrent(null); loadList(); }
     catch (e) { onError(e.message); }
   };

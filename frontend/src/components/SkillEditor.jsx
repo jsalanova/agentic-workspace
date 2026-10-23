@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { api } from "../api.js";
+import { dialog } from "./Dialog.jsx";
 
 const SKILL_MD = "SKILL.md";
 
@@ -26,8 +27,8 @@ export default function SkillEditor({ skill, readOnly = false, onClose, onSaved,
   const value = current === SKILL_MD ? body : files[current] || "";
   const setValue = (v) => (current === SKILL_MD ? setBody(v) : setFiles({ ...files, [current]: v }));
 
-  const addFile = () => {
-    const p = window.prompt("Reference path (e.g. references/notes.md):", "references/");
+  const addFile = async () => {
+    const p = await dialog.prompt("Reference path (e.g. references/notes.md):", "references/", { title: "New reference file", confirmText: "Add" });
     if (!p || !p.trim()) return;
     const path = p.trim();
     if (path === SKILL_MD || path in files) return onError("A file with that path already exists.");
@@ -35,8 +36,8 @@ export default function SkillEditor({ skill, readOnly = false, onClose, onSaved,
     setCurrent(path);
   };
 
-  const removeFile = () => {
-    if (current === SKILL_MD || !window.confirm(`Remove "${current}"?`)) return;
+  const removeFile = async () => {
+    if (current === SKILL_MD || !(await dialog.confirm(`Remove "${current}"?`, { danger: true, confirmText: "Remove" }))) return;
     const { [current]: _drop, ...rest } = files;
     setFiles(rest);
     setCurrent(SKILL_MD);

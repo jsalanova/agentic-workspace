@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { api } from "../api.js";
 import AutoTextarea from "./AutoTextarea.jsx";
 import SkillSelect from "./SkillSelect.jsx";
+import { dialog } from "./Dialog.jsx";
 
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 
@@ -40,7 +41,7 @@ export default function TaskDrawer({ taskId, tasks, version, onClose, onError })
   });
 
   const remove = () => run(async () => {
-    if (!window.confirm("Delete this task?")) return;
+    if (!(await dialog.confirm("Delete this task?", { danger: true, confirmText: "Delete" }))) return;
     await api.deleteTask(task.id);
     onClose();
   });

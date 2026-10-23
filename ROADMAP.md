@@ -47,3 +47,7 @@ Siguiente candidato: validar con un agente real (ver TODO).
 - Mostrar proyectos archivados en la UI (la API ya lo soporta).
 - Mejor descubrimiento de carpetas de monorepo.
 - Hecho: `host/launchagent.sh install|uninstall|restart|status|logs` arranca el bridge al iniciar sesión y lo reinicia si muere (mientras esté instalado, usar `restart` en vez de `run.sh`).
+- Hecho: avisos en terminales minimizadas (🔔 en la pestaña, punto pulsante si trabaja, badge en el botón y prefijo en el título); heurística por silencio de 4 s, no distingue "terminó" de "pide input".
+- Hecho: diálogos propios (`Dialog.jsx`) en lugar de `alert/confirm/prompt`.
+- Hecho: tamaño de letra de las terminales (A−/A+, persistido en `termFont`).
+- Pendiente: mostrar los documentos de la épica (proposal/spec/design) en el drawer de tareas y que `aw-tasks` cite REQ/escenarios.

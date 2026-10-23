@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import AutoTextarea from "./AutoTextarea.jsx";
 import Markdown from "./Markdown.jsx";
+import { dialog } from "./Dialog.jsx";
 
 const KINDS = [
   ["note", "📝 Note"],
@@ -34,7 +35,7 @@ export default function NotesView({ epicId, version, onError }) {
     } catch (e) { onError(e); }
   };
   const remove = async (n) => {
-    if (!window.confirm("Delete this note?")) return;
+    if (!(await dialog.confirm("Delete this note?", { danger: true, confirmText: "Delete" }))) return;
     try { await api.deleteJournal(epicId, n.id); load(); } catch (e) { onError(e); }
   };
 

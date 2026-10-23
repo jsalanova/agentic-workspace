@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
+import { dialog } from "./Dialog.jsx";
 
 export default function ReposView({ version, onError }) {
   const [data, setData] = useState({ root: "", repos: [] });
@@ -32,8 +33,8 @@ export default function ReposView({ version, onError }) {
     });
   };
 
-  const editVerify = (r) => {
-    const v = window.prompt(`Verification command for "${r.name}" (empty = none):`, r.verify_command || "");
+  const editVerify = async (r) => {
+    const v = await dialog.prompt(`Verification command for "${r.name}" (empty = none):`, r.verify_command || "", { title: "Verify command", confirmText: "Save" });
     if (v !== null) run(() => api.updateRepo(r.id, { verify_command: v }));
   };
 
@@ -89,7 +90,7 @@ export default function ReposView({ version, onError }) {
                 <td><code>{r.path}</code></td>
                 <td>{s ? (s.is_repo ? <>{s.current_branch} {s.clean ? "" : "· changes"}</> : <span className="badge fail">unavailable</span>) : "…"}</td>
                 <td><code>{r.verify_command || "—"}</code> <button className="btn small" onClick={() => editVerify(r)}>edit</button></td>
-                <td><button className="btn small danger" onClick={() => window.confirm(`Remove "${r.name}" from the registry?`) && run(() => api.deleteRepo(r.id))}>Remove</button></td>
+                <td><button className="btn small danger" onClick={async () => (await dialog.confirm(`Remove "${r.name}" from the registry?`, { danger: true, confirmText: "Remove" })) && run(() => api.deleteRepo(r.id))}>Remove</button></td>
               </tr>
             );
           })}

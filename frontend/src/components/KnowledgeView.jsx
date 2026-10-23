@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { api } from "../api.js";
 import Markdown from "./Markdown.jsx";
+import { dialog } from "./Dialog.jsx";
 
 const PAGE_SIZE = 10;
 const EMPTY = { id: null, title: "", content: "", project_id: "", editing: true };
@@ -50,13 +51,13 @@ export default function KnowledgeView({ projects, version, onError }) {
   };
 
   const dirty = form && form.id && (form.content !== form.saved || form.title !== form.savedTitle);
-  const close = () => {
-    if (dirty && !window.confirm("Discard unsaved changes?")) return;
+  const close = async () => {
+    if (dirty && !(await dialog.confirm("Discard unsaved changes?", { danger: true, confirmText: "Discard" }))) return;
     setForm(null);
   };
 
   const remove = async (g) => {
-    if (!window.confirm(`Delete guide "${g.title}"?`)) return;
+    if (!(await dialog.confirm(`Delete guide "${g.title}"?`, { danger: true, confirmText: "Delete" }))) return;
     try { onError(""); await api.deleteGuide(g.id); load(); } catch (err) { onError(err.message); }
   };
 

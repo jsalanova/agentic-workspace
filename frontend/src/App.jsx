@@ -14,6 +14,7 @@ import KnowledgeView from "./components/KnowledgeView.jsx";
 import ToolsView from "./components/ToolsView.jsx";
 import LandingView from "./components/LandingView.jsx";
 import Icon from "./components/Icon.jsx";
+import { DialogHost } from "./components/Dialog.jsx";
 import SkillsView from "./components/SkillsView.jsx";
 
 // Hash routes (so the browser back button works): #/repos, #/context, #/project/:pid, #/project/:pid/epic/:eid
@@ -189,6 +190,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
+    <DialogHost />
     <div className="app" style={{ "--sb": collapsed ? "64px" : "260px" }}>
       <aside className={`sidebar ${collapsed ? "collapsed" : ""}`}>
         <div className="brand">
