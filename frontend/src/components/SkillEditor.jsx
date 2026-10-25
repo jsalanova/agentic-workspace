@@ -2,16 +2,19 @@ import React, { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { api } from "../api.js";
 import { dialog } from "./Dialog.jsx";
+import Markdown from "./Markdown.jsx";
+import MarkdownEditor from "./MarkdownEditor.jsx";
 
 const SKILL_MD = "SKILL.md";
 
 // Create (skill = null) or edit a skill: SKILL.md body plus its reference files.
-export default function SkillEditor({ skill, readOnly = false, onClose, onSaved, onError }) {
+export default function SkillEditor({ skill, readOnly: startRO = false, onClose, onSaved, onError }) {
   const [name, setName] = useState(skill ? skill.name : "");
   const [description, setDescription] = useState(skill ? skill.description : "");
   const [body, setBody] = useState("");
   const [files, setFiles] = useState({});
   const [current, setCurrent] = useState(SKILL_MD);
+  const [readOnly, setReadOnly] = useState(startRO);
   const [ready, setReady] = useState(!skill);
 
   useEffect(() => {
@@ -60,10 +63,20 @@ export default function SkillEditor({ skill, readOnly = false, onClose, onSaved,
       <motion.form className="modal skill-editor" onClick={(e) => e.stopPropagation()} onSubmit={save}
         initial={{ opacity: 0, y: 24, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 24, scale: 0.97 }} transition={{ type: "spring", stiffness: 380, damping: 30 }}>
-        <h2>{!skill ? "New skill" : readOnly ? `Skill: ${skill.name}` : `Edit skill: ${skill.name}`}</h2>
-        {!ready ? <p className="muted">Loading…</p> : (
+        <div className="se-head">
+          <div>
+            <h2>{!skill ? "New skill" : skill.name}</h2>
+            {skill && <span className="badge">{readOnly ? "Read-only" : "Editing"}</span>}
+          </div>
+          <span className="row">
+            {skill && readOnly && <button type="button" className="btn" onClick={() => setReadOnly(false)}>✎ Edit</button>}
+            {!readOnly && <button className="btn primary" disabled={!ready}>Save</button>}
+            <button type="button" className="btn" onClick={onClose}>{readOnly ? "Close" : "Cancel"}</button>
+          </span>
+        </div>
+        {!ready ? <span className="skeleton" style={{ height: 380 }} /> : (
           <>
-            <div className="row">
+            <div className="row" style={{ alignItems: "flex-start" }}>
               {!skill && (
                 <label className="field">Name (slug)
                   <input className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)}
@@ -71,21 +84,27 @@ export default function SkillEditor({ skill, readOnly = false, onClose, onSaved,
                 </label>
               )}
               <label className="field grow">Description (when it should apply)
-                <input className="input" value={description} readOnly={readOnly} onChange={(e) => setDescription(e.target.value)} />
+                {readOnly
+                  ? <p className="muted" style={{ margin: 0, lineHeight: 1.5 }}>{description || "No description."}</p>
+                  : <textarea className="input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />}
               </label>
             </div>
-            <div className="chips" style={{ marginBottom: 8 }}>
-              {paths.map((p) => (
-                <button key={p} type="button" className={`chip ${p === current ? "on" : ""}`} onClick={() => setCurrent(p)}>{p}</button>
-              ))}
-              {!readOnly && <button type="button" className="chip" onClick={addFile}>+ reference</button>}
-            </div>
-            <textarea className="input tall" readOnly={readOnly} value={value} onChange={(e) => setValue(e.target.value)}
-              required={current === SKILL_MD} placeholder={current === SKILL_MD ? "SKILL.md content (no frontmatter)" : ""} />
-            <div className="row" style={{ marginTop: 12 }}>
-              {!readOnly && <button className="btn primary">Save</button>}
-              <button type="button" className="btn" onClick={onClose}>{readOnly ? "Close" : "Cancel"}</button>
-              {!readOnly && current !== SKILL_MD && <button type="button" className="btn small danger" onClick={removeFile}>Remove reference</button>}
+            <div className="se-body">
+              <nav className="se-files">
+                {paths.map((p) => (
+                  <button key={p} type="button" className={`se-file ${p === current ? "on" : ""}`} onClick={() => setCurrent(p)} title={p}>
+                    {p === SKILL_MD ? "★" : "📄"} {p}
+                  </button>
+                ))}
+                {!readOnly && <button type="button" className="se-file add" onClick={addFile}>+ reference</button>}
+                {!readOnly && current !== SKILL_MD && <button type="button" className="se-file rm" onClick={removeFile}>Remove this file</button>}
+              </nav>
+              <div className="se-content">
+                {readOnly
+                  ? <div className="panel md-preview se-read">{value.trim() ? <Markdown>{value}</Markdown> : <span className="muted">Empty file.</span>}</div>
+                  : <MarkdownEditor value={value} onChange={(e) => setValue(e.target.value)} minHeight={440}
+                      placeholder={current === SKILL_MD ? "SKILL.md content (no frontmatter)" : ""} />}
+              </div>
             </div>
           </>
         )}

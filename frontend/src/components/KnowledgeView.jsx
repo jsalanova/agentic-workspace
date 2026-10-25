@@ -4,7 +4,6 @@ import { api } from "../api.js";
 import Markdown from "./Markdown.jsx";
 import { dialog } from "./Dialog.jsx";
 
-const PAGE_SIZE = 10;
 const EMPTY = { id: null, title: "", content: "", project_id: "", editing: true };
 
 export default function KnowledgeView({ projects, version, onError }) {
@@ -16,19 +15,22 @@ export default function KnowledgeView({ projects, version, onError }) {
   const [hits, setHits] = useState(null);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState("");
-  const [page, setPage] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const [closed, setClosed] = useState({}); // collapsed groups
 
   const load = () => {
-    api.guides().then(setGuides).catch((e) => onError(e.message));
+    api.guides().then(setGuides).catch((e) => onError(e.message)).finally(() => setLoaded(true));
     api.knowledgeStatus().then(setStatus).catch((e) => onError(e.message));
   };
   useEffect(() => { load(); }, [version]);
 
   const needle = filter.trim().toLowerCase();
   const filtered = guides.filter((g) => !needle || g.title.toLowerCase().includes(needle));
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const current = Math.min(page, pages - 1);
-  const visible = filtered.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
+  // "Design Pattern: Observer" belongs to the group "Design Pattern"
+  const groupOf = (g) => (g.title.includes(":") ? g.title.split(":")[0].trim() : "Other");
+  const shortTitle = (g) => (g.title.includes(":") ? g.title.split(":").slice(1).join(":").trim() : g.title);
+  const groups = Object.entries(filtered.reduce((m, g) => { (m[groupOf(g)] ||= []).push(g); return m; }, {}))
+    .sort((x, y) => (x[0] === "Other") - (y[0] === "Other") || y[1].length - x[1].length || x[0].localeCompare(y[0]));
 
   const projectName = (id) => (id ? (projects.find((p) => p.id === id)?.name || `#${id}`) : "Global");
 
@@ -79,19 +81,18 @@ export default function KnowledgeView({ projects, version, onError }) {
         <h2 style={{ margin: 0 }}>Knowledge</h2>
         <button className="btn primary" onClick={() => setForm({ ...EMPTY })}>+ New guide</button>
       </div>
-      <p className="muted">
-        Knowledge base (RAG): your guides and the epic documents are indexed in Qdrant.
-        The agent queries it with <code>aw search "question"</code>. Global guides apply to all projects.
-      </p>
-      <div className="row muted" style={{ gap: 12 }}>
-        <span>{status ? (status.ok ? `● Qdrant OK · ${status.points} chunks` : `● Qdrant unavailable: ${status.error}`) : "…"}</span>
-        <button className="btn small" disabled={busy} onClick={reindex}>{busy ? "Reindexing…" : "Reindex"}</button>
+      <div className="row rag-status">
+        <span className={`rag-dot ${status ? (status.ok ? "ok" : "bad") : ""}`} />
+        <span className="muted">
+          {status ? (status.ok ? `Qdrant OK · ${guides.length} guides · ${status.points} chunks indexed` : `Qdrant unavailable: ${status.error}`) : "Checking Qdrant…"}
+        </span>
+        <button className="btn small" disabled={busy} onClick={reindex}>{busy ? "Reindexing…" : "↻ Reindex"}</button>
+        <span className="muted" style={{ marginLeft: "auto" }}>Guides and epic documents are indexed in Qdrant; agents query with <code>aw search "question"</code>.</span>
       </div>
 
       <form className="panel" onSubmit={search}>
-        <h4>Try a search</h4>
-        <div className="row">
-          <input className="input grow" value={q} onChange={(e) => setQ(e.target.value)} placeholder="How do we name branches?" />
+                <div className="row">
+          <input className="input grow" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the knowledge base… e.g. How do we name branches?" />
           <select className="input" style={{ width: "auto" }} value={scope} onChange={(e) => setScope(e.target.value)}>
             <option value="">Global only</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -152,36 +153,44 @@ export default function KnowledgeView({ projects, version, onError }) {
         )}
       </AnimatePresence>
 
-      {guides.length === 0 && <p className="muted">No guides yet.</p>}
-      {guides.length > 0 && (
-        <div className="row" style={{ margin: "12px 0" }}>
-          <input className="input grow" style={{ maxWidth: 320 }} value={filter} placeholder="Filter guides by title…"
-            onChange={(e) => { setFilter(e.target.value); setPage(0); }} />
-          <span className="muted">{filtered.length} / {guides.length}</span>
-        </div>
-      )}
-      {guides.length > 0 && filtered.length === 0 && <p className="muted">No guides match.</p>}
-      {visible.map((g) => (
-        <div key={g.id} className="skill-card">
-          <div className="row">
-            <div>
-              <h4>{g.title} <span className="badge">{projectName(g.project_id)}</span></h4>
-              <small className="muted">{g.size} characters</small>
-            </div>
-            <div className="row">
-              <button className="btn small" onClick={() => open(g)} title="Open">📖</button>
-              <button className="btn small danger" onClick={() => remove(g)}>🗑</button>
-            </div>
-          </div>
-        </div>
-      ))}
-      {pages > 1 && (
-        <div className="row pager">
-          <button className="btn small" disabled={current === 0} onClick={() => setPage(current - 1)}>← Prev</button>
-          <span className="muted">Page {current + 1} / {pages}</span>
-          <button className="btn small" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>Next →</button>
-        </div>
-      )}
+      <div className="row" style={{ margin: "14px 0 10px" }}>
+        <input className="input grow" style={{ maxWidth: 320 }} value={filter} placeholder="Filter guides by title…"
+          onChange={(e) => setFilter(e.target.value)} />
+        <span className="muted">{filtered.length} / {guides.length} guides · {groups.length} topics</span>
+        {groups.length > 1 && !needle && (
+          <span className="row" style={{ marginLeft: "auto", gap: 6 }}>
+            <button className="btn small" onClick={() => setClosed({})}>Expand all</button>
+            <button className="btn small" onClick={() => setClosed(Object.fromEntries(groups.map(([n]) => [n, true])))}>Collapse all</button>
+          </span>
+        )}
+      </div>
+      {!loaded && [0, 1, 2].map((i) => <span key={i} className="skeleton" style={{ height: 44, marginBottom: 10 }} />)}
+      {loaded && guides.length === 0 && <div className="empty">No guides yet. Create the first one.</div>}
+      {loaded && guides.length > 0 && filtered.length === 0 && <div className="empty">No guides match.</div>}
+      {groups.map(([name, items]) => {
+        const shut = closed[name] && !needle;
+        return (
+          <section key={name} className="guide-group">
+            <button className="group-head" onClick={() => setClosed({ ...closed, [name]: !closed[name] })}>
+              <span className="chev">{shut ? "▸" : "▾"}</span>
+              <b>{name}</b>
+              <span className="tab-count">{items.length}</span>
+            </button>
+            {!shut && (
+              <div className="guide-rows">
+                {items.map((g) => (
+                  <div key={g.id} className="guide-row" onClick={() => open(g)}>
+                    <span className="guide-title">{shortTitle(g)}</span>
+                    {g.project_id && <span className="badge">{projectName(g.project_id)}</span>}
+                    <span className="muted guide-size">{g.size >= 1000 ? `${(g.size / 1000).toFixed(1)}k` : g.size} chars</span>
+                    <button className="icon-btn danger-hover" title="Delete" onClick={(e) => { e.stopPropagation(); remove(g); }}>🗑</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })}
     </div>
   );
 }
