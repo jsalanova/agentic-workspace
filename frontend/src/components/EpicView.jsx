@@ -5,6 +5,7 @@ import KanbanBoard from "./KanbanBoard.jsx";
 import NotesView from "./NotesView.jsx";
 import DocsView from "./DocsView.jsx";
 import EpicDocs from "./EpicDocs.jsx";
+import SessionsView from "./SessionsView.jsx";
 import GitView from "./GitView.jsx";
 import ModeMenu from "./ModeMenu.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
@@ -20,7 +21,7 @@ const COLUMNS = [
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 
 function Details({ epic, project, repos, version, onError }) {
-  const [form, setForm] = useState({ title: epic.title, description: epic.description, priority: epic.priority });
+  const [form, setForm] = useState({ title: epic.title, description: epic.description, priority: epic.priority, branch_name: epic.branch_name || "" });
   const [extra, setExtra] = useState(epic.repo_ids);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
@@ -38,6 +39,11 @@ function Details({ epic, project, repos, version, onError }) {
         <select className="input" value={form.priority} onChange={set("priority")}>
           {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
         </select>
+      </label>
+      <label className="field">Git branch
+        <input className="input" value={form.branch_name} onChange={set("branch_name")}
+          placeholder="empty = epic-<id>-<title> (created automatically)" />
+        <small className="muted">If it already exists, it is reused. It cannot be changed once the branch has been created.</small>
       </label>
       <div className="field">Epic repos (main: <b>{project.repo.name}</b>; check the additional ones)
         <RepoMultiSelect repos={repos} value={extra} onChange={setExtra} exclude={[project.repo_id]} />
@@ -66,7 +72,7 @@ function AgentContext({ epicId, version, onError }) {
   );
 }
 
-export default function EpicView({ epicId, project, repos, version, onBack, onDeleted, onOpenEpic, onOpenTerminal, onError }) {
+export default function EpicView({ epicId, project, repos, version, onBack, onDeleted, onOpenEpic, onOpenTerminal, onReopenTerminal, onError }) {
   const [epic, setEpic] = useState(null);
   const [board, setBoard] = useState(null);
   const [tab, setTab] = useState("tasks");
@@ -125,7 +131,7 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
           </div>
         </div>
         <div className="tabs">
-          {tabBtn("tasks", "Tasks")}{tabBtn("docs", "Documents")}{tabBtn("notes", "Notes")}{tabBtn("git", "Git")}{tabBtn("details", "Details")}{tabBtn("agent", "Agent context")}
+          {tabBtn("tasks", "Tasks")}{tabBtn("docs", "Documents")}{tabBtn("notes", "Notes")}{tabBtn("sessions", "Sessions")}{tabBtn("git", "Git")}{tabBtn("details", "Details")}{tabBtn("agent", "Agent context")}
         </div>
       </div>
 
@@ -154,6 +160,7 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
       {tab === "docs" && <DocsView epic={epic} projectId={project.id} version={version} onOpenEpic={onOpenEpic}
         onPlan={(name) => onOpenTerminal(epic, "planner", true, name)} onError={onError} />}
       {tab === "notes" && <NotesView epicId={epic.id} version={version} onError={onError} />}
+      {tab === "sessions" && <SessionsView epicId={epic.id} version={version} onReopen={onReopenTerminal} onError={onError} />}
       {tab === "git" && <GitView epic={epic} version={version} onError={onError} />}
       {tab === "details" && <Details key={epic.updated_at} epic={epic} project={project} repos={repos} version={version} onError={onError} />}
       {tab === "agent" && <AgentContext epicId={epic.id} version={version} onError={onError} />}

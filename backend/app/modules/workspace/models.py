@@ -18,6 +18,23 @@ class EpicBranch(Base):
     base_branch: Mapped[str] = mapped_column(String(200))
 
 
+class TerminalSession(Base):
+    """An agent terminal opened for an epic; `cli_session` is the id of the CLI's own conversation, so it can be reopened."""
+
+    __tablename__ = "terminal_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    epic_id: Mapped[int] = mapped_column(ForeignKey("epics.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(40), index=True)  # tmux session key (reused by Restart, so not unique)
+    cli_session: Mapped[str] = mapped_column(String(64), unique=True)
+    cli: Mapped[str] = mapped_column(String(20))
+    mode: Mapped[str] = mapped_column(String(20))
+    focus: Mapped[str] = mapped_column(String(64), default="")
+    title: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    last_opened_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
 class CommandRun(Base):
     """Audit log of everything executed on behalf of a project (git operations, verification)."""
 

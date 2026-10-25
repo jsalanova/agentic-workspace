@@ -82,6 +82,7 @@ class Epic(Base):
     status: Mapped[EpicStatus] = mapped_column(Enum(EpicStatus), default=EpicStatus.TODO)
     priority: Mapped[Priority] = mapped_column(Enum(Priority), default=Priority.MEDIUM)
     archived: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True, default=False)  # NULL = not archived
+    branch_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)  # NULL = auto-generated name
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 

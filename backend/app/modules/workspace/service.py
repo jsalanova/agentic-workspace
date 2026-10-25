@@ -4,15 +4,15 @@ import re
 import threading
 from typing import Dict, List, Optional
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.modules.kanban.models import Epic, Task, TaskNote
-from app.modules.kanban.service import Conflict, epic_repos
+from app.modules.kanban.service import Conflict, NotFound, epic_repos
 from app.modules.repos.models import Repo
 from app.modules.workspace import git, schemas
-from app.modules.workspace.models import CommandRun, EpicBranch
+from app.modules.workspace.models import CommandRun, EpicBranch, TerminalSession
 from app.modules.workspace.runner import run
 
 _locks: Dict[str, threading.Lock] = {}
@@ -79,6 +79,18 @@ def status(db: Session, epic: Epic) -> List[schemas.RepoWorkspace]:
 
 
 # ---------- Branches ----------
+def _all_epic_branches(db: Session) -> set:
+    return set(db.scalars(select(EpicBranch.branch)))
+
+
+def _default_base(repo_path: str, name: str) -> str:
+    """Base for diffs when the custom branch is already checked out: first of main/master/develop."""
+    for cand in ("main", "master", "develop"):
+        if cand != name and git.branch_exists(repo_path, cand):
+            return cand
+    raise Conflict("Cannot tell the base branch of '{}'; check out the base branch and retry".format(name))
+
+
 def start_branches(db: Session, epic: Epic) -> List[schemas.BranchOut]:
     """Create (or check out) the epic branch in every repo of the epic. Idempotent."""
     existing = _branches(db, epic)
@@ -89,7 +101,7 @@ def start_branches(db: Session, epic: Epic) -> List[schemas.BranchOut]:
         with repo_lock(repo):
             rec = existing.get(repo.id)
             root = git.find_root(repo.path)
-            name = "epic-{}-{}".format(epic.id, _slug(epic.title))
+            name = epic.branch_name or "epic-{}-{}".format(epic.id, _slug(epic.title))
             if root in by_root and git.current_branch(repo.path) == by_root[root][0]:
                 branch, base = by_root[root]
                 if rec:
@@ -103,19 +115,28 @@ def start_branches(db: Session, epic: Epic) -> List[schemas.BranchOut]:
                 _log(db, epic, None, repo, "git", "git checkout {}".format(rec.branch), 0)
             else:
                 base = _git_call(git.current_branch, repo.path)
-                if base.startswith("epic-"):
+                if base.startswith("epic-") or base in _all_epic_branches(db):
                     raise Conflict("Repo '{}' is on epic branch '{}'. Check out its base branch first.".format(
                         repo.name, base))
-                if git.branch_exists(repo.path, name):
+                exists = git.branch_exists(repo.path, name)
+                if exists and not epic.branch_name:
                     raise Conflict("Branch '{}' already exists in '{}'".format(name, repo.name))
-                _git_call(git.checkout, repo.path, name, True)
+                if exists:  # user-defined branch that already exists: reuse it
+                    if base == name:
+                        base = _default_base(repo.path, name)
+                    else:
+                        _git_call(git.checkout, repo.path, name)
+                else:
+                    _git_call(git.checkout, repo.path, name, True)
                 if rec:
                     rec.branch, rec.base_branch = name, base
                 else:
                     rec = EpicBranch(epic_id=epic.id, repo_id=repo.id, branch=name, base_branch=base)
                     db.add(rec)
                 db.commit()
-                _log(db, epic, None, repo, "git", "git checkout -b {} (from {})".format(name, base), 0)
+                _log(db, epic, None, repo, "git",
+                     "git checkout {} (from {})".format(name, base) if exists
+                     else "git checkout -b {} (from {})".format(name, base), 0)
             by_root[root] = (rec.branch, rec.base_branch)
         result.append(schemas.BranchOut(repo_id=repo.id, repo_name=repo.name, branch=rec.branch,
                                         base_branch=rec.base_branch))
@@ -212,3 +233,46 @@ def history(db: Session, project_id: int, epic_id: Optional[int], task_id: Optio
     if task_id:
         q = q.where(CommandRun.task_id == task_id)
     return list(db.scalars(q.order_by(CommandRun.id.desc()).limit(limit)))
+
+
+# ---------- Terminal sessions ----------
+def register_terminal_session(db: Session, epic: Epic, data: schemas.TerminalSessionIn) -> TerminalSession:
+    rec = db.scalar(select(TerminalSession).where(TerminalSession.cli_session == data.cli_session))
+    if rec and rec.epic_id != epic.id:
+        raise Conflict("That CLI session belongs to another epic")
+    if rec is None:
+        rec = TerminalSession(epic_id=epic.id, cli_session=data.cli_session)
+        db.add(rec)
+    rec.key, rec.cli, rec.mode, rec.focus = data.key, data.cli, data.mode, data.focus
+    rec.title = data.title or rec.title or epic.title
+    rec.last_opened_at = func.now()
+    db.commit()
+    db.refresh(rec)
+    return rec
+
+
+def list_terminal_sessions(db: Session, epic: Epic) -> List[TerminalSession]:
+    return list(db.scalars(select(TerminalSession).where(TerminalSession.epic_id == epic.id)
+                           .order_by(TerminalSession.last_opened_at.desc(), TerminalSession.id.desc())))
+
+
+def terminal_session_by_key(db: Session, key: str) -> TerminalSession:
+    rec = db.scalar(select(TerminalSession).where(TerminalSession.key == key).order_by(TerminalSession.last_opened_at.desc(), TerminalSession.id.desc()).limit(1))
+    if rec is None:
+        raise NotFound("No terminal session with key '{}'".format(key))
+    return rec
+
+
+def get_terminal_session(db: Session, session_id: int) -> TerminalSession:
+    rec = db.get(TerminalSession, session_id)
+    if rec is None:
+        raise NotFound("Terminal session {} not found".format(session_id))
+    return rec
+
+
+def delete_terminal_session(db: Session, session_id: int) -> None:
+    rec = db.get(TerminalSession, session_id)
+    if rec is None:
+        raise NotFound("Terminal session {} not found".format(session_id))
+    db.delete(rec)
+    db.commit()

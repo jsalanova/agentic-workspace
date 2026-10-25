@@ -11,7 +11,7 @@ const COLUMNS = [["TODO", "To do"], ["IN_PROGRESS", "In progress"], ["DONE", "Do
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 
 function NewEpic({ project, repos, onClose, onCreated, onError }) {
-  const [form, setForm] = useState({ title: "", description: "", priority: "MEDIUM" });
+  const [form, setForm] = useState({ title: "", description: "", priority: "MEDIUM", branch_name: "" });
   const [extra, setExtra] = useState([]);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
@@ -41,6 +41,10 @@ function NewEpic({ project, repos, onClose, onCreated, onError }) {
           <select className="input" value={form.priority} onChange={set("priority")}>
             {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
           </select>
+        </label>
+        <label className="field">Git branch (optional)
+          <input className="input" value={form.branch_name} onChange={set("branch_name")}
+            placeholder="empty = epic-<id>-<title>" />
         </label>
         <div className="field">Additional repos (besides {project.repo.name})
           <RepoMultiSelect repos={repos} value={extra} onChange={setExtra} exclude={[project.repo_id]} />

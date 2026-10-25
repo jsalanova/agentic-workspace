@@ -70,6 +70,9 @@ class EpicCreate(BaseModel):
     repo_ids: List[int] = Field(
         default_factory=list, description="EXTRA repos this epic touches (the project's repo is always included)."
     )
+    branch_name: Optional[str] = Field(
+        None, max_length=200, description="Git branch to use for this epic. Empty = auto-generated `epic-<id>-<slug>`."
+    )
 
 
 class EpicUpdate(BaseModel):
@@ -77,6 +80,9 @@ class EpicUpdate(BaseModel):
     description: Optional[str] = None
     priority: Optional[Priority] = None
     repo_ids: Optional[List[int]] = None
+    branch_name: Optional[str] = Field(
+        None, max_length=200, description="Custom git branch; empty string clears it. Locked once the branch is created."
+    )
 
 
 class EpicStatusChange(BaseModel):
@@ -97,6 +103,7 @@ class EpicOut(ORM):
     status: EpicStatus
     archived: bool = False
     priority: Priority
+    branch_name: Optional[str] = None
     repo_ids: List[int]
     task_counts: Dict[str, int]
     created_at: datetime

@@ -1,5 +1,6 @@
 """Kanban business rules. Independent from FastAPI so it can be reused/tested alone."""
-from typing import Dict, List
+import re
+from typing import Dict, List, Optional
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -140,8 +141,23 @@ def _set_epic_repos(db: Session, epic: Epic, repo_ids: List[int]) -> None:
     epic.repo_links = [EpicRepo(repo_id=r) for r in ids]
 
 
+_BRANCH_RE = re.compile(r"^(?!/)(?!.*(//|\.\.|@\{|\.lock(/|$)|/$|\.$))[A-Za-z0-9._/-]+$")
+
+
+def _clean_branch(name: Optional[str]) -> Optional[str]:
+    """Normalize a user-given git branch name; '' means 'not set'."""
+    name = (name or "").strip()
+    if not name:
+        return None
+    if not _BRANCH_RE.match(name) or name.startswith("-") or name.endswith("/"):
+        raise Conflict("Invalid branch name '{}': use letters, digits, '.', '_', '-' and '/'".format(name))
+    return name
+
+
 def create_epic(db: Session, project: Project, data: schemas.EpicCreate) -> Epic:
-    epic = Epic(project_id=project.id, title=data.title, description=data.description, priority=data.priority)
+    branch = _clean_branch(data.branch_name)
+    epic = Epic(project_id=project.id, title=data.title, description=data.description, priority=data.priority,
+                branch_name=branch)
     db.add(epic)
     db.flush()
     try:
@@ -156,6 +172,13 @@ def create_epic(db: Session, project: Project, data: schemas.EpicCreate) -> Epic
 def update_epic(db: Session, epic: Epic, data: schemas.EpicUpdate) -> Epic:
     changes = data.model_dump(exclude_unset=True)
     repo_ids = changes.pop("repo_ids", None)
+    if "branch_name" in changes:
+        from app.modules.workspace.models import EpicBranch
+        new = _clean_branch(changes.pop("branch_name"))
+        if new != epic.branch_name:
+            if db.scalar(select(EpicBranch.epic_id).where(EpicBranch.epic_id == epic.id).limit(1)):
+                raise Conflict("The epic branch is already created; its name can no longer be changed")
+            epic.branch_name = new
     for k, v in changes.items():
         if v is not None:
             setattr(epic, k, v)

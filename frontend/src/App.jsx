@@ -95,7 +95,7 @@ export default function App() {
   });
   const [activeTerm, setActiveTerm] = useState(() => localStorage.getItem("activeTerm") || null);
   useEffect(() => {
-    localStorage.setItem("terms", JSON.stringify(terms.map(({ resume, ...t }) => t)));
+    localStorage.setItem("terms", JSON.stringify(terms.map(({ resume, reopen, ...t }) => t)));
     if (activeTerm) localStorage.setItem("activeTerm", activeTerm); else localStorage.removeItem("activeTerm");
   }, [terms, activeTerm]);
   useEffect(() => { // drop tabs whose tmux session no longer exists (if the bridge responds)
@@ -116,6 +116,15 @@ export default function App() {
     setTerms((ts) => [...ts, { id, epicId: epic.id, mode, ...(focus ? { focus } : {}),
       title: `${epic.title}${focus ? ` — ${focus}` : ""}${n > 1 ? ` (${n})` : ""}` }]);
     setActiveTerm(id);
+  };
+  // Reopen an ended session from the epic's history (or just show it if its tmux session is still alive).
+  const reopenTerminal = (rec, live) => {
+    setDockOpen(true);
+    if (!terms.some((t) => t.id === rec.key)) {
+      setTerms((ts) => [...ts, { id: rec.key, epicId: rec.epic_id, mode: rec.mode, ...(rec.focus ? { focus: rec.focus } : {}),
+        title: rec.title, ...(live ? { resume: true } : { reopen: rec.id }) }]);
+    }
+    setActiveTerm(rec.key);
   };
   const closeTerm = (id) => {
     const rest = terms.filter((t) => t.id !== id);
@@ -181,7 +190,7 @@ export default function App() {
       onOpenEpic={(id) => go(`/project/${route.projectId}/epic/${id}`)} onDeleted={() => go("/")} onError={setError} />;
   } else if (route.page === "epic" && project) {
     content = <EpicView key={route.epicId} epicId={route.epicId} project={project} repos={repos} version={version}
-      onBack={goProject} onDeleted={goProject} onOpenEpic={(id) => go(`/project/${project.id}/epic/${id}`)} onOpenTerminal={openTerminal} onError={setError} />;
+      onBack={goProject} onDeleted={goProject} onOpenEpic={(id) => go(`/project/${project.id}/epic/${id}`)} onOpenTerminal={openTerminal} onReopenTerminal={reopenTerminal} onError={setError} />;
   } else if (route.page === "home") {
     content = <LandingView repos={repos} projects={projects} version={version} onOpen={(path) => go(path)} onCreate={() => setCreating(true)} onError={setError} />;
   } else {

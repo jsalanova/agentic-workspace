@@ -63,3 +63,26 @@ class CommandRunOut(BaseModel):
     output: str
     duration_ms: int
     created_at: datetime
+
+
+class TerminalSessionIn(BaseModel):
+    key: str = Field(..., pattern=r"^[A-Za-z0-9_-]{1,40}$")
+    cli_session: str = Field(..., pattern=r"^[A-Za-z0-9-]{8,64}$", description="The CLI's own session id.")
+    cli: str = Field(..., max_length=20)
+    mode: str = Field(..., max_length=20)
+    focus: str = Field("", max_length=64)
+    title: str = Field("", max_length=300)
+
+
+class TerminalSessionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    epic_id: int
+    key: str
+    cli_session: str
+    cli: str
+    mode: str
+    focus: str
+    title: str
+    created_at: datetime
+    last_opened_at: datetime

@@ -76,3 +76,37 @@ def command_history(project_id: int, epic_id: Optional[int] = None, task_id: Opt
     """Audit log of git operations and verification runs, newest first."""
     _call(kanban.get_project, db, project_id)
     return service.history(db, project_id, epic_id, task_id, limit)
+
+
+@router.post("/epics/{epic_id}/terminal-sessions", response_model=schemas.TerminalSessionOut, tags=["terminals"],
+             summary="Register (or touch) an agent terminal session of the epic")
+def register_terminal_session(epic_id: int, body: schemas.TerminalSessionIn, db: Session = Depends(get_db)):
+    """Called by the terminal bridge when a session starts or is reopened. Upserts by `cli_session`."""
+    epic = _call(kanban.get_epic, db, epic_id)
+    rec = _call(service.register_terminal_session, db, epic, body)
+    bus.publish("workspace.updated", epic.project_id, {"epic_id": epic.id})
+    return rec
+
+
+@router.get("/epics/{epic_id}/terminal-sessions", response_model=List[schemas.TerminalSessionOut], tags=["terminals"],
+            summary="Terminal sessions opened for the epic (newest first)")
+def list_terminal_sessions(epic_id: int, db: Session = Depends(get_db)):
+    return service.list_terminal_sessions(db, _call(kanban.get_epic, db, epic_id))
+
+
+@router.get("/terminal-sessions/by-key/{key}", response_model=schemas.TerminalSessionOut, tags=["terminals"],
+            summary="Latest terminal session registered under a tmux key")
+def terminal_session_by_key(key: str, db: Session = Depends(get_db)):
+    return _call(service.terminal_session_by_key, db, key)
+
+
+@router.get("/terminal-sessions/{session_id}", response_model=schemas.TerminalSessionOut, tags=["terminals"],
+            summary="One registered terminal session")
+def get_terminal_session(session_id: int, db: Session = Depends(get_db)):
+    return _call(service.get_terminal_session, db, session_id)
+
+
+@router.delete("/terminal-sessions/{session_id}", status_code=204, tags=["terminals"],
+               summary="Forget a terminal session (does not touch the CLI's own history)")
+def delete_terminal_session(session_id: int, db: Session = Depends(get_db)):
+    _call(service.delete_terminal_session, db, session_id)

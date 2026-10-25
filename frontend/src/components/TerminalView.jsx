@@ -20,7 +20,7 @@ const REDRAW_GRACE_MS = 3000;
 // Silence for this long after output means the agent stopped (finished, or waiting for the user).
 const QUIET_MS = 4000;
 
-export default function TerminalView({ sessionKey, resume = false, epicId, mode = "executor", focus = "", visible, active = true, fontSize = 13, onStatus, onActivity, registerSend }) {
+export default function TerminalView({ sessionKey, resume = false, reopen = false, title = "", epicId, mode = "executor", focus = "", visible, active = true, fontSize = 13, onStatus, onActivity, registerSend }) {
   const host = useRef(null);
   const term = useRef(null);
   const fit = useRef(null);
@@ -39,7 +39,7 @@ export default function TerminalView({ sessionKey, resume = false, epicId, mode 
 
   const updateStatus = (s) => { setStatus(s); onStatus?.(s); };
 
-  const connect = (resuming = false) => {
+  const connect = (resuming = false, reopening = false) => {
     socket.current?.close();
     const t = term.current;
     t.reset();
@@ -47,7 +47,7 @@ export default function TerminalView({ sessionKey, resume = false, epicId, mode 
     updateStatus("connecting");
     setStarted(true);
     ignoreUntil.current = Date.now() + REDRAW_GRACE_MS;
-    const ws = new WebSocket(`${BRIDGE_WS}/ws/terminal?epic=${epicId}&mode=${mode}&session=${sessionKey}${focus ? `&focus=${encodeURIComponent(focus)}` : ""}${resuming ? "&resume=1" : ""}&cli=${cliRef.current}&cols=${t.cols}&rows=${t.rows}`);
+    const ws = new WebSocket(`${BRIDGE_WS}/ws/terminal?epic=${epicId}&mode=${mode}&session=${sessionKey}${focus ? `&focus=${encodeURIComponent(focus)}` : ""}${resuming ? "&resume=1" : ""}${reopening ? `&reopen=1${typeof reopening === "number" ? `&rec=${reopening}` : ""}` : ""}${title ? `&title=${encodeURIComponent(title)}` : ""}&cli=${cliRef.current}&cols=${t.cols}&rows=${t.rows}`);
     socket.current = ws;
     ws.onopen = () => { updateStatus("running"); t.focus(); };
     ws.onmessage = (e) => {
@@ -93,7 +93,7 @@ export default function TerminalView({ sessionKey, resume = false, epicId, mode 
     });
     const mo = new MutationObserver(() => { t.options.theme = themeColors(); });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    const timer = setTimeout(() => connect(resume), 50); // the timeout avoids a double start under StrictMode
+    const timer = setTimeout(() => connect(resume, reopen), 50); // the timeout avoids a double start under StrictMode
     return () => {
       clearTimeout(timer); clearTimeout(quietTimer.current); ro.disconnect(); mo.disconnect(); sub.dispose();
       const ws = socket.current; socket.current = null; ws?.close();
@@ -146,7 +146,13 @@ export default function TerminalView({ sessionKey, resume = false, epicId, mode 
           <option value="shell">Shell</option>
         </select>
         {status === "idle"
-          ? <button className="btn primary small" onClick={() => connect(false)}>{started ? "Restart" : "Start"}</button>
+          ? <>
+              <button className="btn primary small" onClick={() => connect(false)}>{started ? "Restart" : "Start"}</button>
+              {started && cli !== "shell" && (
+                <button className="btn small" title="Reopen the same conversation where it left off"
+                  onClick={() => connect(false, true)}>Continue</button>
+              )}
+            </>
           : <button className="btn danger small" onClick={stop}>Stop</button>}
         <span className="desc">{label}</span>
       </div>

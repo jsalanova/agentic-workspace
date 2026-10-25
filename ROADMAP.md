@@ -50,4 +50,6 @@ Siguiente candidato: validar con un agente real (ver TODO).
 - Hecho: avisos en terminales minimizadas (🔔 en la pestaña, punto pulsante si trabaja, badge en el botón y prefijo en el título); heurística por silencio de 4 s, no distingue "terminó" de "pide input".
 - Hecho: diálogos propios (`Dialog.jsx`) en lugar de `alert/confirm/prompt`.
 - Hecho: tamaño de letra de las terminales (A−/A+, persistido en `termFont`).
+- Hecho: historial de sesiones por epic (pestaña Sessions, tabla `terminal_sessions`) y reabrir sesiones terminadas con el id de conversación del CLI (`--session-id` en Copilot, `--resume` en Claude); botón Continue en la terminal. Pendiente: vincular sesiones a una tarea concreta.
+- Hecho: rama git configurable por epic (`branch_name`).
 - Pendiente: mostrar los documentos de la épica (proposal/spec/design) en el drawer de tareas y que `aw-tasks` cite REQ/escenarios.

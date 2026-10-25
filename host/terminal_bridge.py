@@ -16,6 +16,7 @@ import re
 import shlex
 import subprocess
 import time
+import uuid
 import shutil
 import signal
 from pathlib import Path
@@ -156,6 +157,19 @@ FOCUS_PROMPT = (
 )
 
 
+UUID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+
+
+def cli_session_exists(cli: str, sid: str) -> bool:
+    """Does the CLI still keep the conversation `sid` on this Mac? (it may have been pruned or deleted)"""
+    home = Path.home()
+    if cli == "copilot":
+        return (home / ".copilot" / "session-state" / sid).is_dir()
+    if cli == "claude":
+        return any((home / ".claude" / "projects").glob(f"*/{sid}.jsonl"))
+    return False
+
+
 def bootstrap_prompt(epic_id: int, title: str, mode: str = "executor", focus: str = "") -> str:
     """Re-read from host/prompts/<mode>.md on every session: editing the prompt does not require restarting the bridge."""
     text = (PROMPTS_DIR / f"{mode}.md").read_text(encoding="utf-8")
@@ -256,7 +270,8 @@ def health():
 
 @app.websocket("/ws/terminal")
 async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copilot"), mode: str = Query("executor"),
-                   session: str = Query(...), focus: str = "", resume: bool = False, cols: int = 100, rows: int = 30):
+                   session: str = Query(...), focus: str = "", resume: bool = False, reopen: bool = False, rec_id: int = Query(0, alias="rec"),
+                   title: str = "", cols: int = 100, rows: int = 30):
     if not host_ok(ws.headers.get("host")) or ws.headers.get("origin") not in ALLOWED_ORIGINS:
         await ws.close(code=1008)
         return
@@ -270,6 +285,18 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
         return await fail("tmux is required on your Mac (brew install tmux). It uses its own server and does not touch your tmux.")
     if not KEY_RE.match(session):
         return await fail("Invalid session key")
+    cli_session = ""
+    if reopen:  # reopen an ended session: the registry knows its CLI, mode and conversation id
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                r = await client.get(f"{API}/api/terminal-sessions/{rec_id}" if rec_id else f"{API}/api/terminal-sessions/by-key/{session}")
+                r.raise_for_status()
+                rec = r.json()
+        except Exception as e:
+            return await fail(f"Cannot read the saved session '{session}': {e}")
+        if rec["epic_id"] != epic or not UUID_RE.match(rec["cli_session"]):
+            return await fail("The saved session does not match this epic")
+        cli, mode, focus, cli_session = rec["cli"], rec["mode"], rec["focus"], rec["cli_session"]
     if mode not in MODES:
         return await fail(f"Unknown mode: {mode}")
     if cli not in CLIS:
@@ -301,13 +328,20 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
         cwd, extra = host_paths[0], host_paths[1:]
         argv = [binary]
         if cli in ("copilot", "claude"):
+            # Reopening continues the CLI's own conversation (no bootstrap prompt again); if the CLI no longer has
+            # it, the same id starts a fresh conversation with the bootstrap prompt.
+            resumable = reopen and cli_session_exists(cli, cli_session)
+            cli_session = cli_session or str(uuid.uuid4())
             for p in extra:
                 argv += ["--add-dir", p]
             prompt = bootstrap_prompt(epic, data["title"], mode, focus)
             if cli == "copilot":
-                argv += ["--allow-tool=shell(aw:*)"] + [f"--deny-tool={d}" for d in MODES[mode]] + ["-i", prompt]
+                argv += ["--allow-tool=shell(aw:*)"] + [f"--deny-tool={d}" for d in MODES[mode]]
+                argv += [f"--session-id={cli_session}"] + ([] if resumable else ["-i", prompt])
+            elif resumable:
+                argv += ["--resume", cli_session]
             else:
-                argv += [prompt]
+                argv += ["--session-id", cli_session, prompt]
 
         session_env = {"WORKSPACE_API": API, "WORKSPACE_EPIC_ID": str(epic), "WORKSPACE_MODE": mode,
                        "PATH": f"{HOST_DIR}{os.pathsep}{os.environ.get('PATH', '')}"}
@@ -322,6 +356,14 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
         r = tmux_run(*create)
         if r.returncode != 0:
             return await fail(f"Could not create the tmux session: {r.stderr.strip()}")
+        if cli_session:
+            try:
+                async with httpx.AsyncClient(timeout=5) as client:
+                    await client.post(f"{API}/api/epics/{epic}/terminal-sessions", json={
+                        "key": session, "cli_session": cli_session, "cli": cli, "mode": mode, "focus": focus,
+                        "title": title[:300] or data["title"]})
+            except Exception:
+                pass  # the registry only powers "reopen"; never block the terminal because of it
 
     attach = tmux_cmd("attach-session", "-d", "-t", f"={name}")
     pid, fd = pty.fork()

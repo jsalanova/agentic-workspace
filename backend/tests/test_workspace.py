@@ -88,3 +88,33 @@ def test_monorepo_folders_are_scoped(client):
     by = {d["repo_name"]: d for d in client.get("/api/epics/{}/diff".format(e)).json()}
     assert "a.txt" in by["svc-a"]["diff"] and "b.txt" not in by["svc-a"]["diff"]
     assert by["svc-b"]["commits"] == [] and by["svc-b"]["uncommitted_changes"]
+
+
+def test_custom_epic_branch(client):
+    p = mk_project(client, "P")
+    assert client.post("/api/projects/{}/epics".format(p), json={"title": "x", "branch_name": "bad name"}).status_code == 409
+    e = mk_epic(client, p, title="Anything")
+    assert client.patch("/api/epics/{}".format(e), json={"branch_name": "feature/my-branch"}).json()["branch_name"] == "feature/my-branch"
+    branches = client.post("/api/epics/{}/branch".format(e)).json()
+    assert branches[0]["branch"] == "feature/my-branch" and branches[0]["base_branch"] == "main"
+    assert client.patch("/api/epics/{}".format(e), json={"branch_name": "other"}).status_code == 409
+    assert client.patch("/api/epics/{}".format(e), json={"branch_name": "feature/my-branch"}).status_code == 200
+
+
+def test_terminal_sessions_registry(client):
+    p = mk_project(client, "P")
+    e = mk_epic(client, p)
+    url = "/api/epics/{}/terminal-sessions".format(e)
+    body = {"key": "abc123", "cli_session": "0cb916db-26aa-40f2-86b5-1ba81b225fd2", "cli": "copilot",
+            "mode": "planner", "title": "Epic - planner"}
+    assert client.post(url, json=body).status_code == 200
+    assert client.post(url, json=body).status_code == 200  # reopening touches, never duplicates
+    assert client.post(url, json={**body, "cli_session": "11111111-2222-3333-4444-555555555555"}).status_code == 200
+    rows = client.get(url).json()
+    assert len(rows) == 2 and rows[0]["key"] == "abc123"
+    latest = client.get("/api/terminal-sessions/by-key/abc123").json()
+    assert latest["cli_session"] == "11111111-2222-3333-4444-555555555555"
+    assert client.post(url, json={**body, "key": "bad key"}).status_code == 422
+    assert client.delete("/api/terminal-sessions/{}".format(rows[0]["id"])).status_code == 204
+    assert len(client.get(url).json()) == 1
+    assert client.get("/api/terminal-sessions/by-key/nope").status_code == 404

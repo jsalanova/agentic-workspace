@@ -41,6 +41,8 @@ export const api = {
   deleteEpic: (id) => request("DELETE", `/api/epics/${id}`),
   setEpicStatus: (id, status) => request("PATCH", `/api/epics/${id}/status`, { status }),
   epicBoard: (id) => request("GET", `/api/epics/${id}/board`),
+  terminalSessions: (eid) => request("GET", `/api/epics/${eid}/terminal-sessions`),
+  deleteTerminalSession: (id) => request("DELETE", `/api/terminal-sessions/${id}`),
   epicContext: (id) => request("GET", `/api/epics/${id}/context`),
   // tasks
   createTask: (eid, b) => request("POST", `/api/epics/${eid}/tasks`, b),
