@@ -72,6 +72,9 @@ class TerminalSessionIn(BaseModel):
     mode: str = Field(..., max_length=20)
     focus: str = Field("", max_length=64)
     title: str = Field("", max_length=300)
+    model: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9._:/-]{1,60}$")
+    effort: Optional[str] = Field(None, pattern=r"^[a-z]{1,20}$")
+    max_credits: Optional[str] = Field(None, pattern=r"^\d{1,6}(\.\d{1,2})?$")
 
 
 class TerminalSessionOut(BaseModel):
@@ -84,5 +87,35 @@ class TerminalSessionOut(BaseModel):
     mode: str
     focus: str
     title: str
+    model: Optional[str] = None
+    effort: Optional[str] = None
+    max_credits: Optional[str] = None
     created_at: datetime
     last_opened_at: datetime
+
+
+AGENT_MODES = ("executor", "planner", "reviewer", "researcher")
+
+
+class ModeSettingIn(BaseModel):
+    model: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9._:/-]{1,60}$")
+    effort: Optional[str] = Field(None, pattern=r"^(none|minimal|low|medium|high|xhigh|max)$")
+    max_credits: Optional[str] = Field(None, pattern=r"^\d{1,6}(\.\d{1,2})?$")
+
+
+class ModeSettingOut(ModeSettingIn):
+    mode: str
+
+
+class ModelOptionIn(BaseModel):
+    model_id: str = Field(..., pattern=r"^[A-Za-z0-9._:/-]{1,60}$")
+    label: str = Field("", max_length=100)
+    category: str = Field("", max_length=30)
+
+
+class ModelOptionOut(ModelOptionIn):
+    synced_at: Optional[datetime] = Field(None, description="NULL = built-in suggestion, never synced.")
+
+
+class ModelCatalogIn(BaseModel):
+    models: List[ModelOptionIn] = Field(..., min_length=1, max_length=200)

@@ -118,3 +118,39 @@ def test_terminal_sessions_registry(client):
     assert client.delete("/api/terminal-sessions/{}".format(rows[0]["id"])).status_code == 204
     assert len(client.get(url).json()) == 1
     assert client.get("/api/terminal-sessions/by-key/nope").status_code == 404
+
+
+def test_terminal_session_model_options(client):
+    p = mk_project(client, "P")
+    e = mk_epic(client, p)
+    url = "/api/epics/{}/terminal-sessions".format(e)
+    body = {"key": "k1", "cli_session": "0cb916db-26aa-40f2-86b5-1ba81b225fd2", "cli": "copilot", "mode": "researcher",
+            "model": "claude-haiku-4.5", "effort": "low", "max_credits": "20"}
+    assert client.post(url, json=body).json()["model"] == "claude-haiku-4.5"
+    assert client.get(url).json()[0]["max_credits"] == "20"
+    assert client.post(url, json={**body, "model": "bad model;rm"}).status_code == 422
+    assert client.post(url, json={**body, "max_credits": "-1"}).status_code == 422
+
+
+def test_mode_settings(client):
+    rows = {r["mode"]: r for r in client.get("/api/mode-settings").json()}
+    assert set(rows) == {"executor", "planner", "reviewer", "researcher"} and rows["planner"]["model"] is None
+    r = client.put("/api/mode-settings/planner", json={"model": "claude-haiku-4.5", "effort": "low"})
+    assert r.status_code == 200 and r.json()["model"] == "claude-haiku-4.5"
+    assert {x["mode"]: x for x in client.get("/api/mode-settings").json()}["planner"]["effort"] == "low"
+    assert client.put("/api/mode-settings/planner", json={}).json()["model"] is None
+    assert client.put("/api/mode-settings/nope", json={}).status_code == 404
+    assert client.put("/api/mode-settings/planner", json={"effort": "ultra"}).status_code == 422
+
+
+def test_model_catalog(client):
+    cat = client.get("/api/model-catalog").json()
+    assert cat["copilot"][0]["model_id"] == "auto" and cat["claude"][0]["synced_at"] is None
+    models = [{"model_id": "gpt-6.1-sol", "label": "GPT-6.1 Sol", "category": "Powerful"},
+              {"model_id": "claude-haiku-4.5", "label": "Claude Haiku 4.5"},
+              {"model_id": "gpt-6.1-sol", "label": "dup"}]
+    assert len(client.put("/api/model-catalog/copilot", json={"models": models}).json()) == 2
+    got = client.get("/api/model-catalog").json()["copilot"]
+    assert [m["model_id"] for m in got] == ["gpt-6.1-sol", "claude-haiku-4.5"] and got[0]["synced_at"]
+    assert client.put("/api/model-catalog/nope", json={"models": models}).status_code == 404
+    assert client.put("/api/model-catalog/copilot", json={"models": [{"model_id": "bad id"}]}).status_code == 422

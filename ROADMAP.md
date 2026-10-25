@@ -52,4 +52,5 @@ Siguiente candidato: validar con un agente real (ver TODO).
 - Hecho: tamaño de letra de las terminales (A−/A+, persistido en `termFont`).
 - Hecho: historial de sesiones por epic (pestaña Sessions, tabla `terminal_sessions`) y reabrir sesiones terminadas con el id de conversación del CLI (`--session-id` en Copilot, `--resume` en Claude); botón Continue en la terminal. Pendiente: vincular sesiones a una tarea concreta.
 - Hecho: rama git configurable por epic (`branch_name`).
+- Hecho: modelo/esfuerzo/créditos máximos por sesión y valores por defecto por modo (Tools → Agent modes). La lista de modelos se sincroniza bajo demanda leyendo `/model` de Copilot (botón Sync; frágil si cambia la TUI). Claude usa alias (opus, sonnet, haiku): no está instalado aquí. Pendiente: mostrar créditos restantes.
 - Pendiente: mostrar los documentos de la épica (proposal/spec/design) en el drawer de tareas y que `aw-tasks` cite REQ/escenarios.

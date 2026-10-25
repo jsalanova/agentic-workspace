@@ -12,7 +12,7 @@ from app.modules.kanban.models import Epic, Task, TaskNote
 from app.modules.kanban.service import Conflict, NotFound, epic_repos
 from app.modules.repos.models import Repo
 from app.modules.workspace import git, schemas
-from app.modules.workspace.models import CommandRun, EpicBranch, TerminalSession
+from app.modules.workspace.models import CommandRun, EpicBranch, ModeSetting, ModelOption, TerminalSession
 from app.modules.workspace.runner import run
 
 _locks: Dict[str, threading.Lock] = {}
@@ -245,6 +245,7 @@ def register_terminal_session(db: Session, epic: Epic, data: schemas.TerminalSes
         db.add(rec)
     rec.key, rec.cli, rec.mode, rec.focus = data.key, data.cli, data.mode, data.focus
     rec.title = data.title or rec.title or epic.title
+    rec.model, rec.effort, rec.max_credits = data.model, data.effort, data.max_credits
     rec.last_opened_at = func.now()
     db.commit()
     db.refresh(rec)
@@ -276,3 +277,54 @@ def delete_terminal_session(db: Session, session_id: int) -> None:
         raise NotFound("Terminal session {} not found".format(session_id))
     db.delete(rec)
     db.commit()
+
+
+# ---------- Mode settings ----------
+def list_mode_settings(db: Session) -> List[schemas.ModeSettingOut]:
+    saved = {m.mode: m for m in db.scalars(select(ModeSetting))}
+    return [schemas.ModeSettingOut(mode=m, model=saved[m].model, effort=saved[m].effort, max_credits=saved[m].max_credits)
+            if m in saved else schemas.ModeSettingOut(mode=m) for m in schemas.AGENT_MODES]
+
+
+def put_mode_setting(db: Session, mode: str, data: schemas.ModeSettingIn) -> schemas.ModeSettingOut:
+    if mode not in schemas.AGENT_MODES:
+        raise NotFound("Unknown mode '{}'".format(mode))
+    rec = db.get(ModeSetting, mode) or ModeSetting(mode=mode)
+    rec.model, rec.effort, rec.max_credits = data.model or None, data.effort or None, data.max_credits or None
+    db.add(rec)
+    db.commit()
+    return schemas.ModeSettingOut(mode=mode, model=rec.model, effort=rec.effort, max_credits=rec.max_credits)
+
+
+# ---------- Model catalog ----------
+SYNCABLE_CLIS = ("copilot", "claude")
+BUILTIN_MODELS = {  # shown until the first sync; the Claude CLI accepts these aliases
+    "copilot": [("auto", "Auto")],
+    "claude": [("opus", "Opus (alias)"), ("sonnet", "Sonnet (alias)"), ("haiku", "Haiku (alias)")],
+}
+
+
+def model_catalog(db: Session) -> Dict[str, List[schemas.ModelOptionOut]]:
+    out: Dict[str, List[schemas.ModelOptionOut]] = {}
+    for cli in SYNCABLE_CLIS:
+        rows = list(db.scalars(select(ModelOption).where(ModelOption.cli == cli).order_by(ModelOption.position)))
+        out[cli] = ([schemas.ModelOptionOut(model_id=m.model_id, label=m.label, category=m.category, synced_at=m.synced_at)
+                     for m in rows] if rows else
+                    [schemas.ModelOptionOut(model_id=i, label=l) for i, l in BUILTIN_MODELS[cli]])
+    return out
+
+
+def replace_model_catalog(db: Session, cli: str, models: List[schemas.ModelOptionIn]) -> List[schemas.ModelOptionOut]:
+    if cli not in SYNCABLE_CLIS:
+        raise NotFound("Unknown CLI '{}'".format(cli))
+    for old in db.scalars(select(ModelOption).where(ModelOption.cli == cli)):
+        db.delete(old)
+    db.flush()
+    seen = set()
+    for pos, m in enumerate(models):
+        if m.model_id in seen:
+            continue
+        seen.add(m.model_id)
+        db.add(ModelOption(cli=cli, model_id=m.model_id, label=m.label, category=m.category, position=pos))
+    db.commit()
+    return model_catalog(db)[cli]

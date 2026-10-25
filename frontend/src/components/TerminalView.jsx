@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import { api } from "../api.js";
 
 export const BRIDGE_HTTP = `http://${window.location.hostname}:8765`;
 const BRIDGE_WS = `ws://${window.location.hostname}:8765`;
@@ -27,6 +28,23 @@ export default function TerminalView({ sessionKey, resume = false, reopen = fals
   const socket = useRef(null);
   const cliRef = useRef(localStorage.getItem("cli") || "copilot");
   const [cli, setCli] = useState(cliRef.current);
+  // Model options of this session; they start from the mode's defaults.
+  const [opts, setOpts] = useState({});
+  const optsRef = useRef(opts);
+  const setOpt = (k) => (e) => {
+    const next = { ...optsRef.current, [k]: e.target.value };
+    optsRef.current = next; setOpts(next);
+  };
+  const [catalog, setCatalog] = useState({});
+  useEffect(() => { api.modelCatalog().then(setCatalog).catch(() => {}); }, []);
+  useEffect(() => { // start from the mode's defaults (Tools → Agent modes)
+    api.modeSettings().then((all) => {
+      const d = all.find((s) => s.mode === mode);
+      if (!d || Object.keys(optsRef.current).length) return;
+      const next = { model: d.model || "", effort: d.effort || "", credits: d.max_credits || "" };
+      optsRef.current = next; setOpts(next);
+    }).catch(() => {});
+  }, []);
   const [status, setStatus] = useState("idle");
   const [started, setStarted] = useState(false);
   const seen = useRef(true); // the user is looking at this terminal (dock open and tab selected)
@@ -47,7 +65,7 @@ export default function TerminalView({ sessionKey, resume = false, reopen = fals
     updateStatus("connecting");
     setStarted(true);
     ignoreUntil.current = Date.now() + REDRAW_GRACE_MS;
-    const ws = new WebSocket(`${BRIDGE_WS}/ws/terminal?epic=${epicId}&mode=${mode}&session=${sessionKey}${focus ? `&focus=${encodeURIComponent(focus)}` : ""}${resuming ? "&resume=1" : ""}${reopening ? `&reopen=1${typeof reopening === "number" ? `&rec=${reopening}` : ""}` : ""}${title ? `&title=${encodeURIComponent(title)}` : ""}&cli=${cliRef.current}&cols=${t.cols}&rows=${t.rows}`);
+    const ws = new WebSocket(`${BRIDGE_WS}/ws/terminal?epic=${epicId}&mode=${mode}&session=${sessionKey}${focus ? `&focus=${encodeURIComponent(focus)}` : ""}${resuming ? "&resume=1" : ""}${reopening ? `&reopen=1${typeof reopening === "number" ? `&rec=${reopening}` : ""}` : ""}${title ? `&title=${encodeURIComponent(title)}` : ""}${typeof reopening === "number" ? "" : ["model", "effort", "credits"].map((k) => optsRef.current[k] ? `&${k}=${encodeURIComponent(optsRef.current[k])}` : "").join("")}&cli=${cliRef.current}&cols=${t.cols}&rows=${t.rows}`);
     socket.current = ws;
     ws.onopen = () => { updateStatus("running"); t.focus(); };
     ws.onmessage = (e) => {
@@ -145,6 +163,22 @@ export default function TerminalView({ sessionKey, resume = false, reopen = fals
           <option value="claude">Claude CLI</option>
           <option value="shell">Shell</option>
         </select>
+        {cli !== "shell" && (
+          <>
+            <input className="input model-in" list="aw-models" placeholder="model (default)" title="Model for this mode, e.g. a cheaper one to save credits"
+              value={opts.model || ""} onChange={setOpt("model")} disabled={status !== "idle"} />
+            {cli === "copilot" && (
+              <>
+                <select className="input" value={opts.effort || ""} onChange={setOpt("effort")} disabled={status !== "idle"} title="Reasoning effort">
+                  <option value="">effort</option>
+                  {["minimal", "low", "medium", "high", "xhigh", "max"].map((x) => <option key={x}>{x}</option>)}
+                </select>
+                <input className="input credits-in" type="number" min="0" step="1" placeholder="max AIC" title="Credit limit for this session"
+                  value={opts.credits || ""} onChange={setOpt("credits")} disabled={status !== "idle"} />
+              </>
+            )}
+          </>
+        )}
         {status === "idle"
           ? <>
               <button className="btn primary small" onClick={() => connect(false)}>{started ? "Restart" : "Start"}</button>
@@ -156,6 +190,9 @@ export default function TerminalView({ sessionKey, resume = false, reopen = fals
           : <button className="btn danger small" onClick={stop}>Stop</button>}
         <span className="desc">{label}</span>
       </div>
+      <datalist id="aw-models">
+        {(catalog[cli] || []).map((m) => <option key={m.model_id} value={m.model_id}>{m.label}</option>)}
+      </datalist>
       <div className="terminal-host"><div className="terminal-inner" ref={host} /></div>
     </div>
   );

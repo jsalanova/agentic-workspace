@@ -44,7 +44,7 @@ ALLOWED_HOSTS = {"localhost", "127.0.0.1", "[::1]"}  # anti DNS-rebinding: the b
 CLIS = {"copilot": "copilot", "claude": "claude", "shell": os.environ.get("SHELL", "/bin/zsh")}
 
 app = FastAPI(title="Agentic Workspace terminal bridge")
-app.add_middleware(CORSMiddleware, allow_origins=sorted(ALLOWED_ORIGINS), allow_methods=["GET", "DELETE"])
+app.add_middleware(CORSMiddleware, allow_origins=sorted(ALLOWED_ORIGINS), allow_methods=["GET", "POST", "DELETE"])
 
 # sid -> `tmux attach` client of a WebSocket (leader of its group via pty.fork); the real session lives in tmux.
 SESSIONS: Dict[int, dict] = {}
@@ -157,6 +157,9 @@ FOCUS_PROMPT = (
 )
 
 
+MODEL_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,60}$")
+CREDITS_RE = re.compile(r"^\d{1,6}(\.\d{1,2})?$")
+EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh", "max"}
 UUID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 
 
@@ -256,6 +259,94 @@ async def kill_all_sessions():
     return {"killed": keys}
 
 
+MODEL_ROW = re.compile(r"^\s*(?:❯\s*)?(?P<label>\S.*?)\s{2,}(?P<cat>Powerful|Versatile|Lightweight)\s+\S+\s+\S+")
+
+
+def model_id_from_label(label: str) -> str:
+    """Copilot lists display names; the id is the lowercased name (e.g. 'GPT-6.1 Sol' -> gpt-6.1-sol)."""
+    label = re.sub(r"\s*\((default|preview)\)|\s*✓", "", label, flags=re.I)
+    label = label.replace("(fast mode)", "fast")
+    return re.sub(r"[^a-z0-9.]+", "-", label.lower()).strip("-")
+
+
+def parse_copilot_models(screen: str) -> List[dict]:
+    out, seen = [{"model_id": "auto", "label": "Auto", "category": ""}], {"auto"}
+    for line in screen.splitlines():
+        m = MODEL_ROW.match(line)
+        if not m:
+            continue
+        label = re.sub(r"\s*\(default\)|\s*✓", "", m["label"]).strip()
+        mid = model_id_from_label(label)
+        if mid and mid not in seen and MODEL_RE.match(mid):
+            seen.add(mid)
+            out.append({"model_id": mid, "label": label.replace("(Preview)", "").strip(), "category": m["cat"]})
+    return out
+
+
+async def read_copilot_models(binary: str) -> List[dict]:
+    """Opens Copilot in a throwaway tmux session, runs /model (no LLM call) and reads the list from the screen."""
+    name, target = "probe-models", "=probe-models:"
+    tmux_kill(name)
+    create = ["start-server"]
+    for opt in TMUX_SETUP:
+        create += [";", *opt]
+    path = f"{HOST_DIR}{os.pathsep}{os.environ.get('PATH', '')}"
+    create += [";", "new-session", "-d", "-s", name, "-c", os.path.expanduser("~"), "-x", "200", "-y", "120",
+               shlex.join(["env", f"PATH={path}", binary, "--no-color"])]
+    if tmux_run(*create).returncode != 0:
+        raise RuntimeError("Could not start a probe session")
+
+    async def screen() -> str:
+        return tmux_run("capture-pane", "-p", "-t", target).stdout
+
+    async def wait_for(text: str, seconds: int) -> bool:
+        for _ in range(seconds * 4):
+            if text in await screen():
+                return True
+            await asyncio.sleep(0.25)
+        return False
+
+    try:
+        if not await wait_for("❯", 25):
+            raise RuntimeError("Copilot did not start in time")
+        await asyncio.sleep(1.5)
+        if "remember this folder" in await screen():
+            tmux_run("send-keys", "-t", target, "Enter")  # trust this folder for the probe only
+            await asyncio.sleep(3)
+        tmux_run("send-keys", "-t", target, "-l", "/model")
+        await asyncio.sleep(0.5)
+        tmux_run("send-keys", "-t", target, "Enter")
+        if not await wait_for("Search models", 15):
+            raise RuntimeError("Could not open the /model list")
+        await asyncio.sleep(0.5)
+        models = parse_copilot_models(await screen())
+    finally:
+        tmux_kill(name)
+    if len(models) < 2:
+        raise RuntimeError("No models found on the /model screen (did the CLI's layout change?)")
+    return models
+
+
+@app.post("/models/sync/{cli}", dependencies=[Depends(check_origin)])
+async def sync_models(cli: str):
+    """Reads the models the CLI offers on this Mac and stores them in the workspace (Tools → Agent modes)."""
+    if cli != "copilot":
+        raise HTTPException(400, "Only Copilot can be synced for now; Claude uses the built-in aliases (opus, sonnet, haiku).")
+    binary = shutil.which(CLIS[cli])
+    if not binary or not TMUX:
+        raise HTTPException(400, "Cannot find 'copilot' (and tmux) in your Mac's PATH")
+    try:
+        models = await read_copilot_models(binary)
+        async with httpx.AsyncClient(timeout=10) as client:
+            r = await client.put(f"{API}/api/model-catalog/{cli}", json={"models": models})
+            r.raise_for_status()
+    except RuntimeError as e:
+        raise HTTPException(502, str(e))
+    except Exception as e:
+        raise HTTPException(502, f"Could not save the models: {e}")
+    return {"cli": cli, "count": len(models)}
+
+
 @app.on_event("shutdown")
 def cleanup():
     # Only the attach clients are released; the tmux sessions stay alive so they can be reattached.
@@ -271,7 +362,7 @@ def health():
 @app.websocket("/ws/terminal")
 async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copilot"), mode: str = Query("executor"),
                    session: str = Query(...), focus: str = "", resume: bool = False, reopen: bool = False, rec_id: int = Query(0, alias="rec"),
-                   title: str = "", cols: int = 100, rows: int = 30):
+                   title: str = "", model: str = "", effort: str = "", credits: str = "", cols: int = 100, rows: int = 30):
     if not host_ok(ws.headers.get("host")) or ws.headers.get("origin") not in ALLOWED_ORIGINS:
         await ws.close(code=1008)
         return
@@ -297,6 +388,18 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
         if rec["epic_id"] != epic or not UUID_RE.match(rec["cli_session"]):
             return await fail("The saved session does not match this epic")
         cli, mode, focus, cli_session = rec["cli"], rec["mode"], rec["focus"], rec["cli_session"]
+        model, effort, credits = (model or rec.get("model") or "", effort or rec.get("effort") or "",
+                                  credits or rec.get("max_credits") or "")
+    if not (model or effort or credits) and not reopen:  # API callers that send no options get the mode's defaults
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                for s in (await client.get(f"{API}/api/mode-settings")).json():
+                    if s["mode"] == mode:
+                        model, effort, credits = s["model"] or "", s["effort"] or "", s["max_credits"] or ""
+        except Exception:
+            pass
+    if (model and not MODEL_RE.match(model)) or (effort and effort not in EFFORTS) or (credits and not CREDITS_RE.match(credits)):
+        return await fail("Invalid model, reasoning effort or credit limit")
     if mode not in MODES:
         return await fail(f"Unknown mode: {mode}")
     if cli not in CLIS:
@@ -334,6 +437,10 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
             cli_session = cli_session or str(uuid.uuid4())
             for p in extra:
                 argv += ["--add-dir", p]
+            if model:
+                argv += [f"--model={model}"]
+            if cli == "copilot":
+                argv += ([f"--reasoning-effort={effort}"] if effort else []) + ([f"--max-ai-credits={credits}"] if credits else [])
             prompt = bootstrap_prompt(epic, data["title"], mode, focus)
             if cli == "copilot":
                 argv += ["--allow-tool=shell(aw:*)"] + [f"--deny-tool={d}" for d in MODES[mode]]
@@ -361,7 +468,8 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
                 async with httpx.AsyncClient(timeout=5) as client:
                     await client.post(f"{API}/api/epics/{epic}/terminal-sessions", json={
                         "key": session, "cli_session": cli_session, "cli": cli, "mode": mode, "focus": focus,
-                        "title": title[:300] or data["title"]})
+                        "title": title[:300] or data["title"],
+                        "model": model or None, "effort": effort or None, "max_credits": credits or None})
             except Exception:
                 pass  # the registry only powers "reopen"; never block the terminal because of it
 

@@ -110,3 +110,28 @@ def get_terminal_session(session_id: int, db: Session = Depends(get_db)):
                summary="Forget a terminal session (does not touch the CLI's own history)")
 def delete_terminal_session(session_id: int, db: Session = Depends(get_db)):
     _call(service.delete_terminal_session, db, session_id)
+
+
+@router.get("/mode-settings", response_model=List[schemas.ModeSettingOut], tags=["terminals"],
+            summary="Default model options of every agent mode")
+def list_mode_settings(db: Session = Depends(get_db)):
+    return service.list_mode_settings(db)
+
+
+@router.put("/mode-settings/{mode}", response_model=schemas.ModeSettingOut, tags=["terminals"],
+            summary="Set the default model, reasoning effort and credit limit of an agent mode")
+def put_mode_setting(mode: str, body: schemas.ModeSettingIn, db: Session = Depends(get_db)):
+    """Empty values mean 'the CLI's own default'. Terminals of that mode start with these (editable per session)."""
+    return _call(service.put_mode_setting, db, mode, body)
+
+
+@router.get("/model-catalog", response_model=dict, tags=["terminals"],
+            summary="Models available per CLI (last sync, or built-in suggestions)")
+def get_model_catalog(db: Session = Depends(get_db)):
+    return {cli: [m.model_dump(mode="json") for m in items] for cli, items in service.model_catalog(db).items()}
+
+
+@router.put("/model-catalog/{cli}", response_model=List[schemas.ModelOptionOut], tags=["terminals"],
+            summary="Replace the model list of a CLI (called by the bridge after reading it from the CLI)")
+def put_model_catalog(cli: str, body: schemas.ModelCatalogIn, db: Session = Depends(get_db)):
+    return _call(service.replace_model_catalog, db, cli, body.models)

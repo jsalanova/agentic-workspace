@@ -31,8 +31,35 @@ class TerminalSession(Base):
     mode: Mapped[str] = mapped_column(String(20))
     focus: Mapped[str] = mapped_column(String(64), default="")
     title: Mapped[str] = mapped_column(String(300), default="")
+    model: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)  # NULL = the CLI's default
+    effort: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    max_credits: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     last_opened_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class ModeSetting(Base):
+    """Default model options of an agent mode; terminals start with these unless overridden."""
+
+    __tablename__ = "mode_settings"
+
+    mode: Mapped[str] = mapped_column(String(20), primary_key=True)
+    model: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    effort: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    max_credits: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+
+
+class ModelOption(Base):
+    """A model a CLI can use, as last synced from that CLI."""
+
+    __tablename__ = "model_options"
+
+    cli: Mapped[str] = mapped_column(String(20), primary_key=True)
+    model_id: Mapped[str] = mapped_column(String(60), primary_key=True)
+    label: Mapped[str] = mapped_column(String(100), default="")
+    category: Mapped[str] = mapped_column(String(30), default="")
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    synced_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
 class CommandRun(Base):

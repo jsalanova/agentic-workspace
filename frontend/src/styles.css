@@ -343,3 +343,6 @@ body::before {
 @media (prefers-reduced-motion: reduce) { .dock-tab.attention, .bell, .dot.working, .dock-badge { animation: none; } }
 
 .task-doc { max-height: 360px; overflow: auto; margin-top: 8px; padding: 10px 14px; border: 1px solid var(--border, rgba(255,255,255,.1)); border-radius: 8px; }
+
+.terminal-bar .model-in { width: 150px; }
+.terminal-bar .credits-in { width: 80px; }

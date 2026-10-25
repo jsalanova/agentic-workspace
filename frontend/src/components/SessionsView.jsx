@@ -41,7 +41,7 @@ export default function SessionsView({ epicId, version, onReopen, onError }) {
         return (
           <div key={r.id} className="note">
             <small>
-              {m.label || r.mode} · {r.cli} · {alive ? "● running" : "ended"} · last opened {new Date(r.last_opened_at + "Z").toLocaleString()}
+              {m.label || r.mode} · {r.cli}{r.model ? ` (${r.model})` : ""} · {alive ? "● running" : "ended"} · last opened {new Date(r.last_opened_at + "Z").toLocaleString()}
             </small>
             <div>{r.title}</div>
             <div className="row" style={{ marginTop: 6 }}>
