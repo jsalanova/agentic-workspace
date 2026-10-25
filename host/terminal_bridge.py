@@ -435,6 +435,35 @@ async def read_copilot_models(binary: str) -> List[dict]:
     return models
 
 
+def live_quotas(max_files: int = 40, tail_bytes: int = 600_000) -> Dict[int, dict]:
+    """Newest plan quota per plan size, from the `quotaSnapshots` Copilot logs on every model call.
+
+    The /usage screen can show a cached figure; these snapshots are refreshed with each request."""
+    root = Path.home() / ".copilot" / "session-state"
+    files = sorted(root.glob("*/events.jsonl"), key=lambda f: f.stat().st_mtime, reverse=True)[:max_files]
+    best: Dict[int, dict] = {}
+    for f in files:
+        try:
+            with open(f, "rb") as fh:
+                fh.seek(0, os.SEEK_END)
+                fh.seek(max(0, fh.tell() - tail_bytes))
+                lines = fh.read().decode("utf-8", "ignore").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            if "premium_interactions" not in line:
+                continue
+            try:
+                ev = json.loads(line)
+                snap = ev["data"]["quotaSnapshots"]["premium_interactions"]
+                limit, used, at = int(snap["entitlementRequests"]), float(snap["usedRequests"]), ev["timestamp"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            if limit > 0 and (limit not in best or at > best[limit]["at"]):
+                best[limit] = {"used": round(used), "at": at}
+    return best
+
+
 PLAN_RE = re.compile(r"([\d,]+)\s*/\s*([\d,]+)\s*AIC")
 
 
@@ -500,6 +529,9 @@ async def sync_usage(others: bool = False):
                 try:
                     q = parse_copilot_plan(await copilot_screen(binary, "/usage", "AI Credits", account=login))
                     if q:
+                        live = (await asyncio.to_thread(live_quotas)).get(q["limit"])
+                        if live and live["used"] > q["used"]:  # /usage can be stale; usage only grows within a month
+                            q = {**q, "used": live["used"]}
                         (await client.put(f"{API}/api/account-quota/{login}", json=q)).raise_for_status()
                         quotas[login] = q
                 except Exception:

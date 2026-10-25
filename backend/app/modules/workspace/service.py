@@ -305,6 +305,32 @@ def put_account_quota(db: Session, account: str, data: schemas.AccountQuotaIn) -
     db.commit()
 
 
+def overview(db: Session, recent: int = 8) -> dict:
+    """What the home page shows: task progress per project and the most recent agent sessions."""
+    projects: Dict[int, dict] = {}
+    rows = db.execute(select(Epic.project_id, Epic.status, func.count()).where(Epic.archived.isnot(True))
+                      .group_by(Epic.project_id, Epic.status)).all()
+    for pid, status, n in rows:
+        projects.setdefault(pid, {"project_id": pid, "epics": {}, "tasks": {}})["epics"][status.value] = n
+    rows = db.execute(select(Epic.project_id, Task.status, func.count()).join(Epic, Task.epic_id == Epic.id)
+                      .where(Epic.archived.isnot(True)).group_by(Epic.project_id, Task.status)).all()
+    for pid, status, n in rows:
+        projects.setdefault(pid, {"project_id": pid, "epics": {}, "tasks": {}})["tasks"][status.value] = n
+    names = {p.id: p.name for p in db.scalars(select(Project))}
+    sessions, seen = [], set()
+    for rec in db.scalars(select(TerminalSession).order_by(TerminalSession.last_opened_at.desc(), TerminalSession.id.desc())):
+        epic = db.get(Epic, rec.epic_id)
+        if rec.key in seen or epic is None:  # a key reused by Restart counts once (its newest record)
+            continue
+        seen.add(rec.key)
+        sessions.append({"id": rec.id, "key": rec.key, "epic_id": epic.id, "epic_title": epic.title, "project_id": epic.project_id,
+                         "project_name": names.get(epic.project_id, ""), "mode": rec.mode, "focus": rec.focus, "title": rec.title,
+                         "model": rec.model, "usage_aic": rec.usage_aic or 0, "last_opened_at": rec.last_opened_at.isoformat()})
+        if len(sessions) >= recent:
+            break
+    return {"projects": list(projects.values()), "sessions": sessions}
+
+
 def usage_summary(db: Session) -> dict:
     """Agent usage per GitHub account: total, and broken down by mode, epic and model."""
     accounts: Dict[str, dict] = {}

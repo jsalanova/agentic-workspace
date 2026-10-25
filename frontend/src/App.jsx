@@ -84,6 +84,7 @@ export default function App() {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
   const [projects, setProjects] = useState([]);
   const [repos, setRepos] = useState([]);
+  const [loaded, setLoaded] = useState({ projects: false, repos: false }); // lets the home show placeholders instead of popping in
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const [theme, setTheme] = useState(() => localStorage.getItem("theme") || "main");
@@ -164,8 +165,8 @@ export default function App() {
   }, []);
 
   const load = useCallback(() => {
-    api.projects().then(setProjects).catch((e) => setError(e.message));
-    api.repos().then((d) => setRepos(d.repos)).catch(() => {});
+    api.projects().then(setProjects).catch((e) => setError(e.message)).finally(() => setLoaded((l) => ({ ...l, projects: true })));
+    api.repos().then((d) => setRepos(d.repos)).catch(() => {}).finally(() => setLoaded((l) => ({ ...l, repos: true })));
   }, []);
   useEffect(load, [load]);
   useEffect(() => subscribeEvents(() => { load(); setVersion((v) => v + 1); }), [load]);
@@ -192,7 +193,7 @@ export default function App() {
     content = <EpicView key={route.epicId} epicId={route.epicId} project={project} repos={repos} version={version}
       onBack={goProject} onDeleted={goProject} onOpenEpic={(id) => go(`/project/${project.id}/epic/${id}`)} onOpenTerminal={openTerminal} onReopenTerminal={reopenTerminal} onError={setError} />;
   } else if (route.page === "home") {
-    content = <LandingView repos={repos} projects={projects} version={version} onOpen={(path) => go(path)} onCreate={() => setCreating(true)} onError={setError} />;
+    content = <LandingView loaded={loaded} repos={repos} projects={projects} version={version} onOpen={(path) => go(path)} onCreate={() => setCreating(true)} onReopen={reopenTerminal} onError={setError} />;
   } else {
     content = <div className="empty">Select or create a project to get started.</div>;
   }

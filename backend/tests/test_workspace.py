@@ -157,6 +157,20 @@ def test_terminal_usage_per_account(client):
     assert client.put("/api/account-quota/alice", json={"used": 1, "limit": 0}).status_code == 422
 
 
+def test_overview(client):
+    p = mk_project(client, "P")
+    e = mk_epic(client, p)
+    t1, t2 = mk_task(client, e), mk_task(client, e)
+    assert client.patch("/api/tasks/{}/status".format(t1), json={"status": "IN_PROGRESS"}).status_code == 200
+    body = {"key": "k1", "cli_session": "0cb916db-26aa-40f2-86b5-1ba81b225fd2", "cli": "copilot", "mode": "planner"}
+    client.post("/api/epics/{}/terminal-sessions".format(e), json=body)
+    client.post("/api/epics/{}/terminal-sessions".format(e), json={**body, "cli_session": "11111111-2222-3333-4444-555555555555"})  # same key
+    o = client.get("/api/overview").json()
+    proj = {x["project_id"]: x for x in o["projects"]}[p]
+    assert proj["tasks"] == {"TODO": 1, "IN_PROGRESS": 1} and sum(proj["epics"].values()) == 1
+    assert len(o["sessions"]) == 1 and o["sessions"][0]["project_id"] == p and o["sessions"][0]["epic_id"] == e
+
+
 def test_mode_settings(client):
     rows = {r["mode"]: r for r in client.get("/api/mode-settings").json()}
     assert set(rows) == {"executor", "planner", "reviewer", "researcher"} and rows["planner"]["model"] is None
