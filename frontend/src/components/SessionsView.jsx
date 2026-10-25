@@ -27,30 +27,37 @@ export default function SessionsView({ epicId, version, onReopen, onError }) {
   };
 
   return (
-    <div className="page">
+    <div className="page wide">
       <div className="row">
         <h4 style={{ margin: 0 }}>Agent sessions of this epic</h4>
         <button className="btn small" onClick={load}>Refresh</button>
+        <span className="muted" style={{ marginLeft: "auto" }}>Reopen a finished session and the CLI continues the same conversation, in the same mode.</span>
       </div>
-      <p className="muted">Reopen a finished session and the CLI continues the same conversation, in the same mode.</p>
       {live === null && rows.length > 0 && <p className="muted">The terminal bridge is not reachable: status shown as ended.</p>}
-      {rows.length === 0 && <p className="muted">No sessions yet. They are recorded when you open a Copilot or Claude terminal.</p>}
-      {rows.map((r) => {
-        const alive = isLive(r);
-        const m = modeOf(r.mode);
-        return (
-          <div key={r.id} className="note">
-            <small>
-              {m.label || r.mode} · {r.cli}{r.model ? ` (${r.model})` : ""} · {alive ? "● running" : "ended"} · last opened {new Date(r.last_opened_at + "Z").toLocaleString()}
-            </small>
-            <div>{r.title}</div>
-            <div className="row" style={{ marginTop: 6 }}>
-              <button className="btn small primary" onClick={() => onReopen(r, alive)}>{alive ? "Open" : "Reopen"}</button>
-              <button className="btn small danger" onClick={() => remove(r)}>Forget</button>
+      {rows.length === 0 && <div className="empty">No sessions yet. They are recorded when you open a Copilot or Claude terminal.</div>}
+      <div className="session-grid">
+        {rows.map((r) => {
+          const alive = isLive(r);
+          const m = modeOf(r.mode);
+          return (
+            <div key={r.id} className="panel session-card">
+              <div className="row" style={{ justifyContent: "space-between" }}>
+                <b>{m.icon} {m.label || r.mode}</b>
+                <span className={alive ? "badge badge-active" : "badge"}>{alive && <span className="live-dot on" />} {alive ? "running" : "ended"}</span>
+              </div>
+              <div className="session-title">{r.title}</div>
+              <div className="muted session-meta">
+                {r.cli}{r.model ? ` · ${r.model}` : ""}{r.usage_aic ? ` · ${r.usage_aic.toFixed(2)} AIC` : ""}{r.account ? ` · ${r.account}` : ""}
+                <br />last opened {new Date(r.last_opened_at + "Z").toLocaleString()}
+              </div>
+              <div className="row" style={{ marginTop: "auto" }}>
+                <button className="btn small primary" onClick={() => onReopen(r, alive)}>{alive ? "Open" : "Reopen"}</button>
+                <button className="btn small danger" onClick={() => remove(r)}>Forget</button>
+              </div>
             </div>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
+import MarkdownEditor from "./MarkdownEditor.jsx";
 
 // kind: "global" | "project"; the epic's combined view lives in EpicView.
 export default function ContextView({ kind, projectId, version, onError }) {
@@ -24,7 +25,7 @@ export default function ContextView({ kind, projectId, version, onError }) {
   return (
     <div className="page wide">
       <h4>{kind === "global" ? "Global context (all projects)" : "Project context"}</h4>
-      <textarea className="input tall" value={text} placeholder="Markdown…"
+      <MarkdownEditor value={text} minHeight={Math.max(360, window.innerHeight - 340)}
         onChange={(e) => { setText(e.target.value); setDirty(true); }} />
       <div className="row" style={{ marginTop: 8 }}>
         <button className="btn primary" onClick={save} disabled={!dirty}>Save</button>

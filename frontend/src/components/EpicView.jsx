@@ -12,6 +12,9 @@ import RepoMultiSelect from "./RepoMultiSelect.jsx";
 import AutoTextarea from "./AutoTextarea.jsx";
 import SkillSelect from "./SkillSelect.jsx";
 import TaskDrawer from "./TaskDrawer.jsx";
+import MarkdownEditor from "./MarkdownEditor.jsx";
+import Markdown from "./Markdown.jsx";
+import TaskBar from "./TaskBar.jsx";
 import { dialog } from "./Dialog.jsx";
 
 const COLUMNS = [
@@ -21,40 +24,49 @@ const COLUMNS = [
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 
 function Details({ epic, project, repos, version, onError }) {
-  const [form, setForm] = useState({ title: epic.title, description: epic.description, priority: epic.priority, branch_name: epic.branch_name || "" });
+  const initial = { title: epic.title, description: epic.description, priority: epic.priority, branch_name: epic.branch_name || "" };
+  const [form, setForm] = useState(initial);
   const [extra, setExtra] = useState(epic.repo_ids);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const dirty = Object.keys(initial).some((k) => form[k] !== initial[k]) || JSON.stringify([...extra].sort()) !== JSON.stringify([...epic.repo_ids].sort());
 
   const save = async () => {
     try { onError(""); await api.updateEpic(epic.id, { ...form, repo_ids: extra }); } catch (e) { onError(e.message); }
   };
 
   return (
-    <div className="page">
-      <label className="field">Title<input className="input" value={form.title} onChange={set("title")} /></label>
-      <label className="field">Description / scope
-        <AutoTextarea value={form.description} onChange={set("description")} minHeight={260} maxHeight={640} />
-      </label>
-      <label className="field">Priority
-        <select className="input" value={form.priority} onChange={set("priority")}>
-          {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
-        </select>
-      </label>
-      <label className="field">Git branch
-        <input className="input" value={form.branch_name} onChange={set("branch_name")}
-          placeholder="empty = epic-<id>-<title> (created automatically)" />
-        <small className="muted">If it already exists, it is reused. It cannot be changed once the branch has been created.</small>
-      </label>
-      <div className="field">Epic repos (main: <b>{project.repo.name}</b>; check the additional ones)
-        <RepoMultiSelect repos={repos} value={extra} onChange={setExtra} exclude={[project.repo_id]} />
+    <div className="page wide details">
+      <div className="details-grid">
+        <section className="details-main">
+          <label className="field">Title<input className="input" value={form.title} onChange={set("title")} /></label>
+          <div className="field">Description / scope
+            <MarkdownEditor value={form.description} onChange={set("description")} minHeight={460} placeholder="What is this epic about? Markdown…" />
+          </div>
+          <h4>Epic documents</h4>
+          <EpicDocs epicId={epic.id} version={version} />
+        </section>
+        <aside className="details-side panel">
+          <label className="field">Priority
+            <select className="input" value={form.priority} onChange={set("priority")}>
+              {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
+            </select>
+          </label>
+          <label className="field">Git branch
+            <input className="input" value={form.branch_name} onChange={set("branch_name")}
+              placeholder="empty = epic-<id>-<title>" />
+            <small className="muted">Created automatically; reused if it exists. It cannot be changed once created.</small>
+          </label>
+          <div className="field">Epic repos (main: <b>{project.repo.name}</b>)
+            <RepoMultiSelect repos={repos} value={extra} onChange={setExtra} exclude={[project.repo_id]} />
+          </div>
+          <h4>Epic skills</h4>
+          <SkillSelect version={version} onError={onError}
+            load={() => api.epicSkills(epic.id)} save={(ids) => api.setEpicSkills(epic.id, ids)} />
+        </aside>
       </div>
-      <h4 style={{ marginTop: 24 }}>Epic documents</h4>
-      <EpicDocs epicId={epic.id} version={version} />
-      <h4 style={{ marginTop: 24 }}>Epic skills</h4>
-      <SkillSelect version={version} onError={onError}
-        load={() => api.epicSkills(epic.id)} save={(ids) => api.setEpicSkills(epic.id, ids)} />
-      <div className="sticky-footer">
-        <button className="btn primary" onClick={save}>Save</button>
+      <div className="sticky-footer row">
+        <button className="btn primary" onClick={save} disabled={!dirty}>Save</button>
+        {dirty && <span style={{ color: "var(--gold)" }}>Unsaved changes</span>}
       </div>
     </div>
   );
@@ -62,12 +74,28 @@ function Details({ epic, project, repos, version, onError }) {
 
 function AgentContext({ epicId, version, onError }) {
   const [ctx, setCtx] = useState(null);
+  const [raw, setRaw] = useState(false);
+  const [copied, setCopied] = useState(false);
   useEffect(() => { api.epicContext(epicId).then(setCtx).catch((e) => onError(e.message)); }, [epicId, version]);
-  if (!ctx) return null;
+  if (!ctx) return <div className="page wide"><span className="skeleton" style={{ height: 320 }} /></div>;
+  const copy = () => navigator.clipboard.writeText(ctx.combined).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
   return (
-    <div className="page">
-      <h4>Context the agent receives (global + project + epic + repos)</h4>
-      <div className="combined">{ctx.combined}</div>
+    <div className="page wide">
+      <div className="row ctx-bar">
+        <div>
+          <h4 style={{ margin: 0 }}>Context the agent receives</h4>
+          <span className="muted">global + project + epic + repos · {ctx.combined.length.toLocaleString()} chars (~{Math.round(ctx.combined.length / 4).toLocaleString()} tokens)</span>
+        </div>
+        <span className="row" style={{ marginLeft: "auto" }}>
+          <span className="seg">
+            <button className={raw ? "" : "on"} onClick={() => setRaw(false)}>Rendered</button>
+            <button className={raw ? "on" : ""} onClick={() => setRaw(true)}>Raw</button>
+          </span>
+          <button className="btn small" onClick={copy}>{copied ? "Copied ✓" : "Copy"}</button>
+        </span>
+      </div>
+      {raw ? <pre className="combined ctx-raw">{ctx.combined}</pre>
+        : <div className="panel ctx-read"><Markdown>{ctx.combined}</Markdown></div>}
     </div>
   );
 }
@@ -77,6 +105,13 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
   const [board, setBoard] = useState(null);
   const [tab, setTab] = useState("tasks");
   const [taskId, setTaskId] = useState(null);
+  const [menu, setMenu] = useState(false);
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(false);
+    window.addEventListener("click", close);
+    return () => window.removeEventListener("click", close);
+  }, [menu]);
 
   useEffect(() => {
     Promise.all([api.epic(epicId), api.epicBoard(epicId)])
@@ -86,7 +121,7 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
 
   const run = async (fn) => { try { onError(""); await fn(); } catch (e) { onError(e.message); } };
 
-  if (!epic || !board) return <div className="empty">Loading…</div>;
+  if (!epic || !board) return <div className="topbar epic-topbar" style={{ minHeight: 150 }}><span className="skeleton" style={{ height: 24, width: 320 }} /></div>;
 
   const move = (task, target) => run(async () => {
     if (target === "DONE") {
@@ -102,8 +137,10 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
   });
 
   const allTasks = Object.values(board.columns).flat();
-  const tabBtn = (key, label) => (
-    <button className={`tab ${tab === key ? "active" : ""}`} onClick={() => setTab(key)}>{label}</button>
+  const taskCounts = Object.fromEntries(Object.entries(board.columns).map(([k, v]) => [k, v.length]));
+  const taskTotal = allTasks.length;
+  const tabBtn = (key, label, n) => (
+    <button className={`tab ${tab === key ? "active" : ""}`} onClick={() => setTab(key)}>{label}{n ? <span className="tab-count">{n}</span> : null}</button>
   );
 
   return (
@@ -111,27 +148,44 @@ export default function EpicView({ epicId, project, repos, version, onBack, onDe
       <div className="topbar epic-topbar">
         <div className="epic-title-row">
           <div className="epic-title">
-            <button className="btn small" onClick={onBack}>← {project.name}</button>
-            <h1>{epic.title} <span className="badge">{epic.status}</span>{epic.archived && <span className="badge">📦 archived</span>}</h1>
-            <div className="desc">🗂 {epic.repos.map((r) => r.name).join(", ")}</div>
+            <div className="crumbs"><a href="#/">Projects</a> <span>›</span> <a href={`#/project/${project.id}`}>{project.name}</a> <span>›</span> <span>Epic #{epic.id}</span></div>
+            <h1>{epic.title}</h1>
+            <div className="project-meta">
+              <span className={`badge status-${epic.status}`}>{epic.status.replace("_", " ")}</span>
+              {epic.archived && <span className="badge">📦 archived</span>}
+              <span className={`badge prio-${epic.priority}`}>{epic.priority}</span>
+              {epic.branch_name && <span className="badge" title="Git branch">🌿 {epic.branch_name}</span>}
+              <span className="badge" title={epic.repos.map((r) => r.path).join("\n")}>🗂 {epic.repos.map((r) => r.name).join(", ")}</span>
+              <span className="progress-block">
+                <TaskBar counts={taskCounts} />
+                <span className="muted">{taskCounts.DONE || 0}/{taskTotal} tasks done</span>
+              </span>
+            </div>
           </div>
           <div className="row epic-actions">
             <ModeMenu className="btn small primary" label="▸ Terminal" title="Open an agent terminal with a mode (it persists when you switch tabs)"
               onPick={(mode) => onOpenTerminal(epic, mode)} />
-            <button className="btn small" onClick={() => run(async () => {
-              await api.archiveEpic(epic.id, !epic.archived);
-              if (!epic.archived) onBack();
-              else setEpic(await api.epic(epic.id));
-            })}>{epic.archived ? "Unarchive" : "Archive"}</button>
-            <button className="btn small danger" onClick={() => run(async () => {
-              if (!(await dialog.confirm(`Delete epic "${epic.title}" and its tasks?`, { danger: true, confirmText: "Delete" }))) return;
-              await api.deleteEpic(epic.id);
-              onDeleted();
-            })}>Delete</button>
+            <div className="menu-wrap" onClick={(e) => e.stopPropagation()}>
+              <button className="icon-btn" title="More" onClick={() => setMenu(!menu)}>⋯</button>
+              {menu && (
+                <div className="menu">
+                  <button className="menu-item" onClick={() => { setMenu(false); run(async () => {
+                    await api.archiveEpic(epic.id, !epic.archived);
+                    if (!epic.archived) onBack();
+                    else setEpic(await api.epic(epic.id));
+                  }); }}>{epic.archived ? "Unarchive epic" : "Archive epic"}</button>
+                  <button className="menu-item danger" onClick={() => { setMenu(false); run(async () => {
+                    if (!(await dialog.confirm(`Delete epic "${epic.title}" and its tasks?`, { danger: true, confirmText: "Delete" }))) return;
+                    await api.deleteEpic(epic.id);
+                    onDeleted();
+                  }); }}>Delete epic…</button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
         <div className="tabs">
-          {tabBtn("tasks", "Tasks")}{tabBtn("docs", "Documents")}{tabBtn("notes", "Notes")}{tabBtn("sessions", "Sessions")}{tabBtn("git", "Git")}{tabBtn("details", "Details")}{tabBtn("agent", "Agent context")}
+          {tabBtn("tasks", "Tasks", taskTotal)}{tabBtn("docs", "Documents")}{tabBtn("notes", "Notes")}{tabBtn("sessions", "Sessions")}{tabBtn("git", "Git")}{tabBtn("details", "Details")}{tabBtn("agent", "Agent context")}
         </div>
       </div>
 

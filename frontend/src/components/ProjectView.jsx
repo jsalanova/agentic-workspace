@@ -6,6 +6,8 @@ import ContextView from "./ContextView.jsx";
 import ProjectSkills from "./ProjectSkills.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
 import { dialog } from "./Dialog.jsx";
+import TaskBar from "./TaskBar.jsx";
+import { BRIDGE_HTTP } from "./TerminalView.jsx";
 
 const COLUMNS = [["TODO", "To do"], ["IN_PROGRESS", "In progress"], ["DONE", "Done"]];
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
@@ -64,6 +66,25 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onD
   const [tab, setTab] = useState("epics");
   const [creating, setCreating] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [stats, setStats] = useState(null); // task totals and the epics with a live agent
+  const [liveEpics, setLiveEpics] = useState({});
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(false);
+    window.addEventListener("click", close);
+    return () => window.removeEventListener("click", close);
+  }, [menu]);
+
+  useEffect(() => {
+    Promise.all([api.overview(), fetch(`${BRIDGE_HTTP}/sessions`).then((r) => r.json()).catch(() => [])]).then(([o, l]) => {
+      const keys = new Set(l.map((x) => x.key)), by = {};
+      o.sessions.forEach((x) => { if (x.project_id === projectId && keys.has(x.key)) by[x.epic_id] = (by[x.epic_id] || 0) + 1; });
+      setLiveEpics(by);
+      setStats(o.projects.find((x) => x.project_id === projectId) || { tasks: {}, epics: {} });
+    }).catch(() => {});
+  }, [projectId, version]);
 
   useEffect(() => {
     Promise.all([api.project(projectId), api.projectBoard(projectId, showArchived)])
@@ -73,15 +94,26 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onD
 
   const run = async (fn) => { try { onError(""); await fn(); } catch (e) { onError(e.message); } };
 
-  if (!project || !board) return <div className="empty">Loading…</div>;
+  if (!project || !board) return <div className="topbar project-top" style={{ minHeight: 143 }}><span className="skeleton" style={{ height: 24, width: 220 }} /></div>;
 
   return (
     <>
-      <div className="topbar">
-        <div>
+      <div className="topbar project-top">
+        <div className="project-head">
+          <div className="crumbs"><a href="#/">Projects</a> <span>›</span> <span>{project.name}</span></div>
           <h1>{project.name}</h1>
-          <div className="desc">
-            🗂 {project.repo.name} <code>{project.repo.path}</code> {project.description && `· ${project.description}`}
+          <div className="desc">{project.description || "No description."}</div>
+          <div className="project-meta">
+            <span className="badge" title={project.repo.path}>🗂 {project.repo.name}</span>
+            <span className="progress-block">
+              {stats ? <>
+                <TaskBar counts={stats.tasks} />
+                <span className="muted">{stats.tasks.DONE || 0}/{Object.values(stats.tasks).reduce((x, y) => x + y, 0)} tasks done · {(stats.epics.TODO || 0) + (stats.epics.IN_PROGRESS || 0)} open epics</span>
+              </> : <span className="skeleton" style={{ height: 16, width: 260 }} />}
+            </span>
+            {Object.values(liveEpics).reduce((x, y) => x + y, 0) > 0 && (
+              <span className="badge badge-active"><span className="live-dot on" /> {Object.values(liveEpics).reduce((x, y) => x + y, 0)} agents</span>
+            )}
           </div>
         </div>
         <div className="row">
@@ -90,11 +122,18 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onD
             <button className={`tab ${tab === "context" ? "active" : ""}`} onClick={() => setTab("context")}>Context</button>
             <button className={`tab ${tab === "skills" ? "active" : ""}`} onClick={() => setTab("skills")}>Skills</button>
           </div>
-          <button className="btn small danger" onClick={() => run(async () => {
-            if (!(await dialog.confirm(`Delete "${project.name}" with all its epics and tasks?`, { danger: true, confirmText: "Delete" }))) return;
-            await api.deleteProject(project.id);
-            onDeleted();
-          })}>Delete</button>
+          <div className="menu-wrap" onClick={(e) => e.stopPropagation()}>
+            <button className="icon-btn" title="More" onClick={() => setMenu(!menu)}>⋯</button>
+            {menu && (
+              <div className="menu">
+                <button className="menu-item danger" onClick={() => { setMenu(false); run(async () => {
+                  if (!(await dialog.confirm(`Delete "${project.name}" with all its epics and tasks?`, { danger: true, confirmText: "Delete" }))) return;
+                  await api.deleteProject(project.id);
+                  onDeleted();
+                }); }}>Delete project…</button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -105,11 +144,14 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onD
       ) : (
         <>
           {showArchived && <div className="archived-banner">📦 Archived epics — open one to restore it.</div>}
-          <KanbanBoard key={showArchived ? "archived" : "active"} columns={COLUMNS} data={board.columns}
+          <KanbanBoard emptyText={showArchived ? "No archived epics" : "No epics"} key={showArchived ? "archived" : "active"} columns={COLUMNS} data={board.columns}
             actions={<>
-              <button className={`btn small ${showArchived ? "active" : ""}`} onClick={() => setShowArchived(!showArchived)}>
-                {showArchived ? "← Back to active" : `📦 Archived${board.archived_count ? ` (${board.archived_count})` : ""}`}
-              </button>{" "}
+              <span className="segmented" role="tablist">
+                <button role="tab" aria-selected={!showArchived} className={!showArchived ? "on" : ""} onClick={() => setShowArchived(false)}>Active</button>
+                <button role="tab" aria-selected={showArchived} className={showArchived ? "on" : ""} onClick={() => setShowArchived(true)}>
+                  Archived{board.archived_count ? <span className="count">{board.archived_count}</span> : null}
+                </button>
+              </span>{" "}
               {!showArchived && <button className="btn primary" onClick={() => setCreating(true)}>+ New epic</button>}
             </>}
             onOpen={(epic) => onOpenEpic(epic.id)}
@@ -119,7 +161,8 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onD
               const total = Object.values(c).reduce((a, b) => a + b, 0);
               return (
                 <>
-                  <div className="title">{epic.title}</div>
+                  <div className="title">{liveEpics[epic.id] > 0 && <span className="live-dot on" title="Agent running" />} {epic.title}</div>
+                  {total > 0 && <TaskBar counts={c} className="thin" />}
                   <div className="meta">
                     <span className={`badge prio-${epic.priority}`}>{epic.priority}</span>
                     <span>{c.DONE || 0}/{total} tasks</span>

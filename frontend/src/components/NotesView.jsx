@@ -41,22 +41,26 @@ export default function NotesView({ epicId, version, onError }) {
 
   const shown = notes.filter((n) => filter === "all" || n.kind === filter).slice().reverse();
 
+  const count = (k) => (k === "all" ? notes.length : notes.filter((n) => n.kind === k).length);
+
   return (
-    <div className="page wide">
-      <p className="muted">Epic journal: what was decided, achieved or discarded. Agents see it in their context.</p>
-      <div className="note-form panel">
-        <AutoTextarea className="input" placeholder="Write a note (markdown)…" value={text}
+    <div className="page wide notes-layout">
+      <aside className="note-form panel">
+        <h4 style={{ margin: 0 }}>New entry</h4>
+        <span className="muted">What was decided, achieved or discarded. Agents see it in their context.</span>
+        <AutoTextarea className="input" placeholder="Write a note (markdown)…" value={text} minHeight={120} maxHeight={320}
           onChange={(e) => setText(e.target.value)} />
         <div className="row">
-          <select className="input" style={{ maxWidth: 180 }} value={kind} onChange={(e) => setKind(e.target.value)}>
+          <select className="input" style={{ maxWidth: 170 }} value={kind} onChange={(e) => setKind(e.target.value)}>
             {KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
           <button className="btn primary" onClick={add} disabled={!text.trim()}>Add note</button>
         </div>
-      </div>
+      </aside>
+      <section className="notes-list">
       <div className="chips" style={{ marginBottom: 12 }}>
         {[["all", "All"], ...KINDS].map(([k, l]) => (
-          <button key={k} className={`tab ${filter === k ? "active" : ""}`} onClick={() => setFilter(k)}>{l}</button>
+          <button key={k} className={`tab ${filter === k ? "active" : ""}`} onClick={() => setFilter(k)}>{l}{count(k) ? <span className="tab-count">{count(k)}</span> : null}</button>
         ))}
       </div>
       {shown.length === 0 && <p className="muted">No notes yet.</p>}
@@ -85,6 +89,7 @@ export default function NotesView({ epicId, version, onError }) {
           ) : <Markdown>{n.content}</Markdown>}
         </div>
       ))}
+      </section>
     </div>
   );
 }

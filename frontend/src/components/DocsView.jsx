@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import Markdown from "./Markdown.jsx";
+import MarkdownEditor from "./MarkdownEditor.jsx";
 import { dialog } from "./Dialog.jsx";
 
 // Epic documents (research, proposal, spec, design...) written by agents or humans.
@@ -23,6 +24,10 @@ export default function DocsView({ epic, projectId, version, onOpenEpic, onPlan,
     try { onError(""); const d = await api.doc(epicId, name); setCurrent({ name, content: d.content, saved: d.content, editing: false }); }
     catch (e) { onError(e.message); }
   };
+
+  const DOC_ORDER = ["proposal", "spec", "design"];
+  const sorted = [...docs].sort((a, b) => (DOC_ORDER.indexOf(a.name) + 1 || 99) - (DOC_ORDER.indexOf(b.name) + 1 || 99));
+  useEffect(() => { if (!current && sorted.length) open(sorted[0].name); }, [docs]); // open the first document by default
 
   const create = async () => {
     const name = await dialog.prompt("Document name (lowercase letters, digits, - or _):", "research-", { title: "New document", confirmText: "Create" });
@@ -70,47 +75,49 @@ export default function DocsView({ epic, projectId, version, onOpenEpic, onPlan,
   const dirty = current && current.content !== current.saved;
 
   return (
-    <div className="page wide">
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <p className="muted" style={{ margin: 0 }}>
-          Epic documents (research, proposal, spec, design…), rendered as markdown. Agents read and write them with <code>aw doc</code>.
-        </p>
+    <div className="page wide docs-layout">
+      <aside className="docs-list">
         <button className="btn small primary" onClick={create}>+ New document</button>
-      </div>
-      <div className="chips" style={{ margin: "12px 0" }}>
-        {docs.map((d) => (
-          <button key={d.name} className={`chip ${current && current.name === d.name ? "on" : ""}`}
-            title={`${d.size} B · ${d.updated_by}`} onClick={() => open(d.name)}>{d.name}</button>
+        {sorted.map((d) => (
+          <button key={d.name} className={`doc-item ${current && current.name === d.name ? "on" : ""}`}
+            title={`${d.size} B · ${d.updated_by}`} onClick={() => open(d.name)}>
+            <span>{d.name}</span><span className="muted">{d.updated_by}</span>
+          </button>
         ))}
-        {docs.length === 0 && !current && <span className="muted">No documents yet.</span>}
-      </div>
-      {current && (
-        <>
-          <div className="row" style={{ justifyContent: "space-between" }}>
-            <h4 style={{ margin: 0 }}>{current.name}{dirty ? " •" : ""}</h4>
-            <div className="seg">
-              <button className={current.editing ? "" : "on"} onClick={() => setCurrent({ ...current, editing: false })}>Read</button>
-              <button className={current.editing ? "on" : ""} onClick={() => setCurrent({ ...current, editing: true })}>Edit</button>
+        {current && current.isNew && <span className="doc-item on"><span>{current.name}</span><span className="muted">new</span></span>}
+        {docs.length === 0 && !current && <span className="muted">No documents yet. Agents write them with <code>aw doc</code>.</span>}
+      </aside>
+      <section className="docs-main">
+        {current ? (
+          <>
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <h4 style={{ margin: 0 }}>{current.name}{dirty ? " •" : ""}</h4>
+              <div className="seg">
+                <button className={current.editing ? "" : "on"} onClick={() => setCurrent({ ...current, editing: false })}>Read</button>
+                <button className={current.editing ? "on" : ""} onClick={() => setCurrent({ ...current, editing: true })}>Edit</button>
+              </div>
             </div>
-          </div>
-          {current.editing ? (
-            <textarea className="input tall" style={{ minHeight: 420, marginTop: 10 }} value={current.content}
-              onChange={(e) => setCurrent({ ...current, content: e.target.value })} />
-          ) : (
-            <div className="panel doc-read">
-              {current.content.trim() ? <Markdown>{current.content}</Markdown> : <span className="muted">Empty document.</span>}
+            <div style={{ marginTop: 10 }}>
+              {current.editing ? (
+                <MarkdownEditor value={current.content} minHeight={Math.max(380, window.innerHeight - 380)}
+                  onChange={(e) => setCurrent({ ...current, content: e.target.value })} />
+              ) : (
+                <div className="panel doc-read">
+                  {current.content.trim() ? <Markdown>{current.content}</Markdown> : <span className="muted">Empty document.</span>}
+                </div>
+              )}
             </div>
-          )}
-          <div className="row" style={{ marginTop: 10 }}>
-            {current.editing && <button className="btn primary" onClick={save} disabled={!dirty || !current.content.trim()}>Save</button>}
-            <button className="btn" onClick={() => onPlan(current.name)} disabled={dirty || current.isNew || !current.content.trim()}
-              title="Opens a Planner terminal in this epic that starts from this document (save your changes first)">🧭 Plan tasks from this document</button>
-            <button className="btn" onClick={startEpic} disabled={dirty || current.isNew || !current.content.trim()}
-              title="Creates an epic with this document as its starting point (save your changes first)">↗ Create epic from this document</button>
-            <button className="btn danger" style={{ marginLeft: "auto" }} onClick={remove}>Delete</button>
-          </div>
-        </>
-      )}
+            <div className="row" style={{ marginTop: 10 }}>
+              {current.editing && <button className="btn primary" onClick={save} disabled={!dirty || !current.content.trim()}>Save</button>}
+              <button className="btn" onClick={() => onPlan(current.name)} disabled={dirty || current.isNew || !current.content.trim()}
+                title="Opens a Planner terminal in this epic that starts from this document (save your changes first)">🧭 Plan tasks from this document</button>
+              <button className="btn" onClick={startEpic} disabled={dirty || current.isNew || !current.content.trim()}
+                title="Creates an epic with this document as its starting point (save your changes first)">↗ Create epic from this document</button>
+              <button className="btn danger" style={{ marginLeft: "auto" }} onClick={remove}>Delete</button>
+            </div>
+          </>
+        ) : <div className="empty">Select or create a document.</div>}
+      </section>
     {newEpic && (
         <div className="modal-bg" onClick={() => !newEpic.busy && setNewEpic(null)}>
           <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={createEpic}>
