@@ -148,6 +148,7 @@ def test_terminal_usage_per_account(client):
     assert accounts["alice"]["aic"] == 4.5 and accounts["alice"]["by_mode"] == {"planner": 4.5}
     assert accounts["alice"]["by_model"]["claude-sonnet-5.5"]["requests"] == 3
     assert accounts["bob"]["by_epic"][0]["aic"] == 1.25
+    assert accounts["bob"]["by_project"] == [{"project": "P", "aic": 1.25}]
     assert client.put("/api/terminal-usage", json={"sessions": [{"cli_session": a, "aic": -1}]}).status_code == 422
     assert client.put("/api/account-quota/alice", json={"used": 5700, "limit": 20000}).status_code == 204
     assert client.put("/api/account-quota/carol", json={"used": 1, "limit": 300}).status_code == 204  # no sessions yet

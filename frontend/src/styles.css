@@ -346,3 +346,29 @@ body::before {
 
 .terminal-bar .model-in { width: 150px; }
 .terminal-bar .credits-in { width: 80px; }
+
+/* Tools: usage cards and agent-mode table */
+.stats { display: flex; gap: 10px; flex-wrap: wrap; }
+.stat { background: var(--surface); border: 1px solid var(--hl-low); border-radius: 10px; padding: 8px 14px; min-width: 110px; }
+.stat-value { font-size: 20px; font-weight: 600; color: var(--foam); }
+.account-card { background: var(--surface); border: 1px solid var(--hl-low); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+.account-card.dim { opacity: 0.75; }
+.account-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.account-head .grow { flex: 1; }
+.avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--overlay); color: var(--iris); display: inline-flex; align-items: center; justify-content: center; font-weight: 600; }
+.badge-active { font-size: 11px; padding: 1px 8px; border-radius: 10px; background: var(--pine); color: var(--text); }
+.quota { margin-bottom: 12px; }
+.quota-head { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 13px; }
+.bar-track { display: inline-block; flex: 1; height: 6px; border-radius: 3px; background: var(--hl-med); overflow: hidden; }
+.bar-track.big { display: block; height: 10px; border-radius: 5px; margin-bottom: 4px; }
+.bar-fill { display: block; height: 100%; background: var(--iris); border-radius: inherit; }
+.breakdowns { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.breakdown-title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--subtle); margin-bottom: 6px; }
+.bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 13px; }
+.bar-label { width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-value { min-width: 60px; text-align: right; color: var(--subtle); }
+.mode-table { display: grid; grid-template-columns: 140px minmax(160px, 260px) 130px 110px auto; gap: 8px 10px; align-items: center; }
+.mode-table .input { width: 100%; }
+.skeleton { display: block; border-radius: 8px; background: linear-gradient(90deg, var(--overlay), var(--hl-med), var(--overlay)); background-size: 200% 100%; animation: skeleton 1.4s ease-in-out infinite; }
+@keyframes skeleton { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }

@@ -10,6 +10,8 @@ export default function ToolsView({ version, onError }) {
   const [mode, setMode] = useState("overwrite");
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState(null);
+  const [tab, setTab] = useState(localStorage.getItem("tools-tab") || "usage");
+  const pick = (t) => { setTab(t); localStorage.setItem("tools-tab", t); };
 
   const load = () => {
     Promise.all([api.skills(), api.guides()])
@@ -34,11 +36,16 @@ export default function ToolsView({ version, onError }) {
   return (
     <div className="page wide">
       <h2 style={{ margin: 0 }}>Tools</h2>
+      <div className="tabs" style={{ margin: "10px 0 14px" }}>
+        {[["usage", "Usage"], ["modes", "Agent modes"], ["backup", "Backup"]].map(([id, label]) => (
+          <button key={id} className={`tab ${tab === id ? "active" : ""}`} onClick={() => pick(id)}>{label}</button>
+        ))}
+      </div>
 
-      <UsagePanel onError={onError} />
-      <ModeSettings version={version} onError={onError} />
+      {tab === "usage" && <UsagePanel onError={onError} />}
+      {tab === "modes" && <ModeSettings version={version} onError={onError} />}
 
-      <div className="panel">
+      {tab === "backup" && <div className="panel">
         <h4>Backup</h4>
         <p className="muted">
           Skills and global guides live only in the database. Export them to a <code>.zip</code> and keep it somewhere
@@ -67,7 +74,7 @@ export default function ToolsView({ version, onError }) {
             {report.errors.map((m, i) => <div key={i} className="muted">⚠ {m}</div>)}
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

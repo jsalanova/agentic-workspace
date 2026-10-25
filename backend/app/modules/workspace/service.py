@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.modules.kanban.models import Epic, Task, TaskNote
+from app.modules.kanban.models import Epic, Project, Task, TaskNote
 from app.modules.kanban.service import Conflict, NotFound, epic_repos
 from app.modules.repos.models import Repo
 from app.modules.workspace import git, schemas
@@ -308,7 +308,8 @@ def put_account_quota(db: Session, account: str, data: schemas.AccountQuotaIn) -
 def usage_summary(db: Session) -> dict:
     """Agent usage per GitHub account: total, and broken down by mode, epic and model."""
     accounts: Dict[str, dict] = {}
-    titles = {e.id: e.title for e in db.scalars(select(Epic))}
+    epics = {e.id: e for e in db.scalars(select(Epic))}
+    projects = {p.id: p.name for p in db.scalars(select(Project))}
     for rec in db.scalars(select(TerminalSession)):
         a = accounts.setdefault(rec.account or "unknown", {"account": rec.account or "unknown", "aic": 0.0, "requests": 0,
                                                            "tokens": 0, "sessions": 0, "by_mode": {}, "by_epic": {}, "by_model": {}})
@@ -317,7 +318,8 @@ def usage_summary(db: Session) -> dict:
         a["tokens"] += rec.usage_tokens or 0
         a["sessions"] += 1
         a["by_mode"][rec.mode] = a["by_mode"].get(rec.mode, 0) + (rec.usage_aic or 0)
-        epic = a["by_epic"].setdefault(rec.epic_id, {"epic_id": rec.epic_id, "title": titles.get(rec.epic_id, ""), "aic": 0.0})
+        epic = a["by_epic"].setdefault(rec.epic_id, {"epic_id": rec.epic_id, "title": epics[rec.epic_id].title if rec.epic_id in epics else "", "aic": 0.0,
+                                                               "project": projects.get(epics[rec.epic_id].project_id, "") if rec.epic_id in epics else ""})
         epic["aic"] += rec.usage_aic or 0
         for model, m in (rec.usage_models or {}).items():
             t = a["by_model"].setdefault(model, {"requests": 0, "tokens": 0})
@@ -334,6 +336,10 @@ def usage_summary(db: Session) -> dict:
         a["aic"] = round(a["aic"], 2)
         a["by_mode"] = {k: round(v, 2) for k, v in a["by_mode"].items()}
         a["by_epic"] = sorted(({**e, "aic": round(e["aic"], 2)} for e in a["by_epic"].values()), key=lambda e: -e["aic"])
+        by_project: Dict[str, float] = {}
+        for e in a["by_epic"]:
+            by_project[e["project"]] = by_project.get(e["project"], 0) + e["aic"]
+        a["by_project"] = sorted(({"project": k, "aic": round(v, 2)} for k, v in by_project.items()), key=lambda p: -p["aic"])
         out.append(a)
     return {"accounts": sorted(out, key=lambda a: -a["aic"])}
 
