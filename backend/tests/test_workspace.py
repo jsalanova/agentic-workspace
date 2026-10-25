@@ -132,6 +132,30 @@ def test_terminal_session_model_options(client):
     assert client.post(url, json={**body, "max_credits": "-1"}).status_code == 422
 
 
+def test_terminal_usage_per_account(client):
+    p = mk_project(client, "P")
+    e = mk_epic(client, p)
+    url = "/api/epics/{}/terminal-sessions".format(e)
+    a, b = "0cb916db-26aa-40f2-86b5-1ba81b225fd2", "11111111-2222-3333-4444-555555555555"
+    base = {"key": "k1", "cli": "copilot", "mode": "planner"}
+    assert client.post(url, json={**base, "cli_session": a, "account": "alice"}).json()["account"] == "alice"
+    client.post(url, json={**base, "key": "k2", "mode": "executor", "cli_session": b, "account": "bob"})
+    client.post(url, json={**base, "cli_session": a})  # a reopen without account keeps the known one
+    usage = [{"cli_session": a, "aic": 4.5, "requests": 3, "tokens": 1000, "models": {"claude-sonnet-5.5": {"requests": 3, "tokens": 1000}}},
+             {"cli_session": b, "aic": 1.25, "requests": 1, "tokens": 200}, {"cli_session": "ffffffff-ffff", "aic": 9}]
+    assert client.put("/api/terminal-usage", json={"sessions": usage}).json() == {"updated": 2}
+    accounts = {x["account"]: x for x in client.get("/api/usage").json()["accounts"]}
+    assert accounts["alice"]["aic"] == 4.5 and accounts["alice"]["by_mode"] == {"planner": 4.5}
+    assert accounts["alice"]["by_model"]["claude-sonnet-5.5"]["requests"] == 3
+    assert accounts["bob"]["by_epic"][0]["aic"] == 1.25
+    assert client.put("/api/terminal-usage", json={"sessions": [{"cli_session": a, "aic": -1}]}).status_code == 422
+    assert client.put("/api/account-quota/alice", json={"used": 5700, "limit": 20000}).status_code == 204
+    assert client.put("/api/account-quota/carol", json={"used": 1, "limit": 300}).status_code == 204  # no sessions yet
+    accounts = {x["account"]: x for x in client.get("/api/usage").json()["accounts"]}
+    assert accounts["alice"]["quota"]["limit"] == 20000 and accounts["bob"]["quota"] is None and "carol" in accounts
+    assert client.put("/api/account-quota/alice", json={"used": 1, "limit": 0}).status_code == 422
+
+
 def test_mode_settings(client):
     rows = {r["mode"]: r for r in client.get("/api/mode-settings").json()}
     assert set(rows) == {"executor", "planner", "reviewer", "researcher"} and rows["planner"]["model"] is None

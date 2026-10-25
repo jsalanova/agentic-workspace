@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import ModeSettings from "./ModeSettings.jsx";
+import UsagePanel from "./UsagePanel.jsx";
 
 const summary = (r) => `${r.created} new · ${r.updated} updated · ${r.skipped} skipped`;
 
@@ -34,6 +35,7 @@ export default function ToolsView({ version, onError }) {
     <div className="page wide">
       <h2 style={{ margin: 0 }}>Tools</h2>
 
+      <UsagePanel onError={onError} />
       <ModeSettings version={version} onError={onError} />
 
       <div className="panel">

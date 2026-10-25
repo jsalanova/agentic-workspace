@@ -1,7 +1,7 @@
 from datetime import datetime
-from typing import List, Optional
+from typing import Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class RepoWorkspace(BaseModel):
@@ -75,6 +75,24 @@ class TerminalSessionIn(BaseModel):
     model: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9._:/-]{1,60}$")
     effort: Optional[str] = Field(None, pattern=r"^[a-z]{1,20}$")
     max_credits: Optional[str] = Field(None, pattern=r"^\d{1,6}(\.\d{1,2})?$")
+    account: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9_.@-]{1,100}$", description="GitHub login active in the CLI.")
+
+
+class TerminalUsageIn(BaseModel):
+    cli_session: str = Field(..., pattern=r"^[A-Za-z0-9-]{8,64}$")
+    aic: float = Field(0, ge=0)
+    requests: int = Field(0, ge=0)
+    tokens: int = Field(0, ge=0)
+    models: Dict[str, Dict[str, int]] = Field(default_factory=dict)
+
+
+class AccountQuotaIn(BaseModel):
+    used: int = Field(..., ge=0)
+    limit: int = Field(..., gt=0)
+
+
+class TerminalUsageBatch(BaseModel):
+    sessions: List[TerminalUsageIn] = Field(..., max_length=2000)
 
 
 class TerminalSessionOut(BaseModel):
@@ -90,8 +108,19 @@ class TerminalSessionOut(BaseModel):
     model: Optional[str] = None
     effort: Optional[str] = None
     max_credits: Optional[str] = None
+    account: Optional[str] = None
+    usage_aic: float = 0
+    usage_requests: int = 0
+    usage_tokens: int = 0
+    usage_models: Optional[Dict[str, Dict[str, int]]] = None
+    usage_at: Optional[datetime] = None
     created_at: datetime
     last_opened_at: datetime
+
+    @field_validator("usage_aic", "usage_requests", "usage_tokens", mode="before")
+    @classmethod
+    def _null_is_zero(cls, v):  # rows created before the usage columns existed hold NULL
+        return v or 0
 
 
 AGENT_MODES = ("executor", "planner", "reviewer", "researcher")

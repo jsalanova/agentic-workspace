@@ -173,6 +173,69 @@ def cli_session_exists(cli: str, sid: str) -> bool:
     return False
 
 
+def copilot_account() -> Optional[str]:
+    """GitHub login active in the Copilot CLI (what `/user` switches)."""
+    return copilot_accounts()["active"]
+
+
+def copilot_config() -> dict:
+    try:
+        text = (Path.home() / ".copilot" / "config.json").read_text()
+        return json.loads("\n".join(l for l in text.splitlines() if not l.lstrip().startswith("//")))
+    except Exception:
+        return {}
+
+
+LOGIN_RE = re.compile(r"^[A-Za-z0-9_.@-]{1,100}$")
+
+
+def copilot_accounts() -> dict:
+    """Accounts signed in to the Copilot CLI (what `/user list` shows) and the active one."""
+    cfg = copilot_config()
+    logins = [u.get("login") for u in cfg.get("loggedInUsers") or [] if (u.get("host") or "").endswith("github.com")]
+    active = (cfg.get("lastLoggedInUser") or {}).get("login")
+    logins = [l for l in dict.fromkeys(logins) if isinstance(l, str) and LOGIN_RE.match(l)]
+    return {"accounts": logins, "active": active if active in logins else None}
+
+
+def force_active_account(login: str) -> None:
+    """Last-resort repair of the CLI's active account if the in-CLI switch back did not stick."""
+    path = Path.home() / ".copilot" / "config.json"
+    text = path.read_text()
+    new = re.sub(r'("lastLoggedInUser": \{[^}]*?"login": ")[^"]*(")', lambda m: m.group(1) + login + m.group(2), text, count=1)
+    if new != text:
+        path.write_text(new)
+
+
+def read_copilot_usage(sid: str) -> Optional[dict]:
+    """AI credits, requests and tokens of a Copilot conversation, from its session log.
+
+    The log keeps a running credit total (`totalNanoAiu`) that survives resumes, so the last one wins;
+    requests and tokens are summed per model from the per-call records."""
+    path = Path.home() / ".copilot" / "session-state" / sid / "events.jsonl"
+    if not path.is_file():
+        return None
+    nano, models = 0, {}
+    with path.open(errors="replace") as f:
+        for line in f:
+            if '"session.usage_record"' in line[:60]:
+                try:
+                    u = json.loads(line)["data"]["usage"]
+                except (ValueError, KeyError, TypeError):
+                    continue
+                m = models.setdefault(str(u.get("model") or "unknown")[:60], {"requests": 0, "tokens": 0})
+                m["requests"] += 1
+                m["tokens"] += int(u.get("inputTokens") or 0) + int(u.get("outputTokens") or 0)
+            elif '"session.usage_checkpoint"' in line[:60] or '"session.shutdown"' in line[:60]:
+                try:
+                    d = json.loads(line)["data"]
+                except (ValueError, KeyError, TypeError):
+                    continue
+                nano = (d.get("accountingSnapshot") or d).get("totalNanoAiu", nano) or nano
+    return {"aic": nano / 1e9, "requests": sum(m["requests"] for m in models.values()),
+            "tokens": sum(m["tokens"] for m in models.values()), "models": models}
+
+
 def bootstrap_prompt(epic_id: int, title: str, mode: str = "executor", focus: str = "") -> str:
     """Re-read from host/prompts/<mode>.md on every session: editing the prompt does not require restarting the bridge."""
     text = (PROMPTS_DIR / f"{mode}.md").read_text(encoding="utf-8")
@@ -283,9 +346,16 @@ def parse_copilot_models(screen: str) -> List[dict]:
     return out
 
 
-async def read_copilot_models(binary: str) -> List[dict]:
-    """Opens Copilot in a throwaway tmux session, runs /model (no LLM call) and reads the list from the screen."""
+USER_ROW = re.compile(r"^\s*(❯)?\s*\d+\.\s+(\S+)\s+—")
+
+
+async def copilot_screen(binary: str, command: str, ready: str, account: Optional[str] = None) -> str:
+    """Runs a slash command in a throwaway Copilot session (no LLM call) and returns the screen once `ready` shows up.
+
+    With `account`, the CLI is switched to that GitHub account first and back afterwards. The switch is global
+    (it rewrites the CLI's active account), so the original account is verified and repaired at the end."""
     name, target = "probe-models", "=probe-models:"
+    original = copilot_account()
     tmux_kill(name)
     create = ["start-server"]
     for opt in TMUX_SETUP:
@@ -306,6 +376,31 @@ async def read_copilot_models(binary: str) -> List[dict]:
             await asyncio.sleep(0.25)
         return False
 
+    async def run(text: str) -> None:
+        tmux_run("send-keys", "-t", target, "-l", text)
+        await asyncio.sleep(0.5)
+        tmux_run("send-keys", "-t", target, "Enter")
+
+    async def switch_to(login: str) -> None:
+        await run("/user switch")
+        if not await wait_for("Switch User:", 10):
+            raise RuntimeError("Could not open the account picker")
+        await asyncio.sleep(0.3)
+        rows = [m for m in map(USER_ROW.match, (await screen()).split("Switch User:")[-1].splitlines()) if m]
+        names = [m.group(2) for m in rows]
+        if login not in names:
+            raise RuntimeError(f"Account {login} is not in the CLI's account list")
+        cur = next((i for i, m in enumerate(rows) if m.group(1)), 0)
+        step = names.index(login) - cur
+        for _ in range(abs(step)):
+            tmux_run("send-keys", "-t", target, "Down" if step > 0 else "Up")
+            await asyncio.sleep(0.2)
+        tmux_run("send-keys", "-t", target, "Enter")
+        if not await wait_for(f"Switched to {login}", 15):
+            raise RuntimeError(f"Could not switch to {login}")
+        await asyncio.sleep(1)
+
+    switched = False
     try:
         if not await wait_for("❯", 25):
             raise RuntimeError("Copilot did not start in time")
@@ -313,18 +408,43 @@ async def read_copilot_models(binary: str) -> List[dict]:
         if "remember this folder" in await screen():
             tmux_run("send-keys", "-t", target, "Enter")  # trust this folder for the probe only
             await asyncio.sleep(3)
-        tmux_run("send-keys", "-t", target, "-l", "/model")
-        await asyncio.sleep(0.5)
-        tmux_run("send-keys", "-t", target, "Enter")
-        if not await wait_for("Search models", 15):
-            raise RuntimeError("Could not open the /model list")
-        await asyncio.sleep(0.5)
-        models = parse_copilot_models(await screen())
+        if account and account != original:
+            switched = True
+            await switch_to(account)
+        await run(command)
+        if not await wait_for(ready, 15):
+            raise RuntimeError(f"Could not read the output of {command}")
+        await asyncio.sleep(0.7)
+        return await screen()
     finally:
+        if switched and original:
+            try:
+                await switch_to(original)
+            except Exception:
+                pass
+            if copilot_account() != original:
+                force_active_account(original)
         tmux_kill(name)
+
+
+async def read_copilot_models(binary: str) -> List[dict]:
+    """Reads the list of models from the /model screen."""
+    models = parse_copilot_models(await copilot_screen(binary, "/model", "Search models"))
     if len(models) < 2:
         raise RuntimeError("No models found on the /model screen (did the CLI's layout change?)")
     return models
+
+
+PLAN_RE = re.compile(r"([\d,]+)\s*/\s*([\d,]+)\s*AIC")
+
+
+def parse_copilot_plan(screen: str) -> Optional[dict]:
+    """`5,700 / 20,000 AIC` on the /usage screen: credits used and the plan's limit for the active account."""
+    m = PLAN_RE.search(screen)
+    if not m:
+        return None
+    used, limit = int(m.group(1).replace(",", "")), int(m.group(2).replace(",", ""))
+    return {"used": used, "limit": limit} if limit > 0 else None
 
 
 @app.post("/models/sync/{cli}", dependencies=[Depends(check_origin)])
@@ -345,6 +465,46 @@ async def sync_models(cli: str):
     except Exception as e:
         raise HTTPException(502, f"Could not save the models: {e}")
     return {"cli": cli, "count": len(models)}
+
+
+@app.get("/accounts", dependencies=[Depends(check_origin)])
+def accounts():
+    """GitHub accounts signed in to the Copilot CLI on this Mac (`/user list`) and the active one."""
+    return copilot_accounts()
+
+
+@app.post("/usage/sync", dependencies=[Depends(check_origin)])
+async def sync_usage(others: bool = False):
+    """Reads the usage of every registered Copilot session from its log and stores it in the workspace."""
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            r = await client.get(f"{API}/api/terminal-sessions", params={"cli": "copilot"})
+            r.raise_for_status()
+            records = r.json()
+            usage = []
+            for rec in records:
+                if UUID_RE.match(rec["cli_session"]):
+                    u = await asyncio.to_thread(read_copilot_usage, rec["cli_session"])
+                    if u:
+                        usage.append({"cli_session": rec["cli_session"], **u})
+            r = await client.put(f"{API}/api/terminal-usage", json={"sessions": usage})
+            r.raise_for_status()
+    except Exception as e:
+        raise HTTPException(502, f"Could not sync the usage: {e}")
+    quotas, info = {}, copilot_accounts()
+    binary = shutil.which(CLIS["copilot"])
+    wanted = sorted((a for a in info["accounts"] if a == info["active"] or others), key=lambda a: a != info["active"]) if info["active"] else []
+    if wanted and binary and TMUX:
+        async with httpx.AsyncClient(timeout=10) as client:
+            for login in wanted:  # the active account first: it needs no switching
+                try:
+                    q = parse_copilot_plan(await copilot_screen(binary, "/usage", "AI Credits", account=login))
+                    if q:
+                        (await client.put(f"{API}/api/account-quota/{login}", json=q)).raise_for_status()
+                        quotas[login] = q
+                except Exception:
+                    pass  # the quota is a bonus; the per-session usage above is already stored
+    return {"sessions": len(usage), "active": info["active"], "quotas": quotas}
 
 
 @app.on_event("shutdown")
@@ -469,7 +629,8 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
                     await client.post(f"{API}/api/epics/{epic}/terminal-sessions", json={
                         "key": session, "cli_session": cli_session, "cli": cli, "mode": mode, "focus": focus,
                         "title": title[:300] or data["title"],
-                        "model": model or None, "effort": effort or None, "max_credits": credits or None})
+                        "model": model or None, "effort": effort or None, "max_credits": credits or None,
+                        "account": copilot_account() if cli == "copilot" else None})
             except Exception:
                 pass  # the registry only powers "reopen"; never block the terminal because of it
 

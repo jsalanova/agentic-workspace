@@ -1,3 +1,4 @@
+import re
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -94,6 +95,12 @@ def list_terminal_sessions(epic_id: int, db: Session = Depends(get_db)):
     return service.list_terminal_sessions(db, _call(kanban.get_epic, db, epic_id))
 
 
+@router.get("/terminal-sessions", response_model=List[schemas.TerminalSessionOut], tags=["terminals"],
+            summary="Every registered terminal session (all epics)")
+def list_all_terminal_sessions(cli: Optional[str] = Query(None), db: Session = Depends(get_db)):
+    return service.list_all_terminal_sessions(db, cli)
+
+
 @router.get("/terminal-sessions/by-key/{key}", response_model=schemas.TerminalSessionOut, tags=["terminals"],
             summary="Latest terminal session registered under a tmux key")
 def terminal_session_by_key(key: str, db: Session = Depends(get_db)):
@@ -104,6 +111,26 @@ def terminal_session_by_key(key: str, db: Session = Depends(get_db)):
             summary="One registered terminal session")
 def get_terminal_session(session_id: int, db: Session = Depends(get_db)):
     return _call(service.get_terminal_session, db, session_id)
+
+
+@router.put("/terminal-usage", tags=["terminals"], response_model=dict,
+            summary="Store the AI-credit usage of terminal sessions (called by the bridge after reading the CLI's logs)")
+def put_terminal_usage(body: schemas.TerminalUsageBatch, db: Session = Depends(get_db)):
+    return {"updated": service.put_terminal_usage(db, body)}
+
+
+@router.put("/account-quota/{account}", status_code=204, tags=["terminals"],
+            summary="Store the plan credits of a GitHub account (called by the bridge after reading /usage)")
+def put_account_quota(account: str, body: schemas.AccountQuotaIn, db: Session = Depends(get_db)):
+    if not re.match(r"^[A-Za-z0-9_.@-]{1,100}$", account):
+        raise HTTPException(422, "Invalid account")
+    service.put_account_quota(db, account, body)
+
+
+@router.get("/usage", tags=["terminals"], response_model=dict,
+            summary="Agent usage (AI credits, requests, tokens) per GitHub account")
+def get_usage(db: Session = Depends(get_db)):
+    return service.usage_summary(db)
 
 
 @router.delete("/terminal-sessions/{session_id}", status_code=204, tags=["terminals"],

@@ -12,7 +12,7 @@ from app.modules.kanban.models import Epic, Task, TaskNote
 from app.modules.kanban.service import Conflict, NotFound, epic_repos
 from app.modules.repos.models import Repo
 from app.modules.workspace import git, schemas
-from app.modules.workspace.models import CommandRun, EpicBranch, ModeSetting, ModelOption, TerminalSession
+from app.modules.workspace.models import AccountQuota, CommandRun, EpicBranch, ModeSetting, ModelOption, TerminalSession
 from app.modules.workspace.runner import run
 
 _locks: Dict[str, threading.Lock] = {}
@@ -246,6 +246,7 @@ def register_terminal_session(db: Session, epic: Epic, data: schemas.TerminalSes
     rec.key, rec.cli, rec.mode, rec.focus = data.key, data.cli, data.mode, data.focus
     rec.title = data.title or rec.title or epic.title
     rec.model, rec.effort, rec.max_credits = data.model, data.effort, data.max_credits
+    rec.account = data.account or rec.account
     rec.last_opened_at = func.now()
     db.commit()
     db.refresh(rec)
@@ -255,6 +256,11 @@ def register_terminal_session(db: Session, epic: Epic, data: schemas.TerminalSes
 def list_terminal_sessions(db: Session, epic: Epic) -> List[TerminalSession]:
     return list(db.scalars(select(TerminalSession).where(TerminalSession.epic_id == epic.id)
                            .order_by(TerminalSession.last_opened_at.desc(), TerminalSession.id.desc())))
+
+
+def list_all_terminal_sessions(db: Session, cli: Optional[str] = None) -> List[TerminalSession]:
+    q = select(TerminalSession).order_by(TerminalSession.id)
+    return list(db.scalars(q.where(TerminalSession.cli == cli) if cli else q))
 
 
 def terminal_session_by_key(db: Session, key: str) -> TerminalSession:
@@ -277,6 +283,59 @@ def delete_terminal_session(db: Session, session_id: int) -> None:
         raise NotFound("Terminal session {} not found".format(session_id))
     db.delete(rec)
     db.commit()
+
+
+def put_terminal_usage(db: Session, batch: schemas.TerminalUsageBatch) -> int:
+    """Stores the usage the bridge read from the CLI's session logs; unknown sessions are ignored."""
+    by_id = {u.cli_session: u for u in batch.sessions}
+    n = 0
+    for rec in db.scalars(select(TerminalSession).where(TerminalSession.cli_session.in_(list(by_id)))):
+        u = by_id[rec.cli_session]
+        rec.usage_aic, rec.usage_requests, rec.usage_tokens = round(u.aic, 3), u.requests, u.tokens
+        rec.usage_models, rec.usage_at = u.models, func.now()
+        n += 1
+    db.commit()
+    return n
+
+
+def put_account_quota(db: Session, account: str, data: schemas.AccountQuotaIn) -> None:
+    rec = db.get(AccountQuota, account) or AccountQuota(account=account)
+    rec.used, rec.limit, rec.synced_at = data.used, data.limit, func.now()
+    db.add(rec)
+    db.commit()
+
+
+def usage_summary(db: Session) -> dict:
+    """Agent usage per GitHub account: total, and broken down by mode, epic and model."""
+    accounts: Dict[str, dict] = {}
+    titles = {e.id: e.title for e in db.scalars(select(Epic))}
+    for rec in db.scalars(select(TerminalSession)):
+        a = accounts.setdefault(rec.account or "unknown", {"account": rec.account or "unknown", "aic": 0.0, "requests": 0,
+                                                           "tokens": 0, "sessions": 0, "by_mode": {}, "by_epic": {}, "by_model": {}})
+        a["aic"] += rec.usage_aic or 0
+        a["requests"] += rec.usage_requests or 0
+        a["tokens"] += rec.usage_tokens or 0
+        a["sessions"] += 1
+        a["by_mode"][rec.mode] = a["by_mode"].get(rec.mode, 0) + (rec.usage_aic or 0)
+        epic = a["by_epic"].setdefault(rec.epic_id, {"epic_id": rec.epic_id, "title": titles.get(rec.epic_id, ""), "aic": 0.0})
+        epic["aic"] += rec.usage_aic or 0
+        for model, m in (rec.usage_models or {}).items():
+            t = a["by_model"].setdefault(model, {"requests": 0, "tokens": 0})
+            t["requests"] += m.get("requests", 0)
+            t["tokens"] += m.get("tokens", 0)
+    for q in db.scalars(select(AccountQuota)):
+        accounts.setdefault(q.account, {"account": q.account, "aic": 0.0, "requests": 0, "tokens": 0, "sessions": 0,
+                                        "by_mode": {}, "by_epic": {}, "by_model": {}})
+    quotas = {q.account: q for q in db.scalars(select(AccountQuota))}
+    out = []
+    for a in accounts.values():
+        q = quotas.get(a["account"])
+        a["quota"] = {"used": q.used, "limit": q.limit, "synced_at": q.synced_at.isoformat()} if q else None
+        a["aic"] = round(a["aic"], 2)
+        a["by_mode"] = {k: round(v, 2) for k, v in a["by_mode"].items()}
+        a["by_epic"] = sorted(({**e, "aic": round(e["aic"], 2)} for e in a["by_epic"].values()), key=lambda e: -e["aic"])
+        out.append(a)
+    return {"accounts": sorted(out, key=lambda a: -a["aic"])}
 
 
 # ---------- Mode settings ----------

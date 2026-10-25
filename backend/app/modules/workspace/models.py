@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -34,6 +34,12 @@ class TerminalSession(Base):
     model: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)  # NULL = the CLI's default
     effort: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     max_credits: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    account: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, index=True)  # GitHub login active when it was opened
+    usage_aic: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")  # AI credits, read from the CLI's session log
+    usage_requests: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    usage_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # input + output
+    usage_models: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # model -> {requests, tokens}
+    usage_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     last_opened_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
@@ -47,6 +53,17 @@ class ModeSetting(Base):
     model: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
     effort: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     max_credits: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+
+
+class AccountQuota(Base):
+    """Plan credits of a GitHub account, as last read from the Copilot CLI's /usage screen."""
+
+    __tablename__ = "account_quotas"
+
+    account: Mapped[str] = mapped_column(String(100), primary_key=True)
+    used: Mapped[int] = mapped_column(Integer)
+    limit: Mapped[int] = mapped_column(Integer)
+    synced_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
 class ModelOption(Base):

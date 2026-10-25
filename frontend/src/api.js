@@ -43,6 +43,7 @@ export const api = {
   epicBoard: (id) => request("GET", `/api/epics/${id}/board`),
   terminalSessions: (eid) => request("GET", `/api/epics/${eid}/terminal-sessions`),
   deleteTerminalSession: (id) => request("DELETE", `/api/terminal-sessions/${id}`),
+  usage: () => request("GET", "/api/usage"),
   modelCatalog: () => request("GET", "/api/model-catalog"),
   modeSettings: () => request("GET", "/api/mode-settings"),
   setModeSetting: (mode, b) => request("PUT", `/api/mode-settings/${mode}`, b),
