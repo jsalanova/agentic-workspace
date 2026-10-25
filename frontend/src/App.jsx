@@ -80,6 +80,16 @@ function NewProject({ repos, onClose, onCreated, onError }) {
   );
 }
 
+function NavItem({ collapsed, active, icon, label, onClick, trailing }) {
+  return (
+    <button className={`btn nav-item ${collapsed ? "icon-only" : ""} ${active ? "active" : ""}`} onClick={onClick} title={label}>
+      <Icon name={icon} />
+      {!collapsed && <span className="nav-text">{label}</span>}
+      {!collapsed && trailing}
+    </button>
+  );
+}
+
 export default function App() {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
   const [projects, setProjects] = useState([]);
@@ -105,6 +115,20 @@ export default function App() {
       setTerms((ts) => ts.filter((t) => keys.has(t.id)));
     }).catch(() => {});
   }, []);
+  const [version, setVersion] = useState(0); // bumped on every SSE event so views refetch
+  const [running, setRunning] = useState({}); // project id -> live agent sessions
+  const [planPct, setPlanPct] = useState(null);
+  useEffect(() => {
+    Promise.all([api.overview(), fetch(`${BRIDGE_HTTP}/sessions`).then((r) => r.json()).catch(() => [])]).then(([o, l]) => {
+      const keys = new Set(l.map((x) => x.key)), by = {};
+      o.sessions.forEach((x) => { if (keys.has(x.key)) by[x.project_id] = (by[x.project_id] || 0) + 1; });
+      setRunning(by);
+    }).catch(() => {});
+    Promise.all([api.usage(), fetch(`${BRIDGE_HTTP}/accounts`).then((r) => r.json()).catch(() => ({}))]).then(([u, acc]) => {
+      const a = u.accounts.find((x) => x.account === acc.active && x.quota) || u.accounts.find((x) => x.quota);
+      setPlanPct(a ? Math.round((a.quota.used / a.quota.limit) * 100) : null);
+    }).catch(() => {});
+  }, [version]);
   const [dockOpen, setDockOpen] = useState(true);
   const [dockHeight, setDockHeight] = useState(() => Math.max(320, Number(localStorage.getItem("dockHeight")) || 520));
   // `focus` is the name of an epic document the session starts from (planner only); it always opens a new session.
@@ -151,7 +175,6 @@ export default function App() {
       { duration: 550, easing: "ease-in-out", pseudoElement: "::view-transition-new(root)" },
     )).catch(() => {});
   };
-  const [version, setVersion] = useState(0); // bumped on every SSE event so views refetch
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -216,27 +239,25 @@ export default function App() {
             </button>
           </div>
         </div>
-        <button className={`btn ${collapsed ? "icon-only" : ""} ${route.page === "home" ? "active" : ""}`}
-          onClick={() => go("/")} title="Home">
-          {collapsed ? <Icon name="home" /> : "Home"}
-        </button>
-        <button className={collapsed ? "btn primary icon-only" : "btn primary"} onClick={() => setCreating(true)} title="New project">
-          {collapsed ? <Icon name="plus" /> : "+ New project"}
-        </button>
+        <NavItem collapsed={collapsed} active={route.page === "home"} icon="home" label="Home" onClick={() => go("/")} />
+        <div className="nav-section">
+          {!collapsed && <span>Projects</span>}
+          <button className="icon-btn" onClick={() => setCreating(true)} title="New project"><Icon name="plus" size={16} /></button>
+        </div>
         <div className="project-list">
           <AnimatePresence initial={false}>
-            {projects.map((p) => (
+            {[...projects].sort((x, y) => (x.status === "ARCHIVED") - (y.status === "ARCHIVED")).map((p) => (
               <motion.div key={p.id} title={`${p.name} · ${p.repo.name}`}
                 className={`project-item ${p.id === route.projectId ? "active" : ""} ${p.status === "ARCHIVED" ? "archived" : ""}`}
                 layout initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }}
                 whileHover={{ x: collapsed ? 0 : 3 }} whileTap={{ scale: 0.98 }}
                 onClick={() => go(`/project/${p.id}`)}>
                 {collapsed ? (
-                  <span className="avatar">{p.name.charAt(0).toUpperCase()}</span>
+                  <span className="avatar">{p.name.charAt(0).toUpperCase()}{running[p.id] > 0 && <span className="live-dot on avatar-dot" />}</span>
                 ) : (
                   <>
-                    <span>{p.name}</span>
-                    <span className="badge">{p.repo.name}</span>
+                    <span className="project-name">{p.name}</span>
+                    {running[p.id] > 0 ? <span className="live-dot on" title={`${running[p.id]} agent(s) running`} /> : null}
                   </>
                 )}
               </motion.div>
@@ -244,26 +265,14 @@ export default function App() {
           </AnimatePresence>
         </div>
         <div className="sidebar-footer">
-          <button className={`btn ${collapsed ? "icon-only" : ""} ${route.page === "repos" ? "active" : ""}`}
-            onClick={() => go("/repos")} title="Repositories">
-            {collapsed ? <Icon name="repo" /> : "Repositories"}
-          </button>
-          <button className={`btn ${collapsed ? "icon-only" : ""} ${route.page === "skills" ? "active" : ""}`}
-            onClick={() => go("/skills")} title="Skills">
-            {collapsed ? <Icon name="skills" /> : "Skills"}
-          </button>
-          <button className={`btn ${collapsed ? "icon-only" : ""} ${route.page === "knowledge" ? "active" : ""}`}
-            onClick={() => go("/knowledge")} title="Knowledge">
-            {collapsed ? <Icon name="knowledge" /> : "Knowledge"}
-          </button>
-          <button className={`btn ${collapsed ? "icon-only" : ""} ${route.page === "context" ? "active" : ""}`}
-            onClick={() => go("/context")} title="Global context">
-            {collapsed ? <Icon name="book" /> : "Global context"}
-          </button>
-          <button className={`btn ${collapsed ? "icon-only" : ""} ${route.page === "tools" ? "active" : ""}`}
-            onClick={() => go("/tools")} title="Tools">
-            {collapsed ? <Icon name="tools" /> : "Tools"}
-          </button>
+          {!collapsed && <span className="nav-label">Library</span>}
+          <NavItem collapsed={collapsed} active={route.page === "skills"} icon="skills" label="Skills" onClick={() => go("/skills")} />
+          <NavItem collapsed={collapsed} active={route.page === "knowledge"} icon="knowledge" label="Knowledge" onClick={() => go("/knowledge")} />
+          <NavItem collapsed={collapsed} active={route.page === "context"} icon="book" label="Global context" onClick={() => go("/context")} />
+          {!collapsed && <span className="nav-label">System</span>}
+          <NavItem collapsed={collapsed} active={route.page === "repos"} icon="repo" label="Repositories" onClick={() => go("/repos")} />
+          <NavItem collapsed={collapsed} active={route.page === "tools"} icon="tools" label="Tools" onClick={() => go("/tools")}
+            trailing={planPct != null && <span className={`badge plan ${planPct >= 90 ? "hot" : planPct >= 70 ? "warm" : ""}`} title="Share of the Copilot plan used">{planPct}%</span>} />
         </div>
       </aside>
 

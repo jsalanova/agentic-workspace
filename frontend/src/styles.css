@@ -392,3 +392,18 @@ body::before {
 @media (prefers-reduced-motion: reduce) { .live-dot.on { animation: none; } .continue-chip, .continue-chip:hover { transition: none; transform: none; } }
 .continue-empty { display: flex; align-items: center; justify-content: center; height: 50px; font-size: 13px; }
 .continue-row { min-height: 68px; }
+
+/* Sidebar navigation */
+.nav-item { display: flex; align-items: center; gap: 10px; text-align: left; }
+.nav-item .nav-text { flex: 1; white-space: nowrap; }
+.nav-item.icon-only { justify-content: center; }
+.nav-section, .nav-label { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.nav-section { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; min-height: 24px; }
+.sidebar.collapsed .nav-section { justify-content: center; }
+.nav-label { margin: 6px 2px 0; }
+.project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar { position: relative; }
+.avatar-dot { position: absolute; right: -2px; bottom: -2px; }
+.badge.plan { background: var(--hl-med); }
+.badge.plan.warm { color: var(--gold); }
+.badge.plan.hot { color: var(--love); }
