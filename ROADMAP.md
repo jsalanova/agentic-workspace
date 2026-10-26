@@ -6,7 +6,11 @@ Estado: repos → proyectos → épicas → tareas, kanban, git/verificación, U
 
 Hecho (sin commit): lector markdown de docs, "Plan tasks from this document", pestaña Notes (diario de la épica, visible en `aw context`) filtro de texto en los kanbans y archivado de épicas (ocultas del tablero; botón "📦 Archived" para verlas y "Unarchive" en la épica).
 
-Siguiente candidato: validar con un agente real (ver TODO).
+Hecho (con commit): rediseño de UI (home con progreso y «Continue», sidebar con secciones, páginas de proyecto y épica con cabecera/progreso/editor markdown, Skills y Knowledge con rejilla y guías agrupadas, modal de skill con lector/editor), CLS controlado con skeletons y cuota del plan en vivo desde los logs de Copilot.
+
+Ahora: validación end-to-end con un agente real (ver TODO). Probado: creación de tareas y ejecución OK; falta probar el Reviewer.
+
+Ideas de futuro: ver «Backlog de ideas» al final.
 
 ## TODO (pendiente, sin orden estricto)
 
@@ -54,3 +58,46 @@ Siguiente candidato: validar con un agente real (ver TODO).
 - Hecho: rama git configurable por epic (`branch_name`).
 - Hecho: modelo/esfuerzo/créditos máximos por sesión y valores por defecto por modo (Tools → Agent modes). La lista de modelos se sincroniza bajo demanda leyendo `/model` de Copilot (botón Sync; frágil si cambia la TUI). Claude usa alias (opus, sonnet, haiku): no está instalado aquí. Hecho: uso por cuenta de GitHub (la activa en `/user`) en Tools → Usage by account: créditos (AIC), requests y tokens por sesión, leídos del `events.jsonl` de Copilot. Cuota del plan (usados/límite AIC) leída de `/usage` para la cuenta activa. Las cuentas se autodetectan (`/user list`); el botón "Read all accounts" cambia brevemente de cuenta en el CLI para leer la cuota de cada una y vuelve a la original. Pendiente: el uso de Claude.
 - Pendiente: mostrar los documentos de la épica (proposal/spec/design) en el drawer de tareas y que `aw-tasks` cite REQ/escenarios.
+
+## Backlog de ideas (análisis de producto, por valor)
+
+### 1. Cerrar el bucle del agente
+- Validación end-to-end: Planner → Executor → Reviewer (en curso; falta el Reviewer). Medir qué falla antes de añadir más.
+- Vincular sesión de terminal ↔ tarea, con coste (AIC) por tarea y por épica.
+- Quality gate visible en el drawer de tarea: resultado de `aw verify`, notas de «Design check», guías consultadas; opcionalmente bloquear `aw review` si falta la nota.
+- Documentos de épica (proposal/spec/design) en el drawer y `aw-tasks` citando REQ/escenarios.
+- Trazabilidad requisito → tarea → commit → test.
+- Review en la UI: diff por tarea, comentarios, Approve / Request changes que devuelvan feedback al agente.
+
+### 2. Workflow y Kanban
+- Dependencias entre tareas (grafo, bloqueos, cola «ready»).
+- Filtros por prioridad/asignado, DONE colapsado por defecto, vista lista/tabla, WIP limits.
+- Plantillas de épica (feature, bugfix, refactor, spike) con tareas y skills predefinidas.
+- Métricas: tiempo por columna, lead time, tasa de rechazo en review, burndown.
+- Ejecución en paralelo con git worktrees por tarea/épica.
+
+### 3. Git y entrega
+- PR automática con `gh` desde la épica (descripción a partir de proposal y notas).
+- Pestaña Git mejorada (diff, log, estado); estado de CI y reacción a fallos; changelog por épica.
+
+### 4. Conocimiento (RAG)
+- Indexar ADRs, convenciones de los repos y código (símbolos, README).
+- Retro por épica que proponga guías nuevas (con aprobación humana).
+- Analítica de uso de guías para podar; vista previa lateral y `MarkdownEditor` en el modal de guías.
+- Versionado de skills y guías (diff e historial); más temas (accesibilidad, i18n, React, Docker).
+
+### 5. Plataforma y UX
+- `⌘K` búsqueda y comandos globales; breadcrumb y deep links en Epic › Task.
+- Notificaciones del sistema (terminó vs pide input); feed de actividad por proyecto.
+- Atajos de teclado y accesibilidad; tema claro (Rosé Pine Dawn); componentes de React Bits.
+
+### 6. Multi-agente y uso
+- Uso y modelos de Claude; alertas de AIC al 80 % y topes por proyecto/épica/sesión.
+- Reasignar sesiones `unknown` al usuario actual; comparar agentes/modelos sobre la misma tarea.
+
+### 7. Seguridad y operaciones
+- Contenedor sin root, monorepo de solo lectura salvo git, restringir `verify_command`, confirmaciones destructivas.
+- Audit log de comandos y denies del agente; backups programados.
+- Tests E2E (Playwright) y job de CLS/regresión visual.
+
+Orden recomendado: 1) validación real, 2) tarea↔sesión↔coste + drawer con verify/notas/diff, 3) worktrees + PR automática, 4) indexar ADRs/convenciones, 5) `⌘K`.
