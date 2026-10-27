@@ -108,8 +108,14 @@ def skills_hint(path):
         print(f"  - {s['name']}: {s['description']}")
 
 
+COMMIT_RULE = ("\nCOMMIT RULE (overrides any skill or prompt step): do NOT commit (`aw commit` or git) "
+               "unless the human explicitly asks you to. Leave the changes uncommitted, "
+               "record them with `aw note` and move the task to review.")
+
+
 def cmd_context(_):
     print(call("GET", f"/api/epics/{epic_id()}/context")["combined"])
+    print(COMMIT_RULE)
     skills_hint(f"/api/epics/{epic_id()}/skills")
 
 
@@ -134,6 +140,7 @@ def cmd_skill(a):
         return
     d = call("GET", f"/api/skills/{a.name}")
     print(d["body"])
+    print(COMMIT_RULE)
     print("\nKnowledge base: before a design or structural decision while applying this skill, "
           "run `aw search \"<question>\"` (team guides, design-pattern guides, other epics' documents). "
           "`aw kb` shows what to search for in each situation (security, API, database, tests...).")
