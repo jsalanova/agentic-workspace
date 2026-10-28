@@ -18,7 +18,7 @@ PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
 READ = {"context", "board", "next", "show", "skills", "skill", "doc", "search", "guide", "kb", "status", "diff"}
 # Commands allowed per mode (WORKSPACE_MODE); executor and unknown modes: all of them.
 MODE_COMMANDS = {
-    "planner": READ | {"add", "edit", "note"},
+    "planner": READ | {"add", "edit", "note", "describe"},
     "reviewer": READ | {"add", "edit", "note", "verify"},
     "researcher": READ | {"note"},
 }
@@ -282,6 +282,14 @@ def cmd_edit(a):
     print(line(call("PATCH", f"/api/tasks/{a.id}", body)))
 
 
+def cmd_describe(a):
+    text = sys.stdin.read().strip() if a.text == "-" else a.text
+    if not text:
+        die("empty description: pass the text, or `-` to read it from stdin.")
+    call("PATCH", f"/api/epics/{epic_id()}", {"description": text})
+    print("Epic description updated.")
+
+
 def cmd_doc(a):
     base = f"/api/epics/{epic_id()}/docs"
     if a.action == "list":
@@ -402,6 +410,7 @@ def main():
     sp.add_argument("-p", "--priority", choices=PRIORITIES)
     sp.add_argument("-c", "--criteria", action="append", default=[], help="criterion (repeatable; replaces all)")
     sp.add_argument("--depends", type=int, action="append", default=[], help="prerequisite id (repeatable; replaces)")
+    add("describe", cmd_describe, "set the epic description (text, or - for stdin)", ("text", {}))
     add("note", cmd_note, "add a note to the task", tid, ("text", {}))
     add("status", cmd_status, "git status of the epic's repos")
     add("branch", cmd_branch, "create/activate the epic branch (before editing)")

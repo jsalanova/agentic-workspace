@@ -10,6 +10,8 @@ Hecho (con commit): rediseño de UI (home con progreso y «Continue», sidebar c
 
 Ahora: validación end-to-end con un agente real (ver TODO). Probado: creación de tareas y ejecución OK; falta probar el Reviewer.
 
+Hecho (sin commit): plantillas de épica (Library → Templates, tabla `epic_templates`, ejemplo «Jira ticket» sembrado) y «Plan with agent» en New epic: crea la épica con la idea, guarda la plantilla como documento `template` y abre un Planner (focus `template`) que la rellena con el usuario, escribe `spec`, actualiza la descripción (`aw describe`) y sigue con proposal → design → tareas. Pendiente: validarlo con un agente real, plantilla por defecto por proyecto, export a Jira y backup de plantillas.
+
 Ideas de futuro: ver «Backlog de ideas» al final.
 
 ## TODO (pendiente, sin orden estricto)

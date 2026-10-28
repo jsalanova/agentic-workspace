@@ -15,52 +15,84 @@ const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 function NewEpic({ project, repos, onClose, onCreated, onError }) {
   const [form, setForm] = useState({ title: "", description: "", priority: "MEDIUM", branch_name: "" });
   const [extra, setExtra] = useState([]);
+  const [plan, setPlan] = useState(false); // plan with an agent and a template
+  const [templates, setTemplates] = useState(null);
+  const [templateId, setTemplateId] = useState("");
+  const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+
+  useEffect(() => {
+    api.templates().then((t) => { setTemplates(t); if (t.length) setTemplateId(String(t[0].id)); }).catch((e) => onError(e.message));
+  }, []);
 
   const submit = async (e) => {
     e.preventDefault();
+    setBusy(true);
     try {
       onError("");
       const epic = await api.createEpic(project.id, { ...form, repo_ids: extra });
-      onCreated(epic);
-    } catch (err) { onError(err.message); }
+      if (plan) {
+        const tpl = templates.find((t) => String(t.id) === templateId);
+        await api.writeDoc(epic.id, "template", tpl.body);
+      }
+      onCreated(epic, plan);
+    } catch (err) { onError(err.message); setBusy(false); }
   };
 
+  const noTemplates = templates && templates.length === 0;
+
   return (
-    <motion.div className="modal-bg" onClick={onClose}
+    <motion.div className="modal-bg" onClick={() => !busy && onClose()}
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      <motion.form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}
+      <motion.form className="modal new-epic" onClick={(e) => e.stopPropagation()} onSubmit={submit}
         initial={{ opacity: 0, y: 24, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 24, scale: 0.97 }} transition={{ type: "spring", stiffness: 380, damping: 30 }}>
-        <h2>New epic in {project.name}</h2>
+        <div className="se-head">
+          <h2>New epic <span className="muted">in {project.name}</span></h2>
+          <span className="seg">
+            <button type="button" className={!plan ? "on" : ""} onClick={() => setPlan(false)}>Quick create</button>
+            <button type="button" className={plan ? "on" : ""} disabled={noTemplates} title={noTemplates ? "Create a template first (Library → Templates)" : ""}
+              onClick={() => setPlan(true)}>✦ Plan with agent</button>
+          </span>
+        </div>
+        {plan && <p className="muted ne-hint">A planner terminal opens with your template: it asks you questions, fills it in, writes the spec and then the proposal, design and tasks.</p>}
         <label className="field">Title
           <input className="input" autoFocus value={form.title} onChange={set("title")} required />
         </label>
-        <label className="field">Description / scope
-          <textarea className="input" value={form.description} onChange={set("description")} />
+        <label className="field">{plan ? "Short idea (a few lines are enough)" : "Description / scope"}
+          <textarea className="input" rows={plan ? 5 : 4} value={form.description} onChange={set("description")}
+            placeholder={plan ? "What do you want to achieve and why? The agent will ask for the rest." : ""} />
         </label>
-        <label className="field">Priority
-          <select className="input" value={form.priority} onChange={set("priority")}>
-            {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
-          </select>
-        </label>
-        <label className="field">Git branch (optional)
-          <input className="input" value={form.branch_name} onChange={set("branch_name")}
-            placeholder="empty = epic-<id>-<title>" />
-        </label>
+        {plan && (
+          <label className="field">Template
+            <select className="input" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
+              {(templates || []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </label>
+        )}
+        <div className="ne-grid">
+          <label className="field">Priority
+            <select className="input" value={form.priority} onChange={set("priority")}>
+              {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
+            </select>
+          </label>
+          <label className="field">Git branch (optional)
+            <input className="input" value={form.branch_name} onChange={set("branch_name")} placeholder="empty = epic-<id>-<title>" />
+          </label>
+        </div>
         <div className="field">Additional repos (besides {project.repo.name})
           <RepoMultiSelect repos={repos} value={extra} onChange={setExtra} exclude={[project.repo_id]} />
         </div>
-        <div className="row">
-          <button className="btn primary">Create epic</button>
-          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+        <div className="row ne-actions">
+          <button className="btn primary" disabled={busy}>{busy ? "Creating…" : plan ? "Create and plan" : "Create epic"}</button>
+          <button type="button" className="btn" disabled={busy} onClick={onClose}>Cancel</button>
         </div>
       </motion.form>
     </motion.div>
   );
 }
 
-export default function ProjectView({ projectId, repos, version, onOpenEpic, onDeleted, onError }) {
+export default function ProjectView({ projectId, repos, version, onOpenEpic, onOpenTerminal, onDeleted, onError }) {
   const [project, setProject] = useState(null);
   const [board, setBoard] = useState(null);
   const [tab, setTab] = useState("epics");
@@ -178,7 +210,7 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onD
       <AnimatePresence>
         {creating && (
           <NewEpic project={project} repos={repos} onError={onError} onClose={() => setCreating(false)}
-            onCreated={(epic) => { setCreating(false); onOpenEpic(epic.id); }} />
+            onCreated={(epic, plan) => { setCreating(false); onOpenEpic(epic.id); if (plan) onOpenTerminal(epic, "planner", true, "template"); }} />
         )}
       </AnimatePresence>
     </>

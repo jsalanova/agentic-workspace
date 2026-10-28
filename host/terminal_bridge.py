@@ -236,6 +236,20 @@ def read_copilot_usage(sid: str) -> Optional[dict]:
             "tokens": sum(m["tokens"] for m in models.values()), "models": models}
 
 
+TEMPLATE_PROMPT = (
+    "The user created this epic to plan it with a ticket template. The epic description holds their short idea and the epic document "
+    "«template» holds the structure they want. FIRST run `aw context`, then `aw doc show template`, `aw doc list` and `aw board`. "
+    "Tell the user in one or two sentences what you understood from the idea. Then interview them one question at a time, always with your "
+    "recommendation, to fill EVERY section of the template: sections marked Mandatory cannot stay empty; write 'N/A' for optional ones that "
+    "do not apply; for lists of options (e.g. Task Type) propose one. Explore with `aw search` before asking what the knowledge base can answer. "
+    "When the user approves the filled ticket: 1) save it with `aw doc write spec`, keeping the template's headings and order; 2) set a concise "
+    "epic description (Goal & Context plus Scope) with `aw describe`. The filled ticket is the spec, so do not rerun the aw-spec interview: "
+    "its Acceptance Criteria are the scenarios. Then ask the user to continue with the `proposal` (derived from Goal & Scope), the `design` "
+    "(skill aw-design) and finally the tasks (skill aw-tasks, one task per vertical slice with the Acceptance Criteria as criteria). "
+    "The user explicitly authorizes using the ticket as the source of the spec in place of the aw-spec phase."
+)
+
+
 def bootstrap_prompt(epic_id: int, title: str, mode: str = "executor", focus: str = "") -> str:
     """Re-read from host/prompts/<mode>.md on every session: editing the prompt does not require restarting the bridge."""
     text = (PROMPTS_DIR / f"{mode}.md").read_text(encoding="utf-8")
@@ -243,6 +257,8 @@ def bootstrap_prompt(epic_id: int, title: str, mode: str = "executor", focus: st
     kb = PROMPTS_DIR / "_knowledge.md"
     if kb.exists():
         prompt = f"{prompt} {' '.join(kb.read_text(encoding='utf-8').split())}"
+    if focus == "template":
+        return f"{prompt} {TEMPLATE_PROMPT}"
     return f"{prompt} {FOCUS_PROMPT.format(doc=focus)}" if focus else prompt
 
 

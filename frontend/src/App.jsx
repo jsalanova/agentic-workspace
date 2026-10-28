@@ -16,6 +16,7 @@ import LandingView from "./components/LandingView.jsx";
 import Icon from "./components/Icon.jsx";
 import { DialogHost } from "./components/Dialog.jsx";
 import SkillsView from "./components/SkillsView.jsx";
+import TemplatesView from "./components/TemplatesView.jsx";
 
 // Hash routes (so the browser back button works): #/repos, #/context, #/project/:pid, #/project/:pid/epic/:eid
 function parseRoute(hash) {
@@ -23,6 +24,7 @@ function parseRoute(hash) {
   if (parts[0] === "repos") return { page: "repos" };
   if (parts[0] === "context") return { page: "context" };
   if (parts[0] === "skills") return { page: "skills" };
+  if (parts[0] === "templates") return { page: "templates" };
   if (parts[0] === "knowledge") return { page: "knowledge" };
   if (parts[0] === "tools") return { page: "tools" };
   if (parts[0] === "project" && parts[1]) {
@@ -207,11 +209,13 @@ export default function App() {
     content = <ToolsView version={version} onError={setError} />;
   } else if (route.page === "skills") {
     content = <SkillsView version={version} onError={setError} />;
+  } else if (route.page === "templates") {
+    content = <TemplatesView version={version} onError={setError} />;
   } else if (route.page === "context") {
     content = <ContextView kind="global" version={version} onError={setError} />;
   } else if (route.page === "project") {
     content = <ProjectView key={route.projectId} projectId={route.projectId} repos={repos} version={version}
-      onOpenEpic={(id) => go(`/project/${route.projectId}/epic/${id}`)} onDeleted={() => go("/")} onError={setError} />;
+      onOpenEpic={(id) => go(`/project/${route.projectId}/epic/${id}`)} onOpenTerminal={openTerminal} onDeleted={() => go("/")} onError={setError} />;
   } else if (route.page === "epic" && project) {
     content = <EpicView key={route.epicId} epicId={route.epicId} project={project} repos={repos} version={version}
       onBack={goProject} onDeleted={goProject} onOpenEpic={(id) => go(`/project/${project.id}/epic/${id}`)} onOpenTerminal={openTerminal} onReopenTerminal={reopenTerminal} onError={setError} />;
@@ -267,6 +271,7 @@ export default function App() {
         <div className="sidebar-footer">
           {!collapsed && <span className="nav-label">Library</span>}
           <NavItem collapsed={collapsed} active={route.page === "skills"} icon="skills" label="Skills" onClick={() => go("/skills")} />
+          <NavItem collapsed={collapsed} active={route.page === "templates"} icon="templates" label="Templates" onClick={() => go("/templates")} />
           <NavItem collapsed={collapsed} active={route.page === "knowledge"} icon="knowledge" label="Knowledge" onClick={() => go("/knowledge")} />
           <NavItem collapsed={collapsed} active={route.page === "context"} icon="book" label="Global context" onClick={() => go("/context")} />
           {!collapsed && <span className="nav-label">System</span>}

@@ -13,12 +13,17 @@ from app.modules.repos.router import router as repos_router
 from app.modules.docs.router import router as docs_router
 from app.modules.knowledge.router import router as knowledge_router
 from app.modules.skills.router import router as skills_router
+from app.modules.templates.router import router as templates_router
 from app.modules.workspace.router import router as workspace_router
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    from app.core.database import SessionLocal
+    from app.modules.templates import service as templates
+    with SessionLocal() as db:
+        templates.seed_defaults(db)
     yield
 
 
@@ -40,6 +45,7 @@ app.include_router(workspace_router)
 app.include_router(skills_router)
 app.include_router(docs_router)
 app.include_router(knowledge_router)
+app.include_router(templates_router)
 app.include_router(backup_router)
 
 

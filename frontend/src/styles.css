@@ -508,3 +508,20 @@ body::before {
 .se-content { min-width: 0; overflow: auto; }
 .se-read { min-height: 440px; max-height: none; }
 .skill-editor .md-panes { height: 100% !important; }
+
+/* New epic modal and templates */
+.modal.new-epic { width: min(640px, 94%); }
+.new-epic .se-head { margin-bottom: 10px; flex-wrap: wrap; }
+.new-epic h2 { margin: 0; }
+.new-epic h2 .muted { font-size: 13px; font-weight: 400; }
+.new-epic select.input { width: 100%; }
+.new-epic textarea.input { min-height: 90px; }
+.ne-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ne-hint { margin: 0 0 12px; font-size: 12.5px; line-height: 1.5; padding: 8px 10px; background: var(--base); border-left: 2px solid var(--iris); border-radius: 4px; }
+.modal > .row:last-child, .ne-actions { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--hl-low); gap: 10px; }
+.modal.skill-editor > .row:last-child, .modal.dialog > .row:last-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.new-epic .field + .field, .new-epic .ne-grid + .field { margin-top: 4px; }
+.seg button:disabled { opacity: .4; cursor: not-allowed; }
+.clamp-1 { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.new-epic div.field { display: flex; flex-direction: column; gap: 6px; color: var(--subtle); font-size: 12px; margin-bottom: 12px; }
+.ne-grid { align-items: start; } .ne-grid .input { height: 38px; }

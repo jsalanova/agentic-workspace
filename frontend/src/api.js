@@ -90,6 +90,11 @@ export const api = {
   createGuide: (b) => request("POST", "/api/knowledge/guides", b),
   updateGuide: (id, b) => request("PUT", `/api/knowledge/guides/${id}`, b),
   deleteGuide: (id) => request("DELETE", `/api/knowledge/guides/${id}`),
+  // templates
+  templates: () => request("GET", "/api/templates"),
+  createTemplate: (b) => request("POST", "/api/templates", b),
+  updateTemplate: (id, b) => request("PUT", `/api/templates/${id}`, b),
+  deleteTemplate: (id) => request("DELETE", `/api/templates/${id}`),
   // skills
   skills: () => request("GET", "/api/skills"),
   skill: (name) => request("GET", `/api/skills/${name}`),

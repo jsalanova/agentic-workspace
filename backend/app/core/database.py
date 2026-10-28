@@ -61,6 +61,7 @@ def init_db() -> None:
     import app.modules.skills.models  # noqa: F401
     import app.modules.docs.models  # noqa: F401
     import app.modules.knowledge.models  # noqa: F401
+    import app.modules.templates.models  # noqa: F401
 
     _check_legacy_schema()
     Base.metadata.create_all(engine)
