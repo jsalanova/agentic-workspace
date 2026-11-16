@@ -1,0 +1,94 @@
+from datetime import date, datetime
+from typing import Dict, List, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.modules.kanban.schemas import TaskOut
+
+Stage = Literal["IDEA", "PREP", "DISCOVERY", "PLAN", "SHIP", "TUNE", "DONE"]
+
+
+class InitiativeCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    summary: str = ""
+    stage: Stage = "IDEA"
+    ticket: str = Field("", max_length=60, description="Jira key of the initiative.")
+    start_date: Optional[date] = None
+    target_date: Optional[date] = None
+
+
+class InitiativeUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=200)
+    summary: Optional[str] = None
+    stage: Optional[Stage] = None
+    ticket: Optional[str] = Field(None, max_length=60)
+    start_date: Optional[date] = None
+    target_date: Optional[date] = None
+    progress_override: Optional[int] = Field(None, ge=0, le=100, description="Manual progress %; null clears it.")
+
+
+class EpicCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    description: str = ""
+    start_date: Optional[date] = None
+    target_date: Optional[date] = None
+
+
+class EpicUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=200)
+    description: Optional[str] = None
+    start_date: Optional[date] = None
+    target_date: Optional[date] = None
+
+
+class Progress(BaseModel):
+    total: int = Field(0, description="Tasks (not archived).")
+    done: int = 0
+    percent: int = 0
+
+
+class EpicOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    initiative_id: int
+    name: str
+    description: str
+    start_date: Optional[date]
+    target_date: Optional[date]
+    created_at: datetime
+    progress: Progress = Progress()
+
+
+class EpicRef(BaseModel):
+    id: int
+    name: str
+    initiative_id: int
+    initiative_name: str
+
+
+class EpicDetail(EpicOut):
+    tasks: List[TaskOut] = []
+
+
+class InitiativeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    summary: str
+    stage: str
+    ticket: str
+    start_date: Optional[date]
+    target_date: Optional[date]
+    progress_override: Optional[int]
+    created_at: datetime
+    updated_at: datetime
+    epic_count: int = 0
+    progress: Progress = Progress()
+    project_ids: List[int] = []
+
+
+class InitiativeDetail(InitiativeOut):
+    epics: List[EpicOut] = []
+    projects: List[Dict] = Field([], description="Projects with tasks in the initiative: id, name, task counts.")

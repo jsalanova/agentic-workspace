@@ -33,6 +33,17 @@ export const api = {
   updateProject: (id, b) => request("PATCH", `/api/projects/${id}`, b),
   deleteProject: (id) => request("DELETE", `/api/projects/${id}`),
   projectBoard: (id, archived = false) => request("GET", `/api/projects/${id}/board${archived ? "?archived=true" : ""}`),
+  // initiatives and epics
+  initiatives: () => request("GET", "/api/initiatives"),
+  initiative: (id) => request("GET", `/api/initiatives/${id}`),
+  createInitiative: (b) => request("POST", "/api/initiatives", b),
+  updateInitiative: (id, b) => request("PATCH", `/api/initiatives/${id}`, b),
+  deleteInitiative: (id) => request("DELETE", `/api/initiatives/${id}`),
+  epics: () => request("GET", "/api/epics"),
+  epic: (id) => request("GET", `/api/epics/${id}`),
+  createEpic: (iid, b) => request("POST", `/api/initiatives/${iid}/epics`, b),
+  updateEpic: (id, b) => request("PATCH", `/api/epics/${id}`, b),
+  deleteEpic: (id) => request("DELETE", `/api/epics/${id}`),
   // tasks
   createTask: (pid, b) => request("POST", `/api/projects/${pid}/tasks`, b),
   task: (id) => request("GET", `/api/tasks/${id}`),

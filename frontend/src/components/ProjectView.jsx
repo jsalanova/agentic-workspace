@@ -4,6 +4,7 @@ import { api } from "../api.js";
 import KanbanBoard from "./KanbanBoard.jsx";
 import ContextView from "./ContextView.jsx";
 import ProjectSkills from "./ProjectSkills.jsx";
+import EpicSelect from "./EpicSelect.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
 import { dialog } from "./Dialog.jsx";
 import SubtaskBar from "./SubtaskBar.jsx";
@@ -13,7 +14,7 @@ const COLUMNS = [["TODO", "To do"], ["IN_PROGRESS", "In progress"], ["DONE", "Do
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 
 function NewTask({ project, repos, onClose, onCreated, onError }) {
-  const [form, setForm] = useState({ title: "", description: "", priority: "MEDIUM", branch_name: "" });
+  const [form, setForm] = useState({ title: "", description: "", priority: "MEDIUM", branch_name: "", epic_id: null });
   const [extra, setExtra] = useState([]);
   const [plan, setPlan] = useState(false); // plan with an agent and a template
   const [templates, setTemplates] = useState(null);
@@ -80,6 +81,9 @@ function NewTask({ project, repos, onClose, onCreated, onError }) {
             <input className="input" value={form.branch_name} onChange={set("branch_name")} placeholder="empty = task-<id>-<title>" />
           </label>
         </div>
+        <label className="field">Epic (optional)
+          <EpicSelect value={form.epic_id} onChange={(v) => setForm({ ...form, epic_id: v })} onError={onError} />
+        </label>
         <div className="field">Additional repos (besides {project.repo.name})
           <RepoMultiSelect repos={repos} value={extra} onChange={setExtra} exclude={[project.repo_id]} />
         </div>

@@ -64,6 +64,7 @@ class ProjectDetail(ProjectOut):
 
 # ---------- Tasks ----------
 class TaskCreate(BaseModel):
+    epic_id: Optional[int] = Field(None, description="Epic (of an initiative) this task belongs to.")
     title: str = Field(..., min_length=1, max_length=300)
     description: str = Field("", description="Requirements / scope of the task.")
     priority: Priority = Priority.MEDIUM
@@ -76,6 +77,7 @@ class TaskCreate(BaseModel):
 
 
 class TaskUpdate(BaseModel):
+    epic_id: Optional[int] = Field(None, description="Move to this epic; send null to unassign.")
     title: Optional[str] = Field(None, min_length=1, max_length=300)
     description: Optional[str] = None
     priority: Optional[Priority] = None
@@ -98,6 +100,7 @@ class TaskArchive(BaseModel):
 class TaskOut(ORM):
     id: int
     project_id: int
+    epic_id: Optional[int] = None
     title: str
     description: str
     status: TaskStatus

@@ -67,8 +67,9 @@ def migrate_epic_naming(eng) -> bool:
     """Epic -> Task and Task -> Subtask: renames tables and columns of a database created before the rename.
 
     A copy of the sqlite file is kept next to it (`.pre-rename`). Returns True when it migrated something."""
-    if not inspect(eng).has_table("epics"):
-        return False  # fresh or already migrated
+    insp = inspect(eng)
+    if not insp.has_table("epics") or insp.has_table("subtasks"):
+        return False  # fresh or already migrated (`epics` is also the initiatives' epic table now)
     path = eng.url.database
     if path and path != ":memory:" and os.path.isfile(path) and not os.path.exists(path + ".pre-rename"):
         shutil.copy2(path, path + ".pre-rename")
@@ -97,14 +98,15 @@ def init_db() -> None:
     import app.modules.knowledge.models  # noqa: F401
     import app.modules.templates.models  # noqa: F401
     import app.modules.reminders.models  # noqa: F401
+    import app.modules.initiatives.models  # noqa: F401
 
     _check_legacy_schema()
     migrate_epic_naming(engine)
     Base.metadata.create_all(engine)
+    _add_missing_columns()  # before the indexes: a new indexed column must exist first
     for table in Base.metadata.sorted_tables:
         for index in table.indexes:
             index.create(engine, checkfirst=True)
-    _add_missing_columns()
 
 
 def get_db() -> Iterator[Session]:

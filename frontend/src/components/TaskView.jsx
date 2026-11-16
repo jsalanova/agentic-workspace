@@ -8,6 +8,7 @@ import TaskDocs from "./TaskDocs.jsx";
 import SessionsView from "./SessionsView.jsx";
 import GitView from "./GitView.jsx";
 import ModeMenu from "./ModeMenu.jsx";
+import EpicSelect from "./EpicSelect.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
 import AutoTextarea from "./AutoTextarea.jsx";
 import SkillSelect from "./SkillSelect.jsx";
@@ -24,7 +25,7 @@ const COLUMNS = [
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 
 function Details({ task, project, repos, version, onError }) {
-  const initial = { title: task.title, description: task.description, priority: task.priority, branch_name: task.branch_name || "" };
+  const initial = { title: task.title, description: task.description, priority: task.priority, branch_name: task.branch_name || "", epic_id: task.epic_id ?? null };
   const [form, setForm] = useState(initial);
   const [extra, setExtra] = useState(task.repo_ids);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
@@ -50,6 +51,9 @@ function Details({ task, project, repos, version, onError }) {
             <select className="input" value={form.priority} onChange={set("priority")}>
               {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
             </select>
+          </label>
+          <label className="field">Epic
+            <EpicSelect value={form.epic_id} onChange={(v) => setForm({ ...form, epic_id: v })} onError={onError} />
           </label>
           <label className="field">Git branch
             <input className="input" value={form.branch_name} onChange={set("branch_name")}

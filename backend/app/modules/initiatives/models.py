@@ -1,0 +1,47 @@
+from datetime import date, datetime
+from typing import List, Optional
+
+from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.database import Base
+
+STAGES = ["IDEA", "PREP", "DISCOVERY", "PLAN", "SHIP", "TUNE", "DONE"]
+
+
+class Initiative(Base):
+    """A big piece of work (features, spikes...) that groups epics; mirrors the Jira initiative."""
+
+    __tablename__ = "initiatives"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), unique=True)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    stage: Mapped[str] = mapped_column(String(20), default="IDEA")
+    ticket: Mapped[str] = mapped_column(String(60), default="")  # Jira key, e.g. PROD-1495
+    start_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    target_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    progress_override: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # NULL = computed from tasks
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    epics: Mapped[List["Epic"]] = relationship(
+        back_populates="initiative", cascade="all, delete-orphan", order_by="Epic.id"
+    )
+
+
+class Epic(Base):
+    """Groups tasks (possibly of several projects) inside an initiative."""
+
+    __tablename__ = "epics"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    initiative_id: Mapped[int] = mapped_column(ForeignKey("initiatives.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    start_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    target_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    initiative: Mapped[Initiative] = relationship(back_populates="epics")

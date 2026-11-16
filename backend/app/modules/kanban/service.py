@@ -154,9 +154,16 @@ def _clean_branch(name: Optional[str]) -> Optional[str]:
     return name
 
 
+def _check_epic(db: Session, epic_id: Optional[int]) -> None:
+    from app.modules.initiatives.models import Epic
+    if epic_id is not None and not db.get(Epic, epic_id):
+        raise NotFound("Epic {} not found.".format(epic_id))
+
+
 def create_task(db: Session, project: Project, data: schemas.TaskCreate) -> Task:
+    _check_epic(db, data.epic_id)
     branch = _clean_branch(data.branch_name)
-    task = Task(project_id=project.id, title=data.title, description=data.description, priority=data.priority,
+    task = Task(project_id=project.id, epic_id=data.epic_id, title=data.title, description=data.description, priority=data.priority,
                 branch_name=branch)
     db.add(task)
     db.flush()
@@ -172,6 +179,9 @@ def create_task(db: Session, project: Project, data: schemas.TaskCreate) -> Task
 def update_task(db: Session, task: Task, data: schemas.TaskUpdate) -> Task:
     changes = data.model_dump(exclude_unset=True)
     repo_ids = changes.pop("repo_ids", None)
+    if "epic_id" in changes:
+        _check_epic(db, changes["epic_id"])
+        task.epic_id = changes.pop("epic_id")
     if "branch_name" in changes:
         from app.modules.workspace.models import TaskBranch
         new = _clean_branch(changes.pop("branch_name"))

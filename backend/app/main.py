@@ -6,9 +6,9 @@ from fastapi.staticfiles import StaticFiles
 
 from app.core.config import settings
 from app.core.database import init_db
-from app.core.legacy import LegacyEpicAlias
 from app.core.security import LocalOnlyMiddleware
 from app.modules.backup.router import router as backup_router
+from app.modules.initiatives.router import router as initiatives_router
 from app.modules.kanban.router import router as kanban_router
 from app.modules.repos.router import router as repos_router
 from app.modules.docs.router import router as docs_router
@@ -34,13 +34,12 @@ app = FastAPI(
     version="0.1.0",
     description=(
         "Local API for human + LLM agent collaboration. Hierarchy: Repo registry -> Project (one primary repo) "
-        "-> Task (may touch extra repos) -> Subtask. Workflow: read GET /api/tasks/{id}/context, "
+        "-> Task (may touch extra repos) -> Subtask; Initiative -> Epic groups tasks across projects. Workflow: read GET /api/tasks/{id}/context, "
         "POST /api/tasks/{id}/branch, pick a subtask from GET /api/tasks/{id}/board (`ready_subtask_ids`), "
         "set IN_PROGRESS, commit, log notes, move to IN_REVIEW (runs verification); a human approves to DONE."
     ),
     lifespan=lifespan,
 )
-app.add_middleware(LegacyEpicAlias)
 app.add_middleware(LocalOnlyMiddleware, allowed_hosts=settings.allowed_hosts)
 app.include_router(repos_router)
 app.include_router(kanban_router)
@@ -50,6 +49,7 @@ app.include_router(docs_router)
 app.include_router(knowledge_router)
 app.include_router(templates_router)
 app.include_router(reminders_router)
+app.include_router(initiatives_router)
 app.include_router(backup_router)
 
 

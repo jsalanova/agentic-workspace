@@ -18,6 +18,7 @@ import SidebarTip from "./components/SidebarTip.jsx";
 import { DialogHost } from "./components/Dialog.jsx";
 import SkillsView from "./components/SkillsView.jsx";
 import TemplatesView from "./components/TemplatesView.jsx";
+import InitiativesView from "./components/InitiativesView.jsx";
 import TodoView from "./components/TodoView.jsx";
 
 // Hash routes (so the browser back button works): #/repos, #/context, #/project/:pid, #/project/:pid/task/:eid
@@ -27,6 +28,7 @@ function parseRoute(hash) {
   if (parts[0] === "context") return { page: "context" };
   if (parts[0] === "skills") return { page: "skills" };
   if (parts[0] === "templates") return { page: "templates" };
+  if (parts[0] === "initiatives") return { page: "initiatives", initiativeId: parts[1] ? Number(parts[1]) : null };
   if (parts[0] === "todo") return { page: "todo" };
   if (parts[0] === "knowledge") return { page: "knowledge" };
   if (parts[0] === "tools") return { page: "tools" };
@@ -207,7 +209,7 @@ export default function App() {
 
   const project = projects.find((p) => p.id === route.projectId);
   const goProject = () => go(`/project/${route.projectId}`);
-  const pageKey = `${route.page}-${route.projectId || ""}-${route.taskId || ""}`;
+  const pageKey = `${route.page}-${route.projectId || ""}-${route.taskId || ""}-${route.initiativeId || ""}`;
 
   let content;
   if (route.page === "repos") {
@@ -218,6 +220,9 @@ export default function App() {
     content = <ToolsView version={version} onError={setError} />;
   } else if (route.page === "skills") {
     content = <SkillsView version={version} onError={setError} />;
+  } else if (route.page === "initiatives") {
+    content = <InitiativesView initiativeId={route.initiativeId} projects={projects} version={version} onOpen={(id) => go(id ? `/initiatives/${id}` : "/initiatives")}
+      onOpenTask={(t) => go(`/project/${t.project_id}/task/${t.id}`)} onError={setError} />;
   } else if (route.page === "todo") {
     content = <TodoView projects={projects} version={version} onError={setError} onChange={refreshTodos} />;
   } else if (route.page === "templates") {
@@ -255,6 +260,7 @@ export default function App() {
           </div>
         </div>
         <NavItem collapsed={collapsed} active={route.page === "home"} icon="home" label="Home" onClick={() => go("/")} />
+        <NavItem collapsed={collapsed} active={route.page === "initiatives"} icon="initiatives" label="Initiatives" onClick={() => go("/initiatives")} />
         <div className="nav-section">
           {!collapsed && <span>Projects</span>}
           <button className="icon-btn" onClick={() => setCreating(true)} title={collapsed ? undefined : "New project"} data-tip={collapsed ? "New project" : undefined}><Icon name="plus" size={16} /></button>

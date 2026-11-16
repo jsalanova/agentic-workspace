@@ -38,3 +38,19 @@ def test_old_database_is_renamed_keeping_data(tmp_path):
     assert rows == [("the task", "the epic")]
     assert (tmp_path / "old.db.pre-rename").exists()
     assert migrate_epic_naming(eng) is False  # idempotent
+
+
+def test_init_db_adds_new_indexed_column_to_existing_table(tmp_path):
+    from app.core import database
+
+    eng = create_engine(f"sqlite:///{tmp_path / 'cur.db'}")
+    with eng.begin() as c:  # a `tasks` table from before epic_id existed
+        c.exec_driver_sql("CREATE TABLE projects (id INTEGER PRIMARY KEY)")
+        c.exec_driver_sql("CREATE TABLE subtasks (id INTEGER PRIMARY KEY)")
+        c.exec_driver_sql("CREATE TABLE tasks (id INTEGER PRIMARY KEY, project_id INTEGER, title VARCHAR(300))")
+    old, database.engine = database.engine, eng
+    try:
+        database.init_db()
+    finally:
+        database.engine = old
+    assert "epic_id" in {c["name"] for c in inspect(eng).get_columns("tasks")}
