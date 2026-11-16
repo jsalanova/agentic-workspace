@@ -90,6 +90,13 @@ export const api = {
   createGuide: (b) => request("POST", "/api/knowledge/guides", b),
   updateGuide: (id, b) => request("PUT", `/api/knowledge/guides/${id}`, b),
   deleteGuide: (id) => request("DELETE", `/api/knowledge/guides/${id}`),
+  // reminders (todo)
+  reminders: () => request("GET", "/api/reminders"),
+  createReminder: (b) => request("POST", "/api/reminders", b),
+  updateReminder: (id, b) => request("PUT", `/api/reminders/${id}`, b),
+  doneReminder: (id, value = true) => request("POST", `/api/reminders/${id}/done?value=${value}`),
+  snoozeReminder: (id, minutes) => request("POST", `/api/reminders/${id}/snooze?minutes=${minutes}`),
+  deleteReminder: (id) => request("DELETE", `/api/reminders/${id}`),
   // templates
   templates: () => request("GET", "/api/templates"),
   createTemplate: (b) => request("POST", "/api/templates", b),

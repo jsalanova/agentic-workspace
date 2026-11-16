@@ -96,6 +96,7 @@ def init_db() -> None:
     import app.modules.docs.models  # noqa: F401
     import app.modules.knowledge.models  # noqa: F401
     import app.modules.templates.models  # noqa: F401
+    import app.modules.reminders.models  # noqa: F401
 
     _check_legacy_schema()
     migrate_epic_naming(engine)

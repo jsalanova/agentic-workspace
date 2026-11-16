@@ -20,6 +20,7 @@ import app.modules.skills.models  # noqa: F401
 import app.modules.docs.models  # noqa: F401
 import app.modules.knowledge.models  # noqa: F401
 import app.modules.templates.models  # noqa: F401
+import app.modules.reminders.models  # noqa: F401
 from app.modules.knowledge import vectorstore
 import app.modules.workspace.models  # noqa: F401
 from app.core.config import settings

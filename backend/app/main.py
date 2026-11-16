@@ -14,6 +14,7 @@ from app.modules.repos.router import router as repos_router
 from app.modules.docs.router import router as docs_router
 from app.modules.knowledge.router import router as knowledge_router
 from app.modules.skills.router import router as skills_router
+from app.modules.reminders.router import router as reminders_router
 from app.modules.templates.router import router as templates_router
 from app.modules.workspace.router import router as workspace_router
 
@@ -48,6 +49,7 @@ app.include_router(skills_router)
 app.include_router(docs_router)
 app.include_router(knowledge_router)
 app.include_router(templates_router)
+app.include_router(reminders_router)
 app.include_router(backup_router)
 
 

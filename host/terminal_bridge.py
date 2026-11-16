@@ -555,6 +555,31 @@ async def sync_usage(others: bool = False):
     return {"sessions": len(usage), "active": info["active"], "quotas": quotas}
 
 
+def notify_mac(title: str, message: str) -> None:
+    """Native macOS notification (the container cannot reach the host's notification center)."""
+    esc = lambda t: t.replace("\\", "\\\\").replace('"', '\\"')
+    script = 'display notification "{}" with title "Agentic Workspace" subtitle "{}" sound name "Glass"'.format(esc(message), esc(title))
+    subprocess.run(["osascript", "-e", script], capture_output=True, timeout=10)
+
+
+async def reminders_loop():
+    """Every 30 s asks the workspace for due reminders (it marks them as notified) and shows them as notifications."""
+    while True:
+        await asyncio.sleep(30)
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                due = (await client.post(f"{API}/api/reminders/claim-due")).json()
+            for r in due:
+                await asyncio.to_thread(notify_mac, "Reminder", r["title"])
+        except Exception:
+            pass  # the workspace may be restarting: try again next tick
+
+
+@app.on_event("startup")
+async def start_reminders():
+    asyncio.create_task(reminders_loop())
+
+
 @app.on_event("shutdown")
 def cleanup():
     # Only the attach clients are released; the tmux sessions stay alive so they can be reattached.

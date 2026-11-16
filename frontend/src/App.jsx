@@ -17,6 +17,7 @@ import Icon from "./components/Icon.jsx";
 import { DialogHost } from "./components/Dialog.jsx";
 import SkillsView from "./components/SkillsView.jsx";
 import TemplatesView from "./components/TemplatesView.jsx";
+import TodoView from "./components/TodoView.jsx";
 
 // Hash routes (so the browser back button works): #/repos, #/context, #/project/:pid, #/project/:pid/task/:eid
 function parseRoute(hash) {
@@ -25,6 +26,7 @@ function parseRoute(hash) {
   if (parts[0] === "context") return { page: "context" };
   if (parts[0] === "skills") return { page: "skills" };
   if (parts[0] === "templates") return { page: "templates" };
+  if (parts[0] === "todo") return { page: "todo" };
   if (parts[0] === "knowledge") return { page: "knowledge" };
   if (parts[0] === "tools") return { page: "tools" };
   if (parts[0] === "project" && parts[1]) {
@@ -96,6 +98,10 @@ export default function App() {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
   const [projects, setProjects] = useState([]);
   const [repos, setRepos] = useState([]);
+  const [overdueCount, setOverdueCount] = useState(0);
+  const refreshTodos = () => api.reminders()
+    .then((l) => setOverdueCount(l.filter((r) => !r.done && r.due_at && new Date(r.due_at) <= Date.now()).length)).catch(() => {});
+  useEffect(() => { refreshTodos(); const t = setInterval(refreshTodos, 60000); return () => clearInterval(t); }, []);
   const [loaded, setLoaded] = useState({ projects: false, repos: false }); // lets the home show placeholders instead of popping in
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
@@ -209,6 +215,8 @@ export default function App() {
     content = <ToolsView version={version} onError={setError} />;
   } else if (route.page === "skills") {
     content = <SkillsView version={version} onError={setError} />;
+  } else if (route.page === "todo") {
+    content = <TodoView projects={projects} version={version} onError={setError} onChange={refreshTodos} />;
   } else if (route.page === "templates") {
     content = <TemplatesView version={version} onError={setError} />;
   } else if (route.page === "context") {
@@ -269,6 +277,8 @@ export default function App() {
           </AnimatePresence>
         </div>
         <div className="sidebar-footer">
+          <NavItem collapsed={collapsed} active={route.page === "todo"} icon="todo" label="Todo" onClick={() => go("/todo")}
+            trailing={overdueCount > 0 && <span className="badge plan hot" title="Overdue reminders">{overdueCount}</span>} />
           {!collapsed && <span className="nav-label">Library</span>}
           <NavItem collapsed={collapsed} active={route.page === "skills"} icon="skills" label="Skills" onClick={() => go("/skills")} />
           <NavItem collapsed={collapsed} active={route.page === "templates"} icon="templates" label="Templates" onClick={() => go("/templates")} />

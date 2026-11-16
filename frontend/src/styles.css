@@ -525,3 +525,26 @@ body::before {
 .clamp-1 { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .new-task div.field { display: flex; flex-direction: column; gap: 6px; color: var(--subtle); font-size: 12px; margin-bottom: 12px; }
 .ne-grid { align-items: start; } .ne-grid .input { height: 38px; }
+
+/* Todo */
+.todo-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; margin-top: 18px; }
+.todo-stats { display: flex; gap: 6px; }
+.todo-new h4 { margin: 0 0 12px; color: var(--subtle); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+.todo-new { position: sticky; top: 0; order: 2; padding: 16px; background: var(--surface); border: 1px solid var(--hl-med); border-radius: 10px; }
+.todo-form { display: flex; flex-direction: column; gap: 12px; }
+.todo-opts { flex-direction: column; align-items: stretch; gap: 10px; }
+.todo-opts select.input, .todo-opts input.input { width: 100%; }
+@media (max-width: 900px) { .todo-layout { grid-template-columns: 1fr; } .todo-new { position: static; order: -1; } }
+.todo-opts label.field { margin-bottom: 0; }
+.todo-section { margin-bottom: 20px; }
+.todo-section h4 { margin: 0 0 8px; color: var(--subtle); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+.todo-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; margin-bottom: 6px; background: var(--surface); border: 1px solid var(--hl-low); border-radius: 8px; }
+.todo-item.editing { display: block; border-color: var(--iris); padding: 14px; }
+.todo-item.overdue { border-color: var(--love); }
+.todo-item.done .todo-title { text-decoration: line-through; color: var(--muted); }
+.todo-main { flex: 1; min-width: 0; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
+.todo-meta { display: flex; gap: 12px; align-items: center; font-size: 12px; flex-wrap: wrap; }
+.due-over { color: var(--love); }
+.todo-snooze { width: auto; padding: 4px 6px; font-size: 12px; }
+.todo-item.editing .todo-opts { flex-direction: row; align-items: flex-end; }
+.todo-item.editing .todo-opts label.field { flex: 1; }
