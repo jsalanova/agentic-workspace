@@ -1,7 +1,7 @@
 import subprocess
 
 from app.modules.skills import service
-from tests.conftest import mk_epic, mk_project, mk_task
+from tests.conftest import mk_task, mk_project, mk_subtask
 
 SKILL_MD = """---
 name: solid
@@ -83,55 +83,55 @@ def test_import_from_git(client, tmp_path, monkeypatch):
 
 def test_project_toggle_and_assignment(client):
     pid = mk_project(client)
-    eid = mk_epic(client, pid)
-    t1, t2 = mk_task(client, eid), mk_task(client, eid)
+    eid = mk_task(client, pid)
+    t1, t2 = mk_subtask(client, eid), mk_subtask(client, eid)
     a, b = mk_skill(client, "alpha"), mk_skill(client, "beta")
 
     assert all(x["enabled"] for x in client.get("/api/projects/{}/skills".format(pid)).json())
 
     names = lambda v: [s["name"] for s in v["effective"]]
-    assert client.put("/api/epics/{}/skills".format(eid), json=dict(skill_ids=[a, b])).status_code == 200
-    assert names(client.get("/api/tasks/{}/skills".format(t1)).json()) == ["alpha", "beta"]
-    assert client.get("/api/tasks/{}/skills".format(t1)).json()["inherited"] is True
+    assert client.put("/api/tasks/{}/skills".format(eid), json=dict(skill_ids=[a, b])).status_code == 200
+    assert names(client.get("/api/subtasks/{}/skills".format(t1)).json()) == ["alpha", "beta"]
+    assert client.get("/api/subtasks/{}/skills".format(t1)).json()["inherited"] is True
 
-    # Task override replaces the epic's skills
-    v = client.put("/api/tasks/{}/skills".format(t2), json=dict(skill_ids=[b])).json()
+    # Subtask override replaces the task's skills
+    v = client.put("/api/subtasks/{}/skills".format(t2), json=dict(skill_ids=[b])).json()
     assert names(v) == ["beta"] and v["inherited"] is False
-    assert names(client.get("/api/tasks/{}/skills".format(t1)).json()) == ["alpha", "beta"]
+    assert names(client.get("/api/subtasks/{}/skills".format(t1)).json()) == ["alpha", "beta"]
 
     # Disabling in the project removes it from the effective list but keeps the assignment
     assert client.put("/api/projects/{}/skills/{}".format(pid, b), json=dict(enabled=False)).status_code == 204
-    assert names(client.get("/api/epics/{}/skills".format(eid)).json()) == ["alpha"]
-    assert client.get("/api/epics/{}/skills".format(eid)).json()["assigned"][1]["name"] == "beta"
-    assert names(client.get("/api/tasks/{}/skills".format(t2)).json()) == []
+    assert names(client.get("/api/tasks/{}/skills".format(eid)).json()) == ["alpha"]
+    assert client.get("/api/tasks/{}/skills".format(eid)).json()["assigned"][1]["name"] == "beta"
+    assert names(client.get("/api/subtasks/{}/skills".format(t2)).json()) == []
     client.put("/api/projects/{}/skills/{}".format(pid, b), json=dict(enabled=True))
-    assert names(client.get("/api/tasks/{}/skills".format(t2)).json()) == ["beta"]
+    assert names(client.get("/api/subtasks/{}/skills".format(t2)).json()) == ["beta"]
 
     # Empty list = inherit again
-    assert client.put("/api/tasks/{}/skills".format(t2), json=dict(skill_ids=[])).json()["inherited"] is True
-    assert client.put("/api/epics/{}/skills".format(eid), json=dict(skill_ids=[999])).status_code == 404
+    assert client.put("/api/subtasks/{}/skills".format(t2), json=dict(skill_ids=[])).json()["inherited"] is True
+    assert client.put("/api/tasks/{}/skills".format(eid), json=dict(skill_ids=[999])).status_code == 404
 
 
 def test_deleting_things_cleans_assignments(client):
     pid = mk_project(client)
-    eid = mk_epic(client, pid)
-    tid = mk_task(client, eid)
+    eid = mk_task(client, pid)
+    tid = mk_subtask(client, eid)
     a = mk_skill(client, "alpha")
-    client.put("/api/epics/{}/skills".format(eid), json=dict(skill_ids=[a]))
-    client.put("/api/tasks/{}/skills".format(tid), json=dict(skill_ids=[a]))
+    client.put("/api/tasks/{}/skills".format(eid), json=dict(skill_ids=[a]))
+    client.put("/api/subtasks/{}/skills".format(tid), json=dict(skill_ids=[a]))
     client.put("/api/projects/{}/skills/{}".format(pid, a), json=dict(enabled=False))
 
     assert client.delete("/api/skills/alpha").status_code == 204
-    assert client.get("/api/epics/{}/skills".format(eid)).json()["assigned"] == []
-    assert client.delete("/api/tasks/{}".format(tid)).status_code == 204
-    assert client.delete("/api/epics/{}".format(eid)).status_code == 204
+    assert client.get("/api/tasks/{}/skills".format(eid)).json()["assigned"] == []
+    assert client.delete("/api/subtasks/{}".format(tid)).status_code == 204
+    assert client.delete("/api/tasks/{}".format(eid)).status_code == 204
     assert client.delete("/api/projects/{}".format(pid)).status_code == 204
 
 
-def test_new_epic_gets_the_projects_enabled_skills(client):
+def test_new_task_gets_the_projects_enabled_skills(client):
     a, b = mk_skill(client, "alpha"), mk_skill(client, "beta")
     pid = mk_project(client)
     client.put("/api/projects/{}/skills/{}".format(pid, b), json=dict(enabled=False))
-    eid = mk_epic(client, pid)
-    assigned = client.get("/api/epics/{}/skills".format(eid)).json()["assigned"]
+    eid = mk_task(client, pid)
+    assigned = client.get("/api/tasks/{}/skills".format(eid)).json()["assigned"]
     assert [s["name"] for s in assigned] == ["alpha"]

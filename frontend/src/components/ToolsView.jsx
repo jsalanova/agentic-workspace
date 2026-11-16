@@ -49,7 +49,7 @@ export default function ToolsView({ version, onError }) {
         <h4>Backup</h4>
         <p className="muted">
           Skills and global guides live only in the database. Export them to a <code>.zip</code> and keep it somewhere
-          safe (Google Drive, iCloud…). Repos, projects, epics and project guides are not included.
+          safe (Google Drive, iCloud…). Repos, projects, tasks and project guides are not included.
           From the terminal: <code>host/backup.sh export [dir]</code>.
         </p>
         <p className="muted">{counts ? `${counts.skills} skills · ${counts.guides} global guides` : "…"}</p>

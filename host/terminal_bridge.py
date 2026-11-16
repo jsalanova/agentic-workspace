@@ -1,6 +1,6 @@
 """Terminal bridge that runs on the HOST (your Mac), not in Docker.
 
-Opens a pty with Copilot CLI / Claude CLI / shell in the repo folder of an epic
+Opens a pty with Copilot CLI / Claude CLI / shell in the repo folder of a task
 and exposes it over WebSocket for xterm.js. It only listens on 127.0.0.1 and only opens
 folders of repos registered in the workspace.
 
@@ -145,13 +145,13 @@ PROMPTS_DIR = Path(__file__).parent / "prompts"
 
 DOC_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 FOCUS_PROMPT = (
-    "The user opened this session to plan the work from the epic document «{doc}» (usually the output of a research session). "
+    "The user opened this session to plan the work from the task document «{doc}» (usually the output of a research session). "
     "FIRST run `aw doc show {doc}` and read it fully; it is the primary input, then continue with `aw context`, `aw doc list` and `aw board`. "
-    "Tell the user in one or two sentences what the document covers and which of the epic's documents already exist, then ask which path "
+    "Tell the user in one or two sentences what the document covers and which of the task's documents already exist, then ask which path "
     "they want: (A) derive the missing proposal, spec and design from this document, one phase at a time (aw-proposal, aw-spec, "
-    "aw-design) and then create the tasks with `aw-tasks`; or (B) quick plan: create the tasks straight from this document. "
+    "aw-design) and then create the subtasks with `aw-subtasks`; or (B) quick plan: create the subtasks straight from this document. "
     "Choose B only if the user says so; in that case the user explicitly authorizes using `{doc}` as the sole source in place of "
-    "proposal/spec/design, which overrides the aw-tasks prerequisite check. Slice it into vertical tasks with `aw add` (title, "
+    "proposal/spec/design, which overrides the aw-subtasks prerequisite check. Slice it into vertical subtasks with `aw add` (title, "
     "description, verifiable acceptance criteria, dependencies), cite `{doc}` in each description, and finish with `aw board` "
     "to review the plan with the user."
 )
@@ -237,23 +237,23 @@ def read_copilot_usage(sid: str) -> Optional[dict]:
 
 
 TEMPLATE_PROMPT = (
-    "The user created this epic to plan it with a ticket template. The epic description holds their short idea and the epic document "
+    "The user created this task to plan it with a ticket template. The task description holds their short idea and the task document "
     "«template» holds the structure they want. FIRST run `aw context`, then `aw doc show template`, `aw doc list` and `aw board`. "
     "Tell the user in one or two sentences what you understood from the idea. Then interview them one question at a time, always with your "
     "recommendation, to fill EVERY section of the template: sections marked Mandatory cannot stay empty; write 'N/A' for optional ones that "
-    "do not apply; for lists of options (e.g. Task Type) propose one. Explore with `aw search` before asking what the knowledge base can answer. "
+    "do not apply; for lists of options (e.g. Subtask Type) propose one. Explore with `aw search` before asking what the knowledge base can answer. "
     "When the user approves the filled ticket: 1) save it with `aw doc write spec`, keeping the template's headings and order; 2) set a concise "
-    "epic description (Goal & Context plus Scope) with `aw describe`. The filled ticket is the spec, so do not rerun the aw-spec interview: "
+    "task description (Goal & Context plus Scope) with `aw describe`. The filled ticket is the spec, so do not rerun the aw-spec interview: "
     "its Acceptance Criteria are the scenarios. Then ask the user to continue with the `proposal` (derived from Goal & Scope), the `design` "
-    "(skill aw-design) and finally the tasks (skill aw-tasks, one task per vertical slice with the Acceptance Criteria as criteria). "
+    "(skill aw-design) and finally the subtasks (skill aw-subtasks, one subtask per vertical slice with the Acceptance Criteria as criteria). "
     "The user explicitly authorizes using the ticket as the source of the spec in place of the aw-spec phase."
 )
 
 
-def bootstrap_prompt(epic_id: int, title: str, mode: str = "executor", focus: str = "") -> str:
+def bootstrap_prompt(task_id: int, title: str, mode: str = "executor", focus: str = "") -> str:
     """Re-read from host/prompts/<mode>.md on every session: editing the prompt does not require restarting the bridge."""
     text = (PROMPTS_DIR / f"{mode}.md").read_text(encoding="utf-8")
-    prompt = " ".join(text.split()).replace("{epic_id}", str(epic_id)).replace("{title}", title)
+    prompt = " ".join(text.split()).replace("{task_id}", str(task_id)).replace("{title}", title)
     kb = PROMPTS_DIR / "_knowledge.md"
     if kb.exists():
         prompt = f"{prompt} {' '.join(kb.read_text(encoding='utf-8').split())}"
@@ -568,7 +568,7 @@ def health():
 
 
 @app.websocket("/ws/terminal")
-async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copilot"), mode: str = Query("executor"),
+async def terminal(ws: WebSocket, task: int = Query(...), cli: str = Query("copilot"), mode: str = Query("executor"),
                    session: str = Query(...), focus: str = "", resume: bool = False, reopen: bool = False, rec_id: int = Query(0, alias="rec"),
                    title: str = "", model: str = "", effort: str = "", credits: str = "", cols: int = 100, rows: int = 30):
     if not host_ok(ws.headers.get("host")) or ws.headers.get("origin") not in ALLOWED_ORIGINS:
@@ -593,8 +593,8 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
                 rec = r.json()
         except Exception as e:
             return await fail(f"Cannot read the saved session '{session}': {e}")
-        if rec["epic_id"] != epic or not UUID_RE.match(rec["cli_session"]):
-            return await fail("The saved session does not match this epic")
+        if rec["task_id"] != task or not UUID_RE.match(rec["cli_session"]):
+            return await fail("The saved session does not match this task")
         cli, mode, focus, cli_session = rec["cli"], rec["mode"], rec["focus"], rec["cli_session"]
         model, effort, credits = (model or rec.get("model") or "", effort or rec.get("effort") or "",
                                   credits or rec.get("max_credits") or "")
@@ -625,11 +625,11 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
     if not exists:
         try:
             async with httpx.AsyncClient(timeout=5) as client:
-                r = await client.get(f"{API}/api/epics/{epic}")
+                r = await client.get(f"{API}/api/tasks/{task}")
                 r.raise_for_status()
                 data = r.json()
         except Exception as e:
-            return await fail(f"Cannot read epic {epic} at {API}: {e}")
+            return await fail(f"Cannot read task {task} at {API}: {e}")
 
         host_paths = [to_host_path(r["path"]) for r in data["repos"]]
         missing = [r["name"] for r, p in zip(data["repos"], host_paths) if not p or not os.path.isdir(p)]
@@ -649,7 +649,7 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
                 argv += [f"--model={model}"]
             if cli == "copilot":
                 argv += ([f"--reasoning-effort={effort}"] if effort else []) + ([f"--max-ai-credits={credits}"] if credits else [])
-            prompt = bootstrap_prompt(epic, data["title"], mode, focus)
+            prompt = bootstrap_prompt(task, data["title"], mode, focus)
             if cli == "copilot":
                 argv += ["--allow-tool=shell(aw:*)"] + [f"--deny-tool={d}" for d in MODES[mode]]
                 argv += [f"--session-id={cli_session}"] + ([] if resumable else ["-i", prompt])
@@ -658,7 +658,7 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
             else:
                 argv += ["--session-id", cli_session, prompt]
 
-        session_env = {"WORKSPACE_API": API, "WORKSPACE_EPIC_ID": str(epic), "WORKSPACE_MODE": mode,
+        session_env = {"WORKSPACE_API": API, "WORKSPACE_TASK_ID": str(task), "WORKSPACE_MODE": mode,
                        "PATH": f"{HOST_DIR}{os.pathsep}{os.environ.get('PATH', '')}"}
         create = ["start-server"]
         for opt in TMUX_SETUP:
@@ -674,7 +674,7 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
         if cli_session:
             try:
                 async with httpx.AsyncClient(timeout=5) as client:
-                    await client.post(f"{API}/api/epics/{epic}/terminal-sessions", json={
+                    await client.post(f"{API}/api/tasks/{task}/terminal-sessions", json={
                         "key": session, "cli_session": cli_session, "cli": cli, "mode": mode, "focus": focus,
                         "title": title[:300] or data["title"],
                         "model": model or None, "effort": effort or None, "max_credits": credits or None,
@@ -689,7 +689,7 @@ async def terminal(ws: WebSocket, epic: int = Query(...), cli: str = Query("copi
         os.execve(TMUX, attach, tmux_env())
 
     sid = next(SESSION_IDS)
-    SESSIONS[sid] = {"pid": pid, "key": session, "epic": epic, "cli": cli, "mode": mode, "started": time.time()}
+    SESSIONS[sid] = {"pid": pid, "key": session, "task": task, "cli": cli, "mode": mode, "started": time.time()}
 
     def resize(c: int, r: int):
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", r, c, 0, 0))

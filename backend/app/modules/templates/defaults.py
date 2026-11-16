@@ -1,10 +1,10 @@
 JIRA_TICKET = {
     "name": "Jira ticket",
-    "description": "Task type, goal, scope, inputs/outputs, acceptance criteria, impact, decisions, tracking and evidence.",
+    "description": "Subtask type, goal, scope, inputs/outputs, acceptance criteria, impact, decisions, tracking and evidence.",
     "body": """# Jira ticket
 
-## Task Type
-One of: New feature / Improvement / Maintenance / Spike - investigation / Experiment / A/B test / Tracking / analytics / Tech task
+## Subtask Type
+One of: New feature / Improvement / Maintenance / Spike - investigation / Experiment / A/B test / Tracking / analytics / Tech subtask
 
 ## Goal & Context (Mandatory)
 - Problem:
@@ -31,7 +31,7 @@ One or more scenarios:
 
 ## Impact / Dependencies (Mandatory)
 - Affected teams / services / markets / platforms:
-- Related tasks:
+- Related subtasks:
 - Dependencies / blockers:
 - Feature flags / experiments / versions:
 

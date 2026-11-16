@@ -3,7 +3,7 @@ from typing import Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.modules.kanban.models import EpicStatus, Priority, ProjectStatus, TaskStatus
+from app.modules.kanban.models import TaskStatus, Priority, ProjectStatus, SubtaskStatus
 from app.modules.repos.schemas import RepoOut
 
 
@@ -21,13 +21,13 @@ class ContextOut(BaseModel):
 
 
 class AgentContext(BaseModel):
-    """Everything an agent should read before working on an epic."""
+    """Everything an agent should read before working on a task."""
 
     global_context: str
     project_context: str
-    epic_title: str
-    epic_description: str
-    repos: List[RepoOut] = Field(..., description="Repos the epic may touch. The first is the project's primary repo.")
+    task_title: str
+    task_description: str
+    repos: List[RepoOut] = Field(..., description="Repos the task may touch. The first is the project's primary repo.")
     combined: str = Field(..., description="All of the above as one Markdown document, ready to paste into a prompt.")
 
 
@@ -59,23 +59,23 @@ class ProjectOut(ORM):
 
 class ProjectDetail(ProjectOut):
     context_md: str
-    epic_counts: Dict[str, int] = Field(..., description="Number of epics per status.")
+    task_counts: Dict[str, int] = Field(..., description="Number of tasks per status.")
 
 
-# ---------- Epics ----------
-class EpicCreate(BaseModel):
+# ---------- Tasks ----------
+class TaskCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=300)
-    description: str = Field("", description="Requirements / scope of the epic.")
+    description: str = Field("", description="Requirements / scope of the task.")
     priority: Priority = Priority.MEDIUM
     repo_ids: List[int] = Field(
-        default_factory=list, description="EXTRA repos this epic touches (the project's repo is always included)."
+        default_factory=list, description="EXTRA repos this task touches (the project's repo is always included)."
     )
     branch_name: Optional[str] = Field(
-        None, max_length=200, description="Git branch to use for this epic. Empty = auto-generated `epic-<id>-<slug>`."
+        None, max_length=200, description="Git branch to use for this task. Empty = auto-generated `task-<id>-<slug>`."
     )
 
 
-class EpicUpdate(BaseModel):
+class TaskUpdate(BaseModel):
     title: Optional[str] = Field(None, min_length=1, max_length=300)
     description: Optional[str] = None
     priority: Optional[Priority] = None
@@ -85,27 +85,27 @@ class EpicUpdate(BaseModel):
     )
 
 
-class EpicStatusChange(BaseModel):
-    status: EpicStatus = Field(
-        ..., description="DONE is rejected while any task of the epic is not DONE."
+class TaskStatusChange(BaseModel):
+    status: TaskStatus = Field(
+        ..., description="DONE is rejected while any subtask of the task is not DONE."
     )
 
 
-class EpicArchive(BaseModel):
+class TaskArchive(BaseModel):
     archived: bool = True
 
 
-class EpicOut(ORM):
+class TaskOut(ORM):
     id: int
     project_id: int
     title: str
     description: str
-    status: EpicStatus
+    status: TaskStatus
     archived: bool = False
     priority: Priority
     branch_name: Optional[str] = None
     repo_ids: List[int]
-    task_counts: Dict[str, int]
+    subtask_counts: Dict[str, int]
     created_at: datetime
     updated_at: datetime
 
@@ -115,30 +115,30 @@ class EpicOut(ORM):
         return bool(v)
 
 
-class EpicDetail(EpicOut):
-    repos: List[RepoOut] = Field(..., description="All repos of the epic; first is the project's primary repo.")
+class TaskDetail(TaskOut):
+    repos: List[RepoOut] = Field(..., description="All repos of the task; first is the project's primary repo.")
 
 
-class EpicBoard(BaseModel):
+class TaskBoard(BaseModel):
     project_id: int
-    columns: Dict[EpicStatus, List[EpicOut]]
-    archived_count: int = Field(0, description="Number of archived epics of the project (not in `columns` unless asked).")
+    columns: Dict[TaskStatus, List[TaskOut]]
+    archived_count: int = Field(0, description="Number of archived tasks of the project (not in `columns` unless asked).")
 
 
-# ---------- Tasks ----------
-class TaskCreate(BaseModel):
+# ---------- Subtasks ----------
+class SubtaskCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=300)
     description: str = ""
     priority: Priority = Priority.MEDIUM
     acceptance_criteria: List[str] = Field(
-        default_factory=list, description="Verifiable conditions that define when the task is done."
+        default_factory=list, description="Verifiable conditions that define when the subtask is done."
     )
     depends_on: List[int] = Field(
-        default_factory=list, description="IDs of tasks (same epic) that must be DONE before this one starts."
+        default_factory=list, description="IDs of subtasks (same task) that must be DONE before this one starts."
     )
 
 
-class TaskUpdate(BaseModel):
+class SubtaskUpdate(BaseModel):
     title: Optional[str] = Field(None, min_length=1, max_length=300)
     description: Optional[str] = None
     priority: Optional[Priority] = None
@@ -147,13 +147,13 @@ class TaskUpdate(BaseModel):
 
 
 class StatusChange(BaseModel):
-    status: TaskStatus = Field(
+    status: SubtaskStatus = Field(
         ...,
         description=(
             "New status. Agents may set IN_PROGRESS, BLOCKED, IN_REVIEW or TODO. "
-            "DONE is rejected here: it requires human approval via POST /api/tasks/{id}/approve. "
+            "DONE is rejected here: it requires human approval via POST /api/subtasks/{id}/approve. "
             "IN_PROGRESS is rejected while any dependency is not DONE. "
-            "IN_REVIEW runs the verify command of the epic's repos and is rejected if it fails."
+            "IN_REVIEW runs the verify command of the task's repos and is rejected if it fails."
         ),
     )
     reason: Optional[str] = Field(None, description="Required when status is BLOCKED.")
@@ -166,29 +166,29 @@ class NoteCreate(BaseModel):
 
 class NoteOut(ORM):
     id: int
-    task_id: int
+    subtask_id: int
     author: str
     content: str
     created_at: datetime
 
 
-EPIC_NOTE_KINDS = ("note", "decision", "achieved", "discarded")
+TASK_NOTE_KINDS = ("note", "decision", "achieved", "discarded")
 
 
-class EpicNoteIn(BaseModel):
-    kind: str = Field("note", description="One of: " + ", ".join(EPIC_NOTE_KINDS))
+class TaskNoteIn(BaseModel):
+    kind: str = Field("note", description="One of: " + ", ".join(TASK_NOTE_KINDS))
     content: str = Field(..., min_length=1, max_length=20000)
     author: str = Field("human", max_length=20)
 
 
-class EpicNoteUpdate(BaseModel):
+class TaskNoteUpdate(BaseModel):
     kind: Optional[str] = None
     content: Optional[str] = Field(None, min_length=1, max_length=20000)
 
 
-class EpicNoteOut(ORM):
+class TaskNoteOut(ORM):
     id: int
-    epic_id: int
+    task_id: int
     kind: str
     content: str
     author: str
@@ -196,12 +196,12 @@ class EpicNoteOut(ORM):
     updated_at: datetime
 
 
-class TaskOut(ORM):
+class SubtaskOut(ORM):
     id: int
-    epic_id: int
+    task_id: int
     title: str
     description: str
-    status: TaskStatus
+    status: SubtaskStatus
     priority: Priority
     acceptance_criteria: List[str]
     depends_on: List[int]
@@ -210,13 +210,13 @@ class TaskOut(ORM):
     updated_at: datetime
 
 
-class TaskDetail(TaskOut):
+class SubtaskDetail(SubtaskOut):
     notes: List[NoteOut]
 
 
 class Board(BaseModel):
-    epic_id: int
-    columns: Dict[TaskStatus, List[TaskOut]]
-    ready_task_ids: List[int] = Field(
-        ..., description="TODO tasks whose dependencies are all DONE, ordered by priority: pick the first."
+    task_id: int
+    columns: Dict[SubtaskStatus, List[SubtaskOut]]
+    ready_subtask_ids: List[int] = Field(
+        ..., description="TODO subtasks whose dependencies are all DONE, ordered by priority: pick the first."
     )

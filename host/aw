@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """aw — Agentic Workspace CLI for agents (Copilot/Claude CLI).
 
-It only operates on the session's epic (WORKSPACE_EPIC_ID). There is no `done`:
-tasks are approved by the human from the UI.
+It only operates on the session's task (WORKSPACE_TASK_ID). There is no `done`:
+subtasks are approved by the human from the UI.
 """
 import argparse
 import json
@@ -29,10 +29,10 @@ def die(msg, code=1):
     sys.exit(code)
 
 
-def epic_id():
-    v = os.environ.get("WORKSPACE_EPIC_ID")
+def task_id():
+    v = os.environ.get("WORKSPACE_TASK_ID") or os.environ.get("WORKSPACE_EPIC_ID")  # terminals opened before the rename
     if not v or not v.isdigit():
-        die("WORKSPACE_EPIC_ID is not set: run aw from an Agentic Workspace terminal.")
+        die("WORKSPACE_TASK_ID is not set: run aw from an Agentic Workspace terminal.")
     return int(v)
 
 
@@ -71,11 +71,11 @@ def call_quiet(method, path):
         die(f"cannot connect to {API}: {e.reason}")
 
 
-def my_task(tid):
-    """Task of the session's epic; rejects tasks from other epics."""
-    t = call("GET", f"/api/tasks/{tid}")
-    if t["epic_id"] != epic_id():
-        die(f"task #{tid} does not belong to this session's epic #{epic_id()}.")
+def my_subtask(tid):
+    """Subtask of the session's task; rejects subtasks from other tasks."""
+    t = call("GET", f"/api/subtasks/{tid}")
+    if t["task_id"] != task_id():
+        die(f"subtask #{tid} does not belong to this session's task #{task_id()}.")
     return t
 
 
@@ -84,7 +84,7 @@ def line(t):
     return f"#{t['id']:<4} [{t['status']:<11}] {t['priority']:<8} {t['title']}{deps}"
 
 
-def show_task(t):
+def show_subtask(t):
     print(line(t))
     if t.get("description"):
         print(f"\n{t['description']}")
@@ -110,28 +110,28 @@ def skills_hint(path):
 
 COMMIT_RULE = ("\nCOMMIT RULE (overrides any skill or prompt step): do NOT commit (`aw commit` or git) "
                "unless the human explicitly asks you to. Leave the changes uncommitted, "
-               "record them with `aw note` and move the task to review.")
+               "record them with `aw note` and move the subtask to review.")
 
 
 def cmd_context(_):
-    print(call("GET", f"/api/epics/{epic_id()}/context")["combined"])
+    print(call("GET", f"/api/tasks/{task_id()}/context")["combined"])
     print(COMMIT_RULE)
-    skills_hint(f"/api/epics/{epic_id()}/skills")
+    skills_hint(f"/api/tasks/{task_id()}/skills")
 
 
 def cmd_skills(_):
-    eff = call("GET", f"/api/epics/{epic_id()}/skills")["effective"]
+    eff = call("GET", f"/api/tasks/{task_id()}/skills")["effective"]
     if not eff:
-        print("There are no active skills in this epic.")
+        print("There are no active skills in this task.")
         return
     for s in eff:
         print(f"{s['name']} ({s['file_count']} references)\n  {s['description']}")
 
 
 def cmd_skill(a):
-    eff = {s["name"] for s in call("GET", f"/api/epics/{epic_id()}/skills")["effective"]}
+    eff = {s["name"] for s in call("GET", f"/api/tasks/{task_id()}/skills")["effective"]}
     if a.name not in eff:
-        die(f"skill «{a.name}» is not active in this epic (`aw skills`).")
+        die(f"skill «{a.name}» is not active in this task (`aw skills`).")
     if a.ref:
         ref = a.ref if "/" in a.ref or a.ref.endswith(".md") else f"references/{a.ref}"
         if not ref.endswith(".md"):
@@ -142,7 +142,7 @@ def cmd_skill(a):
     print(d["body"])
     print(COMMIT_RULE)
     print("\nKnowledge base: before a design or structural decision while applying this skill, "
-          "run `aw search \"<question>\"` (team guides, design-pattern guides, other epics' documents). "
+          "run `aw search \"<question>\"` (team guides, design-pattern guides, other tasks' documents). "
           "`aw kb` shows what to search for in each situation (security, API, database, tests...).")
     if d["file_paths"]:
         print("\nReferences (read them on demand with `aw skill %s <name>`):" % a.name)
@@ -173,7 +173,7 @@ What to search for in each situation:
 
 def cmd_kb(_):
     print(KB_TOPICS)
-    gs = call("GET", f"/api/knowledge/guides?project_id={call('GET', f'/api/epics/{epic_id()}')['project_id']}")
+    gs = call("GET", f"/api/knowledge/guides?project_id={call('GET', f'/api/tasks/{task_id()}')['project_id']}")
     groups = {}
     for g in gs:
         groups.setdefault(g["title"].split(":")[0], []).append(g["title"].split(":", 1)[-1].strip())
@@ -188,13 +188,13 @@ def cmd_guide(a):
 
 
 def cmd_search(a):
-    q = urllib.parse.urlencode({"q": " ".join(a.query), "epic_id": epic_id(), "limit": a.limit})
+    q = urllib.parse.urlencode({"q": " ".join(a.query), "task_id": task_id(), "limit": a.limit})
     hits = call("GET", f"/api/knowledge/search?{q}")["hits"]
     if not hits:
         print("No results in the knowledge base. Rephrase as a problem description or see `aw kb`.")
         return
     for i, h in enumerate(hits, 1):
-        where = f"document «{h['doc_name']}» of epic #{h['epic_id']} (aw doc show {h['doc_name']})" if h["kind"] == "epic_doc" \
+        where = f"document «{h['doc_name']}» of task #{h['task_id']} (aw doc show {h['doc_name']})" if h["kind"] == "task_doc" \
             else f"guide #{h.get('guide_id')} (aw guide {h.get('guide_id')})"
         print(f"[{i}] {h['title']} · {where} · relevance {h['score']}")
         if h["heading"]:
@@ -204,33 +204,33 @@ def cmd_search(a):
 
 
 def cmd_board(_):
-    b = call("GET", f"/api/epics/{epic_id()}/board")
-    ready = set(b["ready_task_ids"])
-    for status, tasks in b["columns"].items():
-        for t in tasks:
+    b = call("GET", f"/api/tasks/{task_id()}/board")
+    ready = set(b["ready_subtask_ids"])
+    for status, subtasks in b["columns"].items():
+        for t in subtasks:
             print(line(t) + ("   <- ready" if t["id"] in ready else ""))
-    print(f"\nReady to start (by priority): {', '.join('#%d' % i for i in b['ready_task_ids']) or 'none'}")
+    print(f"\nReady to start (by priority): {', '.join('#%d' % i for i in b['ready_subtask_ids']) or 'none'}")
 
 
 def cmd_next(_):
-    b = call("GET", f"/api/epics/{epic_id()}/board")
-    if not b["ready_task_ids"]:
-        print("No tasks are ready (TODO with resolved dependencies).")
+    b = call("GET", f"/api/tasks/{task_id()}/board")
+    if not b["ready_subtask_ids"]:
+        print("No subtasks are ready (TODO with resolved dependencies).")
         return
-    show_task(call("GET", f"/api/tasks/{b['ready_task_ids'][0]}"))
+    show_subtask(call("GET", f"/api/subtasks/{b['ready_subtask_ids'][0]}"))
 
 
 def cmd_show(a):
-    show_task(my_task(a.id))
-    skills_hint(f"/api/tasks/{a.id}/skills")
+    show_subtask(my_subtask(a.id))
+    skills_hint(f"/api/subtasks/{a.id}/skills")
 
 
 def set_status(tid, status, reason=None):
-    my_task(tid)
+    my_subtask(tid)
     body = {"status": status}
     if reason:
         body["reason"] = reason
-    t = call("PATCH", f"/api/tasks/{tid}/status", body)
+    t = call("PATCH", f"/api/subtasks/{tid}/status", body)
     print(line(t))
 
 
@@ -239,9 +239,9 @@ def cmd_start(a):
 
 
 def cmd_review(a):
-    notes = " ".join(str(n.get("content", "")) for n in my_task(a.id).get("notes", [])).lower()
+    notes = " ".join(str(n.get("content", "")) for n in my_subtask(a.id).get("notes", [])).lower()
     if "design check" not in notes:
-        print("Warning: no «Design check» note on this task. Record it with "
+        print("Warning: no «Design check» note on this subtask. Record it with "
               "`aw note <id> \"Design check: SOLID …; pattern …; guides consulted: …\"` (the reviewer will flag it).")
     print("Running verification and moving to IN_REVIEW…")
     set_status(a.id, "IN_REVIEW")
@@ -259,13 +259,13 @@ def cmd_todo(a):
 def cmd_add(a):
     body = {"title": a.title, "description": a.description, "priority": a.priority,
             "acceptance_criteria": a.criteria, "depends_on": a.depends}
-    print(line(call("POST", f"/api/epics/{epic_id()}/tasks", body)))
+    print(line(call("POST", f"/api/tasks/{task_id()}/subtasks", body)))
 
 
 def cmd_edit(a):
-    t = my_task(a.id)
+    t = my_subtask(a.id)
     if t["status"] not in ("TODO", "BLOCKED"):
-        die(f"only TODO or BLOCKED tasks can be edited (#{a.id} is {t['status']}).")
+        die(f"only TODO or BLOCKED subtasks can be edited (#{a.id} is {t['status']}).")
     body = {}
     if a.title is not None:
         body["title"] = a.title
@@ -279,25 +279,25 @@ def cmd_edit(a):
         body["depends_on"] = a.depends
     if not body:
         die("nothing to change: use --title, -d, -p, -c or --depends.")
-    print(line(call("PATCH", f"/api/tasks/{a.id}", body)))
+    print(line(call("PATCH", f"/api/subtasks/{a.id}", body)))
 
 
 def cmd_describe(a):
     text = sys.stdin.read().strip() if a.text == "-" else a.text
     if not text:
         die("empty description: pass the text, or `-` to read it from stdin.")
-    call("PATCH", f"/api/epics/{epic_id()}", {"description": text})
-    print("Epic description updated.")
+    call("PATCH", f"/api/tasks/{task_id()}", {"description": text})
+    print("Task description updated.")
 
 
 def cmd_doc(a):
-    base = f"/api/epics/{epic_id()}/docs"
+    base = f"/api/tasks/{task_id()}/docs"
     if a.action == "list":
         docs = call("GET", base)
         for d in docs:
             print(f"{d['name']:<28} {d['size']:>7} B  {d['updated_by']}  {d['updated_at']}")
         if not docs:
-            print("There are no documents in this epic.")
+            print("There are no documents in this task.")
         return
     if not a.name:
         die(f"`aw doc {a.action}` needs the document name.")
@@ -326,26 +326,26 @@ def cmd_doc(a):
 
 
 def cmd_note(a):
-    my_task(a.id)
-    call("POST", f"/api/tasks/{a.id}/notes", {"content": a.text, "author": "agent"})
+    my_subtask(a.id)
+    call("POST", f"/api/subtasks/{a.id}/notes", {"content": a.text, "author": "agent"})
     print(f"Note added to #{a.id}.")
 
 
 def cmd_status(_):
-    for r in call("GET", f"/api/epics/{epic_id()}/workspace"):
+    for r in call("GET", f"/api/tasks/{task_id()}/workspace"):
         state = "clean" if r["clean"] else "with changes"
         print(f"repo {r['repo_id']} {r['repo_name']}: branch {r['current_branch']} ({state}); "
-              f"epic branch: {r['epic_branch'] or '-'}; verify: {r['verify_command'] or '-'}")
+              f"task branch: {r['task_branch'] or '-'}; verify: {r['verify_command'] or '-'}")
 
 
 def cmd_branch(_):
-    for b in call("POST", f"/api/epics/{epic_id()}/branch"):
+    for b in call("POST", f"/api/tasks/{task_id()}/branch"):
         print(f"{b['repo_name']}: {b['branch']} (base {b['base_branch']})")
 
 
 def cmd_verify(_):
     failed = False
-    for r in call("POST", f"/api/epics/{epic_id()}/verify"):
+    for r in call("POST", f"/api/tasks/{task_id()}/verify"):
         print(f"$ {r['command']}  -> exit {r['exit_code']} ({r['duration_ms']} ms)")
         print(r["output"][-3000:])
         failed = failed or r["exit_code"] != 0
@@ -353,14 +353,14 @@ def cmd_verify(_):
 
 
 def cmd_commit(a):
-    if a.task:
-        my_task(a.task)
-    out = call("POST", f"/api/epics/{epic_id()}/repos/{a.repo}/commit", {"message": a.message, "task_id": a.task})
+    if a.subtask:
+        my_subtask(a.subtask)
+    out = call("POST", f"/api/tasks/{task_id()}/repos/{a.repo}/commit", {"message": a.message, "subtask_id": a.subtask})
     print(f"{out['sha'][:8]} {out['message']}")
 
 
 def cmd_diff(_):
-    for d in call("GET", f"/api/epics/{epic_id()}/diff"):
+    for d in call("GET", f"/api/tasks/{task_id()}/diff"):
         print(f"== {d['repo_name']}: {d['branch']} vs {d['base_branch']}"
               f"{' (uncommitted changes)' if d['uncommitted_changes'] else ''}")
         for c in d["commits"]:
@@ -380,10 +380,10 @@ def main():
         return sp
 
     tid = ("id", {"type": int})
-    add("context", cmd_context, "full epic context (read it first)")
-    add("skills", cmd_skills, "active skills of the epic")
+    add("context", cmd_context, "full task context (read it first)")
+    add("skills", cmd_skills, "active skills of the task")
     add("skill", cmd_skill, "read a skill or one of its references", ("name", {}), ("ref", {"nargs": "?"}))
-    sp = add("doc", cmd_doc, "epic documents (research, spec, design...)",
+    sp = add("doc", cmd_doc, "task documents (research, spec, design...)",
              ("action", {"choices": ["list", "show", "write"]}), ("name", {"nargs": "?"}))
     sp.add_argument("--file", help="read the content from a file instead of stdin")
     sp.add_argument("--append", action="store_true", help="append to the end instead of replacing")
@@ -392,32 +392,32 @@ def main():
     sp.add_argument("--limit", type=int, default=5, help="results (1-20)")
     add("kb", cmd_kb, "how to search the knowledge base and what to search for in each situation")
     add("guide", cmd_guide, "read a whole guide of the knowledge base", ("id", {"type": int}))
-    add("board", cmd_board, "epic board and ready tasks")
-    add("next", cmd_next, "details of the next ready task")
-    add("show", cmd_show, "details of a task (with notes)", tid)
+    add("board", cmd_board, "task board and ready subtasks")
+    add("next", cmd_next, "details of the next ready subtask")
+    add("show", cmd_show, "details of a subtask (with notes)", tid)
     add("start", cmd_start, "TODO -> IN_PROGRESS", tid)
     add("review", cmd_review, "verify and move to IN_REVIEW", tid)
     add("block", cmd_block, "mark as BLOCKED with a reason", tid, ("reason", {}))
     add("todo", cmd_todo, "move back to TODO", tid)
-    sp = add("add", cmd_add, "create a task in the epic", ("title", {}))
+    sp = add("add", cmd_add, "create a subtask in the task", ("title", {}))
     sp.add_argument("-d", "--description", default="")
     sp.add_argument("-p", "--priority", choices=PRIORITIES, default="MEDIUM")
     sp.add_argument("-c", "--criteria", action="append", default=[], help="acceptance criterion (repeatable)")
-    sp.add_argument("--depends", type=int, action="append", default=[], help="id of a prerequisite task (repeatable)")
-    sp = add("edit", cmd_edit, "edit a TODO/BLOCKED task (-c and --depends replace the list)", tid)
+    sp.add_argument("--depends", type=int, action="append", default=[], help="id of a prerequisite subtask (repeatable)")
+    sp = add("edit", cmd_edit, "edit a TODO/BLOCKED subtask (-c and --depends replace the list)", tid)
     sp.add_argument("--title")
     sp.add_argument("-d", "--description")
     sp.add_argument("-p", "--priority", choices=PRIORITIES)
     sp.add_argument("-c", "--criteria", action="append", default=[], help="criterion (repeatable; replaces all)")
     sp.add_argument("--depends", type=int, action="append", default=[], help="prerequisite id (repeatable; replaces)")
-    add("describe", cmd_describe, "set the epic description (text, or - for stdin)", ("text", {}))
-    add("note", cmd_note, "add a note to the task", tid, ("text", {}))
-    add("status", cmd_status, "git status of the epic's repos")
-    add("branch", cmd_branch, "create/activate the epic branch (before editing)")
+    add("describe", cmd_describe, "set the task description (text, or - for stdin)", ("text", {}))
+    add("note", cmd_note, "add a note to the subtask", tid, ("text", {}))
+    add("status", cmd_status, "git status of the task's repos")
+    add("branch", cmd_branch, "create/activate the task branch (before editing)")
     add("verify", cmd_verify, "run the verification commands")
     sp = add("commit", cmd_commit, "commit all changes of a repo", ("repo", {"type": int}), ("message", {}))
-    sp.add_argument("--task", type=int, help="task the commit belongs to")
-    add("diff", cmd_diff, "commits and diff of the epic branch")
+    sp.add_argument("--subtask", type=int, help="subtask the commit belongs to")
+    add("diff", cmd_diff, "commits and diff of the task branch")
 
     a = p.parse_args()
     mode = os.environ.get("WORKSPACE_MODE", "executor")

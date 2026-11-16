@@ -6,13 +6,13 @@ import ContextView from "./ContextView.jsx";
 import ProjectSkills from "./ProjectSkills.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
 import { dialog } from "./Dialog.jsx";
-import TaskBar from "./TaskBar.jsx";
+import SubtaskBar from "./SubtaskBar.jsx";
 import { BRIDGE_HTTP } from "./TerminalView.jsx";
 
 const COLUMNS = [["TODO", "To do"], ["IN_PROGRESS", "In progress"], ["DONE", "Done"]];
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 
-function NewEpic({ project, repos, onClose, onCreated, onError }) {
+function NewTask({ project, repos, onClose, onCreated, onError }) {
   const [form, setForm] = useState({ title: "", description: "", priority: "MEDIUM", branch_name: "" });
   const [extra, setExtra] = useState([]);
   const [plan, setPlan] = useState(false); // plan with an agent and a template
@@ -30,12 +30,12 @@ function NewEpic({ project, repos, onClose, onCreated, onError }) {
     setBusy(true);
     try {
       onError("");
-      const epic = await api.createEpic(project.id, { ...form, repo_ids: extra });
+      const task = await api.createTask(project.id, { ...form, repo_ids: extra });
       if (plan) {
         const tpl = templates.find((t) => String(t.id) === templateId);
-        await api.writeDoc(epic.id, "template", tpl.body);
+        await api.writeDoc(task.id, "template", tpl.body);
       }
-      onCreated(epic, plan);
+      onCreated(task, plan);
     } catch (err) { onError(err.message); setBusy(false); }
   };
 
@@ -44,18 +44,18 @@ function NewEpic({ project, repos, onClose, onCreated, onError }) {
   return (
     <motion.div className="modal-bg" onClick={() => !busy && onClose()}
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      <motion.form className="modal new-epic" onClick={(e) => e.stopPropagation()} onSubmit={submit}
+      <motion.form className="modal new-task" onClick={(e) => e.stopPropagation()} onSubmit={submit}
         initial={{ opacity: 0, y: 24, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 24, scale: 0.97 }} transition={{ type: "spring", stiffness: 380, damping: 30 }}>
         <div className="se-head">
-          <h2>New epic <span className="muted">in {project.name}</span></h2>
+          <h2>New task <span className="muted">in {project.name}</span></h2>
           <span className="seg">
             <button type="button" className={!plan ? "on" : ""} onClick={() => setPlan(false)}>Quick create</button>
             <button type="button" className={plan ? "on" : ""} disabled={noTemplates} title={noTemplates ? "Create a template first (Library → Templates)" : ""}
               onClick={() => setPlan(true)}>✦ Plan with agent</button>
           </span>
         </div>
-        {plan && <p className="muted ne-hint">A planner terminal opens with your template: it asks you questions, fills it in, writes the spec and then the proposal, design and tasks.</p>}
+        {plan && <p className="muted ne-hint">A planner terminal opens with your template: it asks you questions, fills it in, writes the spec and then the proposal, design and subtasks.</p>}
         <label className="field">Title
           <input className="input" autoFocus value={form.title} onChange={set("title")} required />
         </label>
@@ -77,14 +77,14 @@ function NewEpic({ project, repos, onClose, onCreated, onError }) {
             </select>
           </label>
           <label className="field">Git branch (optional)
-            <input className="input" value={form.branch_name} onChange={set("branch_name")} placeholder="empty = epic-<id>-<title>" />
+            <input className="input" value={form.branch_name} onChange={set("branch_name")} placeholder="empty = task-<id>-<title>" />
           </label>
         </div>
         <div className="field">Additional repos (besides {project.repo.name})
           <RepoMultiSelect repos={repos} value={extra} onChange={setExtra} exclude={[project.repo_id]} />
         </div>
         <div className="row ne-actions">
-          <button className="btn primary" disabled={busy}>{busy ? "Creating…" : plan ? "Create and plan" : "Create epic"}</button>
+          <button className="btn primary" disabled={busy}>{busy ? "Creating…" : plan ? "Create and plan" : "Create task"}</button>
           <button type="button" className="btn" disabled={busy} onClick={onClose}>Cancel</button>
         </div>
       </motion.form>
@@ -92,15 +92,15 @@ function NewEpic({ project, repos, onClose, onCreated, onError }) {
   );
 }
 
-export default function ProjectView({ projectId, repos, version, onOpenEpic, onOpenTerminal, onDeleted, onError }) {
+export default function ProjectView({ projectId, repos, version, onOpenTask, onOpenTerminal, onDeleted, onError }) {
   const [project, setProject] = useState(null);
   const [board, setBoard] = useState(null);
-  const [tab, setTab] = useState("epics");
+  const [tab, setTab] = useState("tasks");
   const [creating, setCreating] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [menu, setMenu] = useState(false);
-  const [stats, setStats] = useState(null); // task totals and the epics with a live agent
-  const [liveEpics, setLiveEpics] = useState({});
+  const [stats, setStats] = useState(null); // subtask totals and the tasks with a live agent
+  const [liveTasks, setLiveTasks] = useState({});
 
   useEffect(() => {
     if (!menu) return;
@@ -112,9 +112,9 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onO
   useEffect(() => {
     Promise.all([api.overview(), fetch(`${BRIDGE_HTTP}/sessions`).then((r) => r.json()).catch(() => [])]).then(([o, l]) => {
       const keys = new Set(l.map((x) => x.key)), by = {};
-      o.sessions.forEach((x) => { if (x.project_id === projectId && keys.has(x.key)) by[x.epic_id] = (by[x.epic_id] || 0) + 1; });
-      setLiveEpics(by);
-      setStats(o.projects.find((x) => x.project_id === projectId) || { tasks: {}, epics: {} });
+      o.sessions.forEach((x) => { if (x.project_id === projectId && keys.has(x.key)) by[x.task_id] = (by[x.task_id] || 0) + 1; });
+      setLiveTasks(by);
+      setStats(o.projects.find((x) => x.project_id === projectId) || { subtasks: {}, tasks: {} });
     }).catch(() => {});
   }, [projectId, version]);
 
@@ -139,18 +139,18 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onO
             <span className="badge" title={project.repo.path}>🗂 {project.repo.name}</span>
             <span className="progress-block">
               {stats ? <>
-                <TaskBar counts={stats.tasks} />
-                <span className="muted">{stats.tasks.DONE || 0}/{Object.values(stats.tasks).reduce((x, y) => x + y, 0)} tasks done · {(stats.epics.TODO || 0) + (stats.epics.IN_PROGRESS || 0)} open epics</span>
+                <SubtaskBar counts={stats.subtasks} />
+                <span className="muted">{stats.subtasks.DONE || 0}/{Object.values(stats.subtasks).reduce((x, y) => x + y, 0)} subtasks done · {(stats.tasks.TODO || 0) + (stats.tasks.IN_PROGRESS || 0)} open tasks</span>
               </> : <span className="skeleton" style={{ height: 16, width: 260 }} />}
             </span>
-            {Object.values(liveEpics).reduce((x, y) => x + y, 0) > 0 && (
-              <span className="badge badge-active"><span className="live-dot on" /> {Object.values(liveEpics).reduce((x, y) => x + y, 0)} agents</span>
+            {Object.values(liveTasks).reduce((x, y) => x + y, 0) > 0 && (
+              <span className="badge badge-active"><span className="live-dot on" /> {Object.values(liveTasks).reduce((x, y) => x + y, 0)} agents</span>
             )}
           </div>
         </div>
         <div className="row">
           <div className="tabs">
-            <button className={`tab ${tab === "epics" ? "active" : ""}`} onClick={() => setTab("epics")}>Epics</button>
+            <button className={`tab ${tab === "tasks" ? "active" : ""}`} onClick={() => setTab("tasks")}>Tasks</button>
             <button className={`tab ${tab === "context" ? "active" : ""}`} onClick={() => setTab("context")}>Context</button>
             <button className={`tab ${tab === "skills" ? "active" : ""}`} onClick={() => setTab("skills")}>Skills</button>
           </div>
@@ -159,7 +159,7 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onO
             {menu && (
               <div className="menu">
                 <button className="menu-item danger" onClick={() => { setMenu(false); run(async () => {
-                  if (!(await dialog.confirm(`Delete "${project.name}" with all its epics and tasks?`, { danger: true, confirmText: "Delete" }))) return;
+                  if (!(await dialog.confirm(`Delete "${project.name}" with all its tasks and subtasks?`, { danger: true, confirmText: "Delete" }))) return;
                   await api.deleteProject(project.id);
                   onDeleted();
                 }); }}>Delete project…</button>
@@ -175,8 +175,8 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onO
         <ContextView kind="project" projectId={project.id} version={version} onError={onError} />
       ) : (
         <>
-          {showArchived && <div className="archived-banner">📦 Archived epics — open one to restore it.</div>}
-          <KanbanBoard emptyText={showArchived ? "No archived epics" : "No epics"} key={showArchived ? "archived" : "active"} columns={COLUMNS} data={board.columns}
+          {showArchived && <div className="archived-banner">📦 Archived tasks — open one to restore it.</div>}
+          <KanbanBoard emptyText={showArchived ? "No archived tasks" : "No tasks"} key={showArchived ? "archived" : "active"} columns={COLUMNS} data={board.columns}
             actions={<>
               <span className="segmented" role="tablist">
                 <button role="tab" aria-selected={!showArchived} className={!showArchived ? "on" : ""} onClick={() => setShowArchived(false)}>Active</button>
@@ -184,22 +184,22 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onO
                   Archived{board.archived_count ? <span className="count">{board.archived_count}</span> : null}
                 </button>
               </span>{" "}
-              {!showArchived && <button className="btn primary" onClick={() => setCreating(true)}>+ New epic</button>}
+              {!showArchived && <button className="btn primary" onClick={() => setCreating(true)}>+ New task</button>}
             </>}
-            onOpen={(epic) => onOpenEpic(epic.id)}
-            onMove={(epic, status) => run(() => api.setEpicStatus(epic.id, status))}
-            renderCard={(epic) => {
-              const c = epic.task_counts || {};
+            onOpen={(task) => onOpenTask(task.id)}
+            onMove={(task, status) => run(() => api.setTaskStatus(task.id, status))}
+            renderCard={(task) => {
+              const c = task.subtask_counts || {};
               const total = Object.values(c).reduce((a, b) => a + b, 0);
               return (
                 <>
-                  <div className="title">{liveEpics[epic.id] > 0 && <span className="live-dot on" title="Agent running" />} {epic.title}</div>
-                  {total > 0 && <TaskBar counts={c} className="thin" />}
+                  <div className="title">{liveTasks[task.id] > 0 && <span className="live-dot on" title="Agent running" />} {task.title}</div>
+                  {total > 0 && <SubtaskBar counts={c} className="thin" />}
                   <div className="meta">
-                    <span className={`badge prio-${epic.priority}`}>{epic.priority}</span>
-                    <span>{c.DONE || 0}/{total} tasks</span>
-                    {epic.repo_ids.length > 0 && <span>+{epic.repo_ids.length} repos</span>}
-                    <span>#{epic.id}</span>
+                    <span className={`badge prio-${task.priority}`}>{task.priority}</span>
+                    <span>{c.DONE || 0}/{total} subtasks</span>
+                    {task.repo_ids.length > 0 && <span>+{task.repo_ids.length} repos</span>}
+                    <span>#{task.id}</span>
                   </div>
                 </>
               );
@@ -209,8 +209,8 @@ export default function ProjectView({ projectId, repos, version, onOpenEpic, onO
 
       <AnimatePresence>
         {creating && (
-          <NewEpic project={project} repos={repos} onError={onError} onClose={() => setCreating(false)}
-            onCreated={(epic, plan) => { setCreating(false); onOpenEpic(epic.id); if (plan) onOpenTerminal(epic, "planner", true, "template"); }} />
+          <NewTask project={project} repos={repos} onError={onError} onClose={() => setCreating(false)}
+            onCreated={(task, plan) => { setCreating(false); onOpenTask(task.id); if (plan) onOpenTerminal(task, "planner", true, "template"); }} />
         )}
       </AnimatePresence>
     </>

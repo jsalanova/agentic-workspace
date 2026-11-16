@@ -59,7 +59,7 @@ function AccountCard({ a, active }) {
       {a.sessions > 0 && (
         <div className="breakdowns">
           <Breakdown title="By project" items={a.by_project.filter((p) => p.aic > 0).slice(0, 6).map((p) => ({ label: p.project || "-", value: p.aic, text: aic(p.aic) }))} />
-          <Breakdown title="By epic" items={a.by_epic.filter((e) => e.aic > 0).slice(0, 6).map((e) => ({ label: `#${e.epic_id} ${e.title}`, value: e.aic, text: aic(e.aic), hint: e.title }))} />
+          <Breakdown title="By task" items={a.by_task.filter((e) => e.aic > 0).slice(0, 6).map((e) => ({ label: `#${e.task_id} ${e.title}`, value: e.aic, text: aic(e.aic), hint: e.title }))} />
           <Breakdown title="By mode" items={top(a.by_mode).filter(([, v]) => v > 0).map(([m, v]) => ({ label: `${modeOf(m).icon} ${modeOf(m).label}`, value: v, text: aic(v) }))} />
           <Breakdown title="By model (requests)" items={Object.entries(a.by_model).sort((x, y) => y[1].requests - x[1].requests).slice(0, 6)
             .map(([m, v]) => ({ label: m, value: v.requests, text: `${v.requests} · ${fmt(v.tokens)}` }))} />
@@ -106,7 +106,7 @@ export default function UsagePanel({ onError }) {
   // Every account signed in to the CLI is listed, even before it has sessions or a quota reading.
   const rows = [...data.accounts];
   signedIn.accounts.forEach((acc) => {
-    if (!rows.some((a) => a.account === acc)) rows.push({ account: acc, aic: 0, requests: 0, tokens: 0, sessions: 0, by_mode: {}, by_model: {}, by_epic: [], by_project: [], quota: null });
+    if (!rows.some((a) => a.account === acc)) rows.push({ account: acc, aic: 0, requests: 0, tokens: 0, sessions: 0, by_mode: {}, by_model: {}, by_task: [], by_project: [], quota: null });
   });
   const total = rows.reduce((t, a) => ({ aic: t.aic + a.aic, requests: t.requests + a.requests, tokens: t.tokens + a.tokens, sessions: t.sessions + a.sessions }),
     { aic: 0, requests: 0, tokens: 0, sessions: 0 });

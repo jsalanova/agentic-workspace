@@ -1,4 +1,6 @@
 import os
+import re
+import shutil
 from typing import Iterator
 
 from sqlalchemy import create_engine, event, inspect, text
@@ -47,11 +49,43 @@ def _add_missing_columns() -> None:
 
 def _check_legacy_schema() -> None:
     insp = inspect(engine)
+    if insp.has_table("epics") or insp.has_table("subtasks"):
+        return  # the epics/tasks schema, or the current one (where tasks also have a project_id)
     if insp.has_table("tasks") and "project_id" in {c["name"] for c in insp.get_columns("tasks")}:
         raise RuntimeError(
             "Database uses the old Project->Task schema (before epics/repos). "
             "Reset it: `docker compose down -v` (or delete the sqlite file)."
         )
+
+
+def _rename_phases():
+    # Order matters: the old task becomes subtask first, then the old epic becomes task.
+    return [lambda n: re.sub(r"(?<!sub)task", "subtask", n), lambda n: n.replace("epic", "task")]
+
+
+def migrate_epic_naming(eng) -> bool:
+    """Epic -> Task and Task -> Subtask: renames tables and columns of a database created before the rename.
+
+    A copy of the sqlite file is kept next to it (`.pre-rename`). Returns True when it migrated something."""
+    if not inspect(eng).has_table("epics"):
+        return False  # fresh or already migrated
+    path = eng.url.database
+    if path and path != ":memory:" and os.path.isfile(path) and not os.path.exists(path + ".pre-rename"):
+        shutil.copy2(path, path + ".pre-rename")
+    with eng.begin() as conn:
+        for rename in _rename_phases():
+            tables = [r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"))]
+            for t in tables:
+                for col in [r[1] for r in conn.execute(text('PRAGMA table_info("{}")'.format(t)))]:
+                    if rename(col) != col:
+                        conn.execute(text('ALTER TABLE "{}" RENAME COLUMN "{}" TO "{}"'.format(t, col, rename(col))))
+            for t in tables:
+                if rename(t) != t:
+                    conn.execute(text('ALTER TABLE "{}" RENAME TO "{}"'.format(t, rename(t))))
+        # index names carry the old words: drop the stale ones, the models recreate them below
+        for (name,) in conn.execute(text("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'ix_%'")).all():
+            conn.execute(text('DROP INDEX "{}"'.format(name)))
+    return True
 
 
 def init_db() -> None:
@@ -64,7 +98,11 @@ def init_db() -> None:
     import app.modules.templates.models  # noqa: F401
 
     _check_legacy_schema()
+    migrate_epic_naming(engine)
     Base.metadata.create_all(engine)
+    for table in Base.metadata.sorted_tables:
+        for index in table.indexes:
+            index.create(engine, checkfirst=True)
     _add_missing_columns()
 
 

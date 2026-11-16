@@ -13,7 +13,7 @@ router = APIRouter(prefix="/api/backup", tags=["backup"])
 
 @router.get("/export", summary="Download the skills and global guides as a zip")
 def export_backup(db: Session = Depends(get_db)):
-    """Skills (SKILL.md + reference files) and global guides. Project data (epics, tasks) is not included."""
+    """Skills (SKILL.md + reference files) and global guides. Project data (tasks, subtasks) is not included."""
     data, counts = service.export_zip(db)
     name = "aw-backup-{}.zip".format(datetime.now().strftime("%Y%m%d-%H%M%S"))
     return Response(data, media_type="application/zip", headers={

@@ -10,9 +10,9 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.modules.kanban import service as kanban
-from app.modules.kanban.models import Epic, Task
+from app.modules.kanban.models import Task, Subtask
 from app.modules.kanban.service import Conflict, NotFound
-from app.modules.skills.models import EpicSkill, ProjectSkillDisabled, Skill, SkillFile, TaskSkill
+from app.modules.skills.models import TaskSkill, ProjectSkillDisabled, Skill, SkillFile, SubtaskSkill
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 MAX_FILE_BYTES = 512 * 1024
@@ -230,26 +230,14 @@ def _enabled_ids(db: Session, project_id: int) -> set:
     return {s.id for s, on in project_skills(db, project_id) if on}
 
 
-def epic_assigned(db: Session, epic_id: int) -> List[Skill]:
-    ids = list(db.scalars(select(EpicSkill.skill_id).where(EpicSkill.epic_id == epic_id)))
-    return _skills_by_ids(db, ids)
-
-
 def task_assigned(db: Session, task_id: int) -> List[Skill]:
     ids = list(db.scalars(select(TaskSkill.skill_id).where(TaskSkill.task_id == task_id)))
     return _skills_by_ids(db, ids)
 
 
-def set_epic_skills(db: Session, epic: Epic, skill_ids: List[int]) -> None:
-    skills = _skills_by_ids(db, skill_ids)
-    db.execute(delete(EpicSkill).where(EpicSkill.epic_id == epic.id))
-    db.add_all([EpicSkill(epic_id=epic.id, skill_id=s.id) for s in skills])
-    db.commit()
-
-
-def assign_defaults(db: Session, epic: Epic) -> None:
-    """New epics start with every skill the project has enabled, so agents can follow the workflow from day one."""
-    set_epic_skills(db, epic, [s.id for s, on in project_skills(db, epic.project_id) if on])
+def subtask_assigned(db: Session, subtask_id: int) -> List[Skill]:
+    ids = list(db.scalars(select(SubtaskSkill.skill_id).where(SubtaskSkill.subtask_id == subtask_id)))
+    return _skills_by_ids(db, ids)
 
 
 def set_task_skills(db: Session, task: Task, skill_ids: List[int]) -> None:
@@ -259,15 +247,27 @@ def set_task_skills(db: Session, task: Task, skill_ids: List[int]) -> None:
     db.commit()
 
 
-def epic_skills_view(db: Session, epic: Epic) -> Dict:
-    assigned = epic_assigned(db, epic.id)
-    enabled = _enabled_ids(db, epic.project_id)
-    return {"assigned": assigned, "effective": [s for s in assigned if s.id in enabled], "inherited": False}
+def assign_defaults(db: Session, task: Task) -> None:
+    """New tasks start with every skill the project has enabled, so agents can follow the workflow from day one."""
+    set_task_skills(db, task, [s.id for s, on in project_skills(db, task.project_id) if on])
+
+
+def set_subtask_skills(db: Session, subtask: Subtask, skill_ids: List[int]) -> None:
+    skills = _skills_by_ids(db, skill_ids)
+    db.execute(delete(SubtaskSkill).where(SubtaskSkill.subtask_id == subtask.id))
+    db.add_all([SubtaskSkill(subtask_id=subtask.id, skill_id=s.id) for s in skills])
+    db.commit()
 
 
 def task_skills_view(db: Session, task: Task) -> Dict:
-    own = task_assigned(db, task.id)
-    epic = kanban.get_epic(db, task.epic_id)
-    source = own if own else epic_assigned(db, epic.id)
-    enabled = _enabled_ids(db, epic.project_id)
+    assigned = task_assigned(db, task.id)
+    enabled = _enabled_ids(db, task.project_id)
+    return {"assigned": assigned, "effective": [s for s in assigned if s.id in enabled], "inherited": False}
+
+
+def subtask_skills_view(db: Session, subtask: Subtask) -> Dict:
+    own = subtask_assigned(db, subtask.id)
+    task = kanban.get_task(db, subtask.task_id)
+    source = own if own else task_assigned(db, task.id)
+    enabled = _enabled_ids(db, task.project_id)
     return {"assigned": own, "effective": [s for s in source if s.id in enabled], "inherited": not own}

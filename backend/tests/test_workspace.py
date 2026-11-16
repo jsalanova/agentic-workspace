@@ -1,38 +1,38 @@
-from tests.conftest import mk_epic, mk_project, mk_repo, mk_task, write
+from tests.conftest import mk_task, mk_project, mk_repo, mk_subtask, write
 
 
 def test_multi_repo_branch_commit_diff(client):
     extra = mk_repo(client, "extra")
     p = mk_project(client, "P")
-    e = mk_epic(client, p, title="Add Feature X", repo_ids=[extra])
-    t = mk_task(client, e)
+    e = mk_task(client, p, title="Add Feature X", repo_ids=[extra])
+    t = mk_subtask(client, e)
     prim = client.get("/api/projects/{}".format(p)).json()["repo_id"]
 
-    assert client.post("/api/epics/{}/repos/{}/commit".format(e, extra), json={"message": "x"}).status_code == 409
-    branches = client.post("/api/epics/{}/branch".format(e)).json()
+    assert client.post("/api/tasks/{}/repos/{}/commit".format(e, extra), json={"message": "x"}).status_code == 409
+    branches = client.post("/api/tasks/{}/branch".format(e)).json()
     assert [b["repo_name"] for b in branches] == ["p-repo", "extra"]
-    assert all(b["branch"] == "epic-{}-add-feature-x".format(e) and b["base_branch"] == "main" for b in branches)
-    assert client.post("/api/epics/{}/branch".format(e)).status_code == 200  # idempotent
+    assert all(b["branch"] == "task-{}-add-feature-x".format(e) and b["base_branch"] == "main" for b in branches)
+    assert client.post("/api/tasks/{}/branch".format(e)).status_code == 200  # idempotent
 
-    url = "/api/epics/{}/repos/{}/commit".format(e, extra)
+    url = "/api/tasks/{}/repos/{}/commit".format(e, extra)
     assert client.post(url, json={"message": "x"}).status_code == 409  # nothing to commit
     write("extra", "a.txt", "hello\n")
-    c = client.post(url, json={"message": "add a", "task_id": t})
-    assert c.status_code == 201 and c.json()["message"] == "[epic #{}][task #{}] add a".format(e, t)
-    assert client.post(url, json={"message": "x", "task_id": 999}).status_code == 409
-    assert client.post("/api/epics/{}/repos/999/commit".format(e), json={"message": "x"}).status_code == 409
+    c = client.post(url, json={"message": "add a", "subtask_id": t})
+    assert c.status_code == 201 and c.json()["message"] == "[task #{}][subtask #{}] add a".format(e, t)
+    assert client.post(url, json={"message": "x", "subtask_id": 999}).status_code == 409
+    assert client.post("/api/tasks/{}/repos/999/commit".format(e), json={"message": "x"}).status_code == 409
 
     write("extra", "b.txt", "wip\n")
-    diffs = client.get("/api/epics/{}/diff".format(e)).json()
+    diffs = client.get("/api/tasks/{}/diff".format(e)).json()
     by = {d["repo_name"]: d for d in diffs}
     assert "+hello" in by["extra"]["diff"] and len(by["extra"]["commits"]) == 1 and by["extra"]["uncommitted_changes"]
     assert by["p-repo"]["commits"] == []
 
-    ws = {w["repo_id"]: w for w in client.get("/api/epics/{}/workspace".format(e)).json()}
-    assert ws[extra]["epic_branch"] and ws[extra]["clean"] is False and ws[prim]["clean"] is True
-    notes = client.get("/api/tasks/{}/notes".format(t)).json()
+    ws = {w["repo_id"]: w for w in client.get("/api/tasks/{}/workspace".format(e)).json()}
+    assert ws[extra]["task_branch"] and ws[extra]["clean"] is False and ws[prim]["clean"] is True
+    notes = client.get("/api/subtasks/{}/notes".format(t)).json()
     assert any(n["author"] == "system" and "add a" in n["content"] for n in notes)
-    hist = client.get("/api/projects/{}/commands".format(p), params={"epic_id": e}).json()
+    hist = client.get("/api/projects/{}/commands".format(p), params={"task_id": e}).json()
     assert len(hist) >= 3
 
 
@@ -40,31 +40,31 @@ def test_review_gate_runs_per_repo_verification(client):
     r1 = mk_repo(client, "one", verify="test -f ok.txt")
     r2 = mk_repo(client, "two", verify="true")
     p = mk_project(client, repo=r1)
-    e = mk_epic(client, p, repo_ids=[r2])
-    t = mk_task(client, e)
-    st = lambda s: client.patch("/api/tasks/{}/status".format(t), json={"status": s})
+    e = mk_task(client, p, repo_ids=[r2])
+    t = mk_subtask(client, e)
+    st = lambda s: client.patch("/api/subtasks/{}/status".format(t), json={"status": s})
     assert st("IN_PROGRESS").status_code == 200
     r = st("IN_REVIEW")
     assert r.status_code == 409 and "Verification failed" in r.json()["detail"] and "[one]" in r.json()["detail"]
-    assert client.get("/api/tasks/{}".format(t)).json()["status"] == "IN_PROGRESS"
+    assert client.get("/api/subtasks/{}".format(t)).json()["status"] == "IN_PROGRESS"
 
     write("one", "ok.txt", "1")
     assert st("IN_REVIEW").status_code == 200
-    runs = client.get("/api/projects/{}/commands".format(p), params={"task_id": t}).json()
+    runs = client.get("/api/projects/{}/commands".format(p), params={"subtask_id": t}).json()
     assert sorted(r["exit_code"] for r in runs if r["kind"] == "verify") == [0, 0, 0, 1]
-    assert len(client.post("/api/epics/{}/verify".format(e)).json()) == 2
+    assert len(client.post("/api/tasks/{}/verify".format(e)).json()) == 2
 
 
 def test_verify_timeout_and_no_gate(client):
     r = mk_repo(client, "slow", verify="sleep 30")
     p = mk_project(client, repo=r)
-    e = mk_epic(client, p)
-    t = mk_task(client, e)
-    out = client.post("/api/epics/{}/verify".format(e)).json()[0]
+    e = mk_task(client, p)
+    t = mk_subtask(client, e)
+    out = client.post("/api/tasks/{}/verify".format(e)).json()[0]
     assert out["exit_code"] == -1 and "timed out" in out["output"]
     client.patch("/api/repos/{}".format(r), json={"verify_command": ""})
-    assert client.post("/api/epics/{}/verify".format(e)).status_code == 409
-    assert client.patch("/api/tasks/{}/status".format(t), json={"status": "IN_REVIEW"}).status_code == 200
+    assert client.post("/api/tasks/{}/verify".format(e)).status_code == 409
+    assert client.patch("/api/subtasks/{}/status".format(t), json={"status": "IN_REVIEW"}).status_code == 200
 
 
 def test_monorepo_folders_are_scoped(client):
@@ -80,33 +80,33 @@ def test_monorepo_folders_are_scoped(client):
     b = client.post("/api/repos", json={"name": "svc-b", "path": "mono/svc-b"}).json()["id"]
     assert client.post("/api/repos", json={"name": "bad", "path": "mono/nope"}).status_code == 409
     p = mk_project(client, repo=a)
-    e = mk_epic(client, p, repo_ids=[b])
-    assert client.post("/api/epics/{}/branch".format(e)).status_code == 200
+    e = mk_task(client, p, repo_ids=[b])
+    assert client.post("/api/tasks/{}/branch".format(e)).status_code == 200
     write("mono/svc-a", "a.txt", "A\n")
     write("mono/svc-b", "b.txt", "B\n")
-    assert client.post("/api/epics/{}/repos/{}/commit".format(e, a), json={"message": "a"}).status_code == 201
-    by = {d["repo_name"]: d for d in client.get("/api/epics/{}/diff".format(e)).json()}
+    assert client.post("/api/tasks/{}/repos/{}/commit".format(e, a), json={"message": "a"}).status_code == 201
+    by = {d["repo_name"]: d for d in client.get("/api/tasks/{}/diff".format(e)).json()}
     assert "a.txt" in by["svc-a"]["diff"] and "b.txt" not in by["svc-a"]["diff"]
     assert by["svc-b"]["commits"] == [] and by["svc-b"]["uncommitted_changes"]
 
 
-def test_custom_epic_branch(client):
+def test_custom_task_branch(client):
     p = mk_project(client, "P")
-    assert client.post("/api/projects/{}/epics".format(p), json={"title": "x", "branch_name": "bad name"}).status_code == 409
-    e = mk_epic(client, p, title="Anything")
-    assert client.patch("/api/epics/{}".format(e), json={"branch_name": "feature/my-branch"}).json()["branch_name"] == "feature/my-branch"
-    branches = client.post("/api/epics/{}/branch".format(e)).json()
+    assert client.post("/api/projects/{}/tasks".format(p), json={"title": "x", "branch_name": "bad name"}).status_code == 409
+    e = mk_task(client, p, title="Anything")
+    assert client.patch("/api/tasks/{}".format(e), json={"branch_name": "feature/my-branch"}).json()["branch_name"] == "feature/my-branch"
+    branches = client.post("/api/tasks/{}/branch".format(e)).json()
     assert branches[0]["branch"] == "feature/my-branch" and branches[0]["base_branch"] == "main"
-    assert client.patch("/api/epics/{}".format(e), json={"branch_name": "other"}).status_code == 409
-    assert client.patch("/api/epics/{}".format(e), json={"branch_name": "feature/my-branch"}).status_code == 200
+    assert client.patch("/api/tasks/{}".format(e), json={"branch_name": "other"}).status_code == 409
+    assert client.patch("/api/tasks/{}".format(e), json={"branch_name": "feature/my-branch"}).status_code == 200
 
 
 def test_terminal_sessions_registry(client):
     p = mk_project(client, "P")
-    e = mk_epic(client, p)
-    url = "/api/epics/{}/terminal-sessions".format(e)
+    e = mk_task(client, p)
+    url = "/api/tasks/{}/terminal-sessions".format(e)
     body = {"key": "abc123", "cli_session": "0cb916db-26aa-40f2-86b5-1ba81b225fd2", "cli": "copilot",
-            "mode": "planner", "title": "Epic - planner"}
+            "mode": "planner", "title": "Task - planner"}
     assert client.post(url, json=body).status_code == 200
     assert client.post(url, json=body).status_code == 200  # reopening touches, never duplicates
     assert client.post(url, json={**body, "cli_session": "11111111-2222-3333-4444-555555555555"}).status_code == 200
@@ -122,8 +122,8 @@ def test_terminal_sessions_registry(client):
 
 def test_terminal_session_model_options(client):
     p = mk_project(client, "P")
-    e = mk_epic(client, p)
-    url = "/api/epics/{}/terminal-sessions".format(e)
+    e = mk_task(client, p)
+    url = "/api/tasks/{}/terminal-sessions".format(e)
     body = {"key": "k1", "cli_session": "0cb916db-26aa-40f2-86b5-1ba81b225fd2", "cli": "copilot", "mode": "researcher",
             "model": "claude-haiku-4.5", "effort": "low", "max_credits": "20"}
     assert client.post(url, json=body).json()["model"] == "claude-haiku-4.5"
@@ -134,8 +134,8 @@ def test_terminal_session_model_options(client):
 
 def test_terminal_usage_per_account(client):
     p = mk_project(client, "P")
-    e = mk_epic(client, p)
-    url = "/api/epics/{}/terminal-sessions".format(e)
+    e = mk_task(client, p)
+    url = "/api/tasks/{}/terminal-sessions".format(e)
     a, b = "0cb916db-26aa-40f2-86b5-1ba81b225fd2", "11111111-2222-3333-4444-555555555555"
     base = {"key": "k1", "cli": "copilot", "mode": "planner"}
     assert client.post(url, json={**base, "cli_session": a, "account": "alice"}).json()["account"] == "alice"
@@ -147,7 +147,7 @@ def test_terminal_usage_per_account(client):
     accounts = {x["account"]: x for x in client.get("/api/usage").json()["accounts"]}
     assert accounts["alice"]["aic"] == 4.5 and accounts["alice"]["by_mode"] == {"planner": 4.5}
     assert accounts["alice"]["by_model"]["claude-sonnet-5.5"]["requests"] == 3
-    assert accounts["bob"]["by_epic"][0]["aic"] == 1.25
+    assert accounts["bob"]["by_task"][0]["aic"] == 1.25
     assert accounts["bob"]["by_project"] == [{"project": "P", "aic": 1.25}]
     assert client.put("/api/terminal-usage", json={"sessions": [{"cli_session": a, "aic": -1}]}).status_code == 422
     assert client.put("/api/account-quota/alice", json={"used": 5700, "limit": 20000}).status_code == 204
@@ -159,16 +159,16 @@ def test_terminal_usage_per_account(client):
 
 def test_overview(client):
     p = mk_project(client, "P")
-    e = mk_epic(client, p)
-    t1, t2 = mk_task(client, e), mk_task(client, e)
-    assert client.patch("/api/tasks/{}/status".format(t1), json={"status": "IN_PROGRESS"}).status_code == 200
+    e = mk_task(client, p)
+    t1, t2 = mk_subtask(client, e), mk_subtask(client, e)
+    assert client.patch("/api/subtasks/{}/status".format(t1), json={"status": "IN_PROGRESS"}).status_code == 200
     body = {"key": "k1", "cli_session": "0cb916db-26aa-40f2-86b5-1ba81b225fd2", "cli": "copilot", "mode": "planner"}
-    client.post("/api/epics/{}/terminal-sessions".format(e), json=body)
-    client.post("/api/epics/{}/terminal-sessions".format(e), json={**body, "cli_session": "11111111-2222-3333-4444-555555555555"})  # same key
+    client.post("/api/tasks/{}/terminal-sessions".format(e), json=body)
+    client.post("/api/tasks/{}/terminal-sessions".format(e), json={**body, "cli_session": "11111111-2222-3333-4444-555555555555"})  # same key
     o = client.get("/api/overview").json()
     proj = {x["project_id"]: x for x in o["projects"]}[p]
-    assert proj["tasks"] == {"TODO": 1, "IN_PROGRESS": 1} and sum(proj["epics"].values()) == 1
-    assert len(o["sessions"]) == 1 and o["sessions"][0]["project_id"] == p and o["sessions"][0]["epic_id"] == e
+    assert proj["subtasks"] == {"TODO": 1, "IN_PROGRESS": 1} and sum(proj["tasks"].values()) == 1
+    assert len(o["sessions"]) == 1 and o["sessions"][0]["project_id"] == p and o["sessions"][0]["task_id"] == e
 
 
 def test_mode_settings(client):

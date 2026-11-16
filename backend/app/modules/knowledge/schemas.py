@@ -31,12 +31,12 @@ class GuideDetail(GuideOut):
 
 class Hit(BaseModel):
     score: float
-    kind: str = Field(..., description="'guide' or 'epic_doc'.")
-    title: str = Field(..., description="Guide title, or '<epic title> / <doc name>'.")
+    kind: str = Field(..., description="'guide' or 'task_doc'.")
+    title: str = Field(..., description="Guide title, or '<task title> / <doc name>'.")
     heading: str
     text: str
     project_id: Optional[int]
-    epic_id: Optional[int] = None
+    task_id: Optional[int] = None
     doc_name: Optional[str] = None
     guide_id: Optional[int] = None
 
@@ -55,5 +55,5 @@ class StatusOut(BaseModel):
 
 class ReindexOut(BaseModel):
     guides: int
-    epic_docs: int
+    task_docs: int
     chunks: int

@@ -24,7 +24,7 @@ def _call(fn, *args):
 
 @router.get("", response_model=schemas.RepoList, tags=["repos"], summary="List registered repos")
 def list_repos(db: Session = Depends(get_db)):
-    """Global registry of repos. Projects and epics select from this list."""
+    """Global registry of repos. Projects and tasks select from this list."""
     return {"root": str(service.root()), "repos": db.scalars(select(Repo).order_by(Repo.name)).all()}
 
 
@@ -59,6 +59,6 @@ def update_repo(repo_id: int, body: schemas.RepoUpdate, db: Session = Depends(ge
 
 @router.delete("/{repo_id}", status_code=204, tags=["repos"], summary="Unregister a repo")
 def delete_repo(repo_id: int, db: Session = Depends(get_db)):
-    """Removes the registry entry only (never touches files). Fails while a project/epic uses it."""
+    """Removes the registry entry only (never touches files). Fails while a project/task uses it."""
     _call(service.delete_repo, db, _call(service.get_repo, db, repo_id))
     bus.publish("repo.changed", None, {"id": repo_id})

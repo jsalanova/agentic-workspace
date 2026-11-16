@@ -31,7 +31,7 @@ function Card({ color, index, onClick, className = "", children }) {
   );
 }
 
-// Task states in progress order, with the colour of each segment of a project's bar.
+// Subtask states in progress order, with the colour of each segment of a project's bar.
 const SEGMENTS = [["DONE", "--pine"], ["IN_REVIEW", "--iris"], ["IN_PROGRESS", "--gold"], ["BLOCKED", "--love"]];
 
 function ago(iso) {
@@ -41,15 +41,15 @@ function ago(iso) {
 
 function Progress({ info }) {
   if (!info) return <span className="skeleton" style={{ height: 30 }} />; // same height as the loaded block
-  const total = Object.values(info.tasks).reduce((a, b) => a + b, 0);
-  const openEpics = (info.epics.TODO || 0) + (info.epics.IN_PROGRESS || 0);
+  const total = Object.values(info.subtasks).reduce((a, b) => a + b, 0);
+  const openTasks = (info.tasks.TODO || 0) + (info.tasks.IN_PROGRESS || 0);
   return (
     <span className="progress">
       <span className="progress-bar">
-        {SEGMENTS.map(([s, c]) => info.tasks[s] ? <span key={s} style={{ width: `${(info.tasks[s] / total) * 100}%`, background: `var(${c})` }} title={`${info.tasks[s]} ${s.toLowerCase().replace("_", " ")}`} /> : null)}
+        {SEGMENTS.map(([s, c]) => info.subtasks[s] ? <span key={s} style={{ width: `${(info.subtasks[s] / total) * 100}%`, background: `var(${c})` }} title={`${info.subtasks[s]} ${s.toLowerCase().replace("_", " ")}`} /> : null)}
       </span>
       <span className="muted progress-text">
-        {total ? `${info.tasks.DONE || 0}/${total} tasks done` : "No tasks yet"} · {openEpics} open {openEpics === 1 ? "epic" : "epics"}
+        {total ? `${info.subtasks.DONE || 0}/${total} subtasks done` : "No subtasks yet"} · {openTasks} open {openTasks === 1 ? "task" : "tasks"}
       </span>
     </span>
   );
@@ -95,13 +95,13 @@ export default function LandingView({ loaded, repos, projects, version, onOpen, 
             {!overview || !live
               ? [0, 1, 2].map((i) => <span key={i} className="skeleton" style={{ height: 56, width: 240, flex: "none" }} />)
               : !overview.sessions.length
-                ? <span className="muted continue-empty">No agent sessions yet. Start one from an epic and it will show up here.</span>
+                ? <span className="muted continue-empty">No agent sessions yet. Start one from a task and it will show up here.</span>
                 : overview.sessions.map((s) => (
-                <button key={s.id} className="continue-chip" onClick={() => onReopen({ id: s.id, key: s.key, epic_id: s.epic_id, mode: s.mode, focus: s.focus, title: s.title }, live.has(s.key))}
-                  title={`${s.epic_title} — ${modeOf(s.mode).label}${s.model ? ` (${s.model})` : ""}`}>
+                <button key={s.id} className="continue-chip" onClick={() => onReopen({ id: s.id, key: s.key, task_id: s.task_id, mode: s.mode, focus: s.focus, title: s.title }, live.has(s.key))}
+                  title={`${s.task_title} — ${modeOf(s.mode).label}${s.model ? ` (${s.model})` : ""}`}>
                   <span className={`live-dot ${live.has(s.key) ? "on" : ""}`} />
                   <span className="continue-main">
-                    <span className="continue-title">{modeOf(s.mode).icon} {s.epic_title}</span>
+                    <span className="continue-title">{modeOf(s.mode).icon} {s.task_title}</span>
                     <span className="muted continue-sub">{s.project_name} · {live.has(s.key) ? "running" : ago(s.last_opened_at)}</span>
                   </span>
                 </button>
@@ -117,7 +117,7 @@ export default function LandingView({ loaded, repos, projects, version, onOpen, 
             onClick={() => onOpen(`/project/${p.id}`)}>
             <span className="service-title">{p.name}</span>
             <span className="service-text clamp">{p.description || "No description."}</span>
-            <Progress info={overview ? byProject[p.id] || { tasks: {}, epics: {} } : null} />
+            <Progress info={overview ? byProject[p.id] || { subtasks: {}, tasks: {} } : null} />
             <span className="row" style={{ gap: 6 }}>
               <span className="badge">{p.repo.name}</span>
               {liveCount(p.id) > 0 && <span className="badge live-badge"><span className="live-dot on" />{liveCount(p.id)} {liveCount(p.id) === 1 ? "agent" : "agents"}</span>}

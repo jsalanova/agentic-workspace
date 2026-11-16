@@ -73,7 +73,7 @@ label.field { display: flex; flex-direction: column; gap: 4px; color: var(--subt
 .badge { padding: 0 8px; border-radius: 99px; font-size: 11px; font-weight: 600; background: var(--hl-med); }
 .prio-LOW { color: var(--subtle); } .prio-MEDIUM { color: var(--foam); }
 .prio-HIGH { color: var(--gold); } .prio-CRITICAL { color: var(--love); }
-.add-task { display: flex; gap: 6px; margin-top: 4px; }
+.add-subtask { display: flex; gap: 6px; margin-top: 4px; }
 
 /* Drawer */
 .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; justify-content: flex-end; z-index: 10; }
@@ -204,12 +204,12 @@ a { color: var(--foam); }
 .filter-bar { margin: 12px 0; align-items: center; }
 .filter-bar select.input { max-width: 260px; }
 
-.epic-topbar { flex-direction: column; align-items: stretch; gap: 10px; }
-.epic-title-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
-.epic-title { min-width: 0; flex: 1 1 260px; }
-.epic-title h1 { overflow-wrap: anywhere; }
-.epic-actions { flex-shrink: 0; }
-.epic-topbar .tabs { flex-wrap: wrap; }
+.task-topbar { flex-direction: column; align-items: stretch; gap: 10px; }
+.task-title-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.task-title { min-width: 0; flex: 1 1 260px; }
+.task-title h1 { overflow-wrap: anywhere; }
+.task-actions { flex-shrink: 0; }
+.task-topbar .tabs { flex-wrap: wrap; }
 .tab { white-space: nowrap; }
 
 .mode-menu { max-width: calc(100vw - 24px); }
@@ -342,7 +342,7 @@ body::before {
 @keyframes ring { 0%, 60%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(14deg); } 20%, 40% { transform: rotate(-14deg); } }
 @media (prefers-reduced-motion: reduce) { .dock-tab.attention, .bell, .dot.working, .dock-badge { animation: none; } }
 
-.task-doc { max-height: 360px; overflow: auto; margin-top: 8px; padding: 10px 14px; border: 1px solid var(--border, rgba(255,255,255,.1)); border-radius: 8px; }
+.subtask-doc { max-height: 360px; overflow: auto; margin-top: 8px; padding: 10px 14px; border: 1px solid var(--border, rgba(255,255,255,.1)); border-radius: 8px; }
 
 .terminal-bar .model-in { width: 150px; }
 .terminal-bar .credits-in { width: 80px; }
@@ -432,10 +432,10 @@ body::before {
 .segmented button.on { background: var(--overlay); color: var(--rose); }
 .segmented .count { font-size: 11px; padding: 0 6px; border-radius: 99px; background: var(--hl-med); color: var(--text); }
 
-/* Epic page */
+/* Task page */
 * { scrollbar-width: thin; scrollbar-color: var(--hl-high) transparent; }
 .tab-count { margin-left: 6px; font-size: 11px; padding: 0 6px; border-radius: 99px; background: var(--hl-med); color: var(--text); }
-.epic-title h1 { margin: 4px 0 0; }
+.task-title h1 { margin: 4px 0 0; }
 .badge.status-IN_PROGRESS { color: var(--gold); } .badge.status-DONE { color: var(--pine); } .badge.status-TODO { color: var(--subtle); }
 .md-editor { display: flex; flex-direction: column; gap: 6px; }
 .md-bar { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
@@ -509,19 +509,19 @@ body::before {
 .se-read { min-height: 440px; max-height: none; }
 .skill-editor .md-panes { height: 100% !important; }
 
-/* New epic modal and templates */
-.modal.new-epic { width: min(640px, 94%); }
-.new-epic .se-head { margin-bottom: 10px; flex-wrap: wrap; }
-.new-epic h2 { margin: 0; }
-.new-epic h2 .muted { font-size: 13px; font-weight: 400; }
-.new-epic select.input { width: 100%; }
-.new-epic textarea.input { min-height: 90px; }
+/* New task modal and templates */
+.modal.new-task { width: min(640px, 94%); }
+.new-task .se-head { margin-bottom: 10px; flex-wrap: wrap; }
+.new-task h2 { margin: 0; }
+.new-task h2 .muted { font-size: 13px; font-weight: 400; }
+.new-task select.input { width: 100%; }
+.new-task textarea.input { min-height: 90px; }
 .ne-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .ne-hint { margin: 0 0 12px; font-size: 12.5px; line-height: 1.5; padding: 8px 10px; background: var(--base); border-left: 2px solid var(--iris); border-radius: 4px; }
 .modal > .row:last-child, .ne-actions { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--hl-low); gap: 10px; }
 .modal.skill-editor > .row:last-child, .modal.dialog > .row:last-child { margin-top: 0; padding-top: 0; border-top: 0; }
-.new-epic .field + .field, .new-epic .ne-grid + .field { margin-top: 4px; }
+.new-task .field + .field, .new-task .ne-grid + .field { margin-top: 4px; }
 .seg button:disabled { opacity: .4; cursor: not-allowed; }
 .clamp-1 { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.new-epic div.field { display: flex; flex-direction: column; gap: 6px; color: var(--subtle); font-size: 12px; margin-bottom: 12px; }
+.new-task div.field { display: flex; flex-direction: column; gap: 6px; color: var(--subtle); font-size: 12px; margin-bottom: 12px; }
 .ne-grid { align-items: start; } .ne-grid .input { height: 38px; }

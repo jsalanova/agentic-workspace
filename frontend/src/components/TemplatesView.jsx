@@ -5,7 +5,7 @@ import { dialog } from "./Dialog.jsx";
 
 const EMPTY = { id: null, name: "", description: "", body: "" };
 
-// Library of epic templates: the structure the planner fills in with you when you create an epic with an agent.
+// Library of task templates: the structure the planner fills in with you when you create a task with an agent.
 export default function TemplatesView({ version, onError }) {
   const [list, setList] = useState([]);
   const [loaded, setLoaded] = useState(false);
@@ -45,7 +45,7 @@ export default function TemplatesView({ version, onError }) {
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div>
           <h2 style={{ margin: 0 }}>Templates</h2>
-          <span className="muted">Structures the planner fills in with you when you create an epic with an agent. Mark sections as <b>(Mandatory)</b> so it won't skip them.</span>
+          <span className="muted">Structures the planner fills in with you when you create a task with an agent. Mark sections as <b>(Mandatory)</b> so it won't skip them.</span>
         </div>
         <button className="btn primary" onClick={create}>+ New template</button>
       </div>

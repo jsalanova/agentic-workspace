@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 
-// Chips of the library; selection is saved immediately. `inheritHint` is for tasks:
-// an empty selection means "inherit the epic's skills".
+// Chips of the library; selection is saved immediately. `inheritHint` is for subtasks:
+// an empty selection means "inherit the task's skills".
 export default function SkillSelect({ load, save, version, onError, inheritHint = false }) {
   const [all, setAll] = useState([]);
   const [data, setData] = useState(null);
@@ -35,8 +35,8 @@ export default function SkillSelect({ load, save, version, onError, inheritHint 
       {inheritHint && (
         <p className="muted">
           {data.inherited
-            ? `Inherits from the epic: ${data.effective.map((s) => s.name).join(", ") || "none"}.`
-            : "Own selection: replaces the epic's."}
+            ? `Inherits from the task: ${data.effective.map((s) => s.name).join(", ") || "none"}.`
+            : "Own selection: replaces the task's."}
         </p>
       )}
       {ids.some((i) => !effective.has(i)) && <p className="muted">Dimmed ones are disabled in this project.</p>}

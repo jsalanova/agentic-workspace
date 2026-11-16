@@ -4,24 +4,24 @@ import Markdown from "./Markdown.jsx";
 import MarkdownEditor from "./MarkdownEditor.jsx";
 import { dialog } from "./Dialog.jsx";
 
-// Epic documents (research, proposal, spec, design...) written by agents or humans.
-export default function DocsView({ epic, projectId, version, onOpenEpic, onPlan, onError }) {
-  const epicId = epic.id;
+// Task documents (research, proposal, spec, design...) written by agents or humans.
+export default function DocsView({ task, projectId, version, onOpenTask, onPlan, onError }) {
+  const taskId = task.id;
   const [docs, setDocs] = useState([]);
   const [current, setCurrent] = useState(null); // { name, content, saved, isNew, editing }
 
-  const loadList = () => api.docs(epicId).then(setDocs).catch((e) => onError(e.message));
-  useEffect(() => { loadList(); }, [epicId, version]);
+  const loadList = () => api.docs(taskId).then(setDocs).catch((e) => onError(e.message));
+  useEffect(() => { loadList(); }, [taskId, version]);
 
   // Pick up an agent's update unless there are unsaved edits.
   useEffect(() => {
     if (!current || current.isNew || current.content !== current.saved) return;
-    api.doc(epicId, current.name).then((d) => setCurrent((c) =>
+    api.doc(taskId, current.name).then((d) => setCurrent((c) =>
       c && c.name === d.name && c.content === c.saved ? { ...c, content: d.content, saved: d.content } : c)).catch(() => {});
   }, [version]);
 
   const open = async (name) => {
-    try { onError(""); const d = await api.doc(epicId, name); setCurrent({ name, content: d.content, saved: d.content, editing: false }); }
+    try { onError(""); const d = await api.doc(taskId, name); setCurrent({ name, content: d.content, saved: d.content, editing: false }); }
     catch (e) { onError(e.message); }
   };
 
@@ -38,7 +38,7 @@ export default function DocsView({ epic, projectId, version, onOpenEpic, onPlan,
   const save = async () => {
     try {
       onError("");
-      await api.writeDoc(epicId, current.name, current.content);
+      await api.writeDoc(taskId, current.name, current.content);
       setCurrent({ ...current, saved: current.content, isNew: false });
       loadList();
     } catch (e) { onError(e.message); }
@@ -46,30 +46,30 @@ export default function DocsView({ epic, projectId, version, onOpenEpic, onPlan,
 
   const remove = async () => {
     if (!(await dialog.confirm(`Delete "${current.name}"?`, { danger: true, confirmText: "Delete" }))) return;
-    try { if (!current.isNew) await api.deleteDoc(epicId, current.name); setCurrent(null); loadList(); }
+    try { if (!current.isNew) await api.deleteDoc(taskId, current.name); setCurrent(null); loadList(); }
     catch (e) { onError(e.message); }
   };
 
-  const [newEpic, setNewEpic] = useState(null); // { title, busy }
-  const startEpic = () => {
+  const [newTask, setNewTask] = useState(null); // { title, busy }
+  const startTask = () => {
     const heading = (current.content.match(/^#\s+(.+)$/m) || [])[1];
-    setNewEpic({ title: (heading || current.name).trim().slice(0, 300), busy: false });
+    setNewTask({ title: (heading || current.name).trim().slice(0, 300), busy: false });
   };
-  // Creates an epic in the same project and repos, and copies the document into it so the planner can start from it.
-  const createEpic = async (e) => {
+  // Creates a task in the same project and repos, and copies the document into it so the planner can start from it.
+  const createTask = async (e) => {
     e.preventDefault();
-    setNewEpic((n) => ({ ...n, busy: true }));
+    setNewTask((n) => ({ ...n, busy: true }));
     try {
       onError("");
-      const created = await api.createEpic(projectId, {
-        title: newEpic.title.trim(),
-        description: `Created from document "${current.name}" of epic #${epicId} "${epic.title}". Read it with \`aw doc show ${current.name}\`.`,
-        repo_ids: epic.repo_ids,
+      const created = await api.createTask(projectId, {
+        title: newTask.title.trim(),
+        description: `Created from document "${current.name}" of task #${taskId} "${task.title}". Read it with \`aw doc show ${current.name}\`.`,
+        repo_ids: task.repo_ids,
       });
       await api.writeDoc(created.id, current.name, current.content);
-      setNewEpic(null);
-      onOpenEpic(created.id);
-    } catch (err) { onError(err.message); setNewEpic((n) => n && { ...n, busy: false }); }
+      setNewTask(null);
+      onOpenTask(created.id);
+    } catch (err) { onError(err.message); setNewTask((n) => n && { ...n, busy: false }); }
   };
 
   const dirty = current && current.content !== current.saved;
@@ -110,26 +110,26 @@ export default function DocsView({ epic, projectId, version, onOpenEpic, onPlan,
             <div className="row" style={{ marginTop: 10 }}>
               {current.editing && <button className="btn primary" onClick={save} disabled={!dirty || !current.content.trim()}>Save</button>}
               <button className="btn" onClick={() => onPlan(current.name)} disabled={dirty || current.isNew || !current.content.trim()}
-                title="Opens a Planner terminal in this epic that starts from this document (save your changes first)">🧭 Plan tasks from this document</button>
-              <button className="btn" onClick={startEpic} disabled={dirty || current.isNew || !current.content.trim()}
-                title="Creates an epic with this document as its starting point (save your changes first)">↗ Create epic from this document</button>
+                title="Opens a Planner terminal in this task that starts from this document (save your changes first)">🧭 Plan subtasks from this document</button>
+              <button className="btn" onClick={startTask} disabled={dirty || current.isNew || !current.content.trim()}
+                title="Creates a task with this document as its starting point (save your changes first)">↗ Create task from this document</button>
               <button className="btn danger" style={{ marginLeft: "auto" }} onClick={remove}>Delete</button>
             </div>
           </>
         ) : <div className="empty">Select or create a document.</div>}
       </section>
-    {newEpic && (
-        <div className="modal-bg" onClick={() => !newEpic.busy && setNewEpic(null)}>
-          <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={createEpic}>
-            <h2>Create epic from "{current.name}"</h2>
-            <p className="muted">It is created in this project, with the same repos, and the document is copied to the new epic. Then open a Planner to break it down.</p>
-            <label className="field">Epic title
-              <input className="input" autoFocus required value={newEpic.title}
-                onChange={(e) => setNewEpic({ ...newEpic, title: e.target.value })} />
+    {newTask && (
+        <div className="modal-bg" onClick={() => !newTask.busy && setNewTask(null)}>
+          <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={createTask}>
+            <h2>Create task from "{current.name}"</h2>
+            <p className="muted">It is created in this project, with the same repos, and the document is copied to the new task. Then open a Planner to break it down.</p>
+            <label className="field">Task title
+              <input className="input" autoFocus required value={newTask.title}
+                onChange={(e) => setNewTask({ ...newTask, title: e.target.value })} />
             </label>
             <div className="row">
-              <button className="btn primary" disabled={newEpic.busy || !newEpic.title.trim()}>{newEpic.busy ? "Creating…" : "Create epic"}</button>
-              <button type="button" className="btn" disabled={newEpic.busy} onClick={() => setNewEpic(null)}>Cancel</button>
+              <button className="btn primary" disabled={newTask.busy || !newTask.title.trim()}>{newTask.busy ? "Creating…" : "Create task"}</button>
+              <button type="button" className="btn" disabled={newTask.busy} onClick={() => setNewTask(null)}>Cancel</button>
             </div>
           </form>
         </div>

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
-// Generic drag & drop board used for both the epic board (3 columns) and the task board (5 columns).
+// Generic drag & drop board used for both the task board (3 columns) and the subtask board (5 columns).
 // Native HTML5 drag lives on an inner div: motion's own onDragStart would shadow it on a motion element.
 export default function KanbanBoard({ columns, data, renderCard, onMove, onOpen, onAdd, addPlaceholder, readyIds, actions, emptyText }) {
   const [over, setOver] = useState(null);
@@ -71,7 +71,7 @@ export default function KanbanBoard({ columns, data, renderCard, onMove, onOpen,
           </AnimatePresence>
           {emptyText && !shown(key).length && <div className="column-empty muted">{needle ? "No matches" : emptyText}</div>}
           {idx === 0 && onAdd && (
-            <form className="add-task" onSubmit={submit}>
+            <form className="add-subtask" onSubmit={submit}>
               <input className="input" placeholder={addPlaceholder} value={title}
                 onChange={(e) => setTitle(e.target.value)} />
             </form>

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import MarkdownEditor from "./MarkdownEditor.jsx";
 
-// kind: "global" | "project"; the epic's combined view lives in EpicView.
+// kind: "global" | "project"; the task's combined view lives in TaskView.
 export default function ContextView({ kind, projectId, version, onError }) {
   const [text, setText] = useState("");
   const [dirty, setDirty] = useState(false);

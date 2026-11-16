@@ -21,13 +21,13 @@ def _call(fn, *args):
         raise HTTPException(503, "Knowledge base unavailable (Qdrant/embeddings): {}".format(e))
 
 
-@router.get("/search", response_model=schemas.SearchOut, summary="Semantic search over guides and epic documents")
-def search(q: str = Query(..., min_length=1), epic_id: Optional[int] = None, project_id: Optional[int] = None,
+@router.get("/search", response_model=schemas.SearchOut, summary="Semantic search over guides and task documents")
+def search(q: str = Query(..., min_length=1), task_id: Optional[int] = None, project_id: Optional[int] = None,
            limit: int = Query(5, ge=1, le=20), db: Session = Depends(get_db)):
-    """Search global guides plus the guides and epic documents of one project (pass `epic_id` or `project_id`).
-    Returns the most relevant chunks; read the full source afterwards (`aw doc show` for epic documents)."""
-    if epic_id is not None:
-        project_id = _call(service.project_of_epic, db, epic_id)
+    """Search global guides plus the guides and task documents of one project (pass `task_id` or `project_id`).
+    Returns the most relevant chunks; read the full source afterwards (`aw doc show` for task documents)."""
+    if task_id is not None:
+        project_id = _call(service.project_of_task, db, task_id)
     return {"query": q, "hits": _call(service.search, q, project_id, limit)}
 
 

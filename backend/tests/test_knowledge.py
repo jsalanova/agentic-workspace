@@ -1,5 +1,5 @@
 from app.modules.knowledge.chunking import chunk_markdown
-from tests.conftest import mk_epic, mk_project
+from tests.conftest import mk_task, mk_project
 
 
 def _guide(c, title, content, project_id=None):
@@ -38,21 +38,21 @@ def test_guide_search_scopes(client):
     assert glob[0]["title"] == "Principio de responsabilidad unica"  # global guide visible everywhere
 
 
-def test_epic_docs_are_indexed_and_cleaned(client):
+def test_task_docs_are_indexed_and_cleaned(client):
     pid = mk_project(client)
-    eid = mk_epic(client, pid, "Buscador")
-    client.put("/api/epics/{}/docs/research-cache".format(eid), json={"content": "# Cache\n\nUse redis to cache search results"})
-    hits = _search(client, "redis cache search", epic_id=eid)
-    assert hits[0]["kind"] == "epic_doc" and hits[0]["doc_name"] == "research-cache" and hits[0]["epic_id"] == eid
+    eid = mk_task(client, pid, "Buscador")
+    client.put("/api/tasks/{}/docs/research-cache".format(eid), json={"content": "# Cache\n\nUse redis to cache search results"})
+    hits = _search(client, "redis cache search", task_id=eid)
+    assert hits[0]["kind"] == "task_doc" and hits[0]["doc_name"] == "research-cache" and hits[0]["task_id"] == eid
 
-    client.put("/api/epics/{}/docs/research-cache".format(eid), json={"content": "# Cache\n\nSolo memcached"})
-    assert not _search(client, "redis", epic_id=eid)[0]["text"].count("redis")  # old chunks replaced
+    client.put("/api/tasks/{}/docs/research-cache".format(eid), json={"content": "# Cache\n\nSolo memcached"})
+    assert not _search(client, "redis", task_id=eid)[0]["text"].count("redis")  # old chunks replaced
 
-    client.delete("/api/epics/{}/docs/research-cache".format(eid))
-    assert _search(client, "memcached", epic_id=eid) == []
+    client.delete("/api/tasks/{}/docs/research-cache".format(eid))
+    assert _search(client, "memcached", task_id=eid) == []
 
-    client.put("/api/epics/{}/docs/x".format(eid), json={"content": "contenido temporal"})
-    client.delete("/api/epics/{}".format(eid))
+    client.put("/api/tasks/{}/docs/x".format(eid), json={"content": "contenido temporal"})
+    client.delete("/api/tasks/{}".format(eid))
     assert _search(client, "contenido temporal", project_id=pid) == []
 
 

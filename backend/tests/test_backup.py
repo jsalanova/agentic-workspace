@@ -1,7 +1,7 @@
 import io
 import zipfile
 
-from tests.conftest import mk_epic, mk_project  # noqa: F401
+from tests.conftest import mk_task, mk_project  # noqa: F401
 
 
 def _mk(c):

@@ -5,8 +5,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.modules.docs.models import EpicDoc
-from app.modules.kanban.models import Epic
+from app.modules.docs.models import TaskDoc
+from app.modules.kanban.models import Task
 from app.modules.kanban.service import Conflict, NotFound
 from app.modules.knowledge import chunking, embedder, vectorstore
 from app.modules.knowledge.models import KnowledgeDoc
@@ -42,17 +42,17 @@ def _index_guide(g: KnowledgeDoc) -> int:
         "kind": "guide", "project_id": g.project_id or 0, "guide_id": g.id, "title": g.title})
 
 
-def _index_epic_doc(db: Session, d: EpicDoc) -> int:
-    epic = db.get(Epic, d.epic_id)
-    if epic is None:
+def _index_task_doc(db: Session, d: TaskDoc) -> int:
+    task = db.get(Task, d.task_id)
+    if task is None:
         return 0
-    return _index("epic:{}:{}".format(d.epic_id, d.name), d.content, {
-        "kind": "epic_doc", "project_id": epic.project_id, "epic_id": d.epic_id, "doc_name": d.name,
-        "title": "{} / {}".format(epic.title, d.name)})
+    return _index("task:{}:{}".format(d.task_id, d.name), d.content, {
+        "kind": "task_doc", "project_id": task.project_id, "task_id": d.task_id, "doc_name": d.name,
+        "title": "{} / {}".format(task.title, d.name)})
 
 
 def _safe(fn, *args):
-    """Indexing is best effort: a down Qdrant must never block saving a guide or an epic document."""
+    """Indexing is best effort: a down Qdrant must never block saving a guide or a task document."""
     try:
         return fn(*args)
     except Exception as e:  # noqa: BLE001
@@ -60,16 +60,16 @@ def _safe(fn, *args):
         return 0
 
 
-def on_epic_doc_written(db: Session, doc: EpicDoc) -> None:
-    _safe(_index_epic_doc, db, doc)
+def on_task_doc_written(db: Session, doc: TaskDoc) -> None:
+    _safe(_index_task_doc, db, doc)
 
 
-def on_epic_doc_deleted(epic_id: int, name: str) -> None:
-    _safe(lambda: vectorstore.delete_where(source_key="epic:{}:{}".format(epic_id, name)))
+def on_task_doc_deleted(task_id: int, name: str) -> None:
+    _safe(lambda: vectorstore.delete_where(source_key="task:{}:{}".format(task_id, name)))
 
 
-def on_epic_deleted(epic_id: int) -> None:
-    _safe(lambda: vectorstore.delete_where(epic_id=epic_id))
+def on_task_deleted(task_id: int) -> None:
+    _safe(lambda: vectorstore.delete_where(task_id=task_id))
 
 
 def on_project_deleted(project_id: int) -> None:
@@ -142,7 +142,7 @@ def search(query: str, project_id: Optional[int], limit: int = 5) -> List[Hit]:
         pl = p.payload or {}
         hits.append(Hit(score=round(float(p.score), 4), kind=pl.get("kind", ""), title=pl.get("title", ""),
                         heading=pl.get("heading", ""), text=pl.get("text", ""),
-                        project_id=pl.get("project_id") or None, epic_id=pl.get("epic_id"),
+                        project_id=pl.get("project_id") or None, task_id=pl.get("task_id"),
                         doc_name=pl.get("doc_name"), guide_id=pl.get("guide_id")))
     return hits
 
@@ -161,15 +161,15 @@ def reindex(db: Session) -> dict:
         emb = embedder.get_embedder()
         vectorstore.ensure_collection(emb.dim, recreate=True)
         guides = list(db.scalars(select(KnowledgeDoc)))
-        docs = list(db.scalars(select(EpicDoc)))
-        chunks = sum(_index_guide(g) for g in guides) + sum(_index_epic_doc(db, d) for d in docs)
+        docs = list(db.scalars(select(TaskDoc)))
+        chunks = sum(_index_guide(g) for g in guides) + sum(_index_task_doc(db, d) for d in docs)
     except Exception as e:  # noqa: BLE001
         raise Unavailable(str(e))
-    return {"guides": len(guides), "epic_docs": len(docs), "chunks": chunks}
+    return {"guides": len(guides), "task_docs": len(docs), "chunks": chunks}
 
 
-def project_of_epic(db: Session, epic_id: int) -> int:
-    epic = db.get(Epic, epic_id)
-    if not epic:
-        raise NotFound("Epic {} not found.".format(epic_id))
-    return epic.project_id
+def project_of_task(db: Session, task_id: int) -> int:
+    task = db.get(Task, task_id)
+    if not task:
+        raise NotFound("Task {} not found.".format(task_id))
+    return task.project_id

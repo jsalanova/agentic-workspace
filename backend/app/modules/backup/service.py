@@ -1,7 +1,7 @@
 """Export/import of the global library (skills and global guides) as one zip, readable and diff-friendly.
 
 Layout:  skills/<name>/SKILL.md (+ reference files)   guides/<id>-<slug>.md (frontmatter `title:`)
-Per-project data (epics, tasks, project guides) is not part of the library and is not exported.
+Per-project data (tasks, subtasks, project guides) is not part of the library and is not exported.
 """
 import io
 import re

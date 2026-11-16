@@ -4,16 +4,16 @@ import { BRIDGE_HTTP } from "./TerminalView.jsx";
 import { modeOf } from "../modes.js";
 import { dialog } from "./Dialog.jsx";
 
-// Agent terminals opened for this epic. Ended ones can be reopened: the CLI resumes its own conversation.
-export default function SessionsView({ epicId, version, onReopen, onError }) {
+// Agent terminals opened for this task. Ended ones can be reopened: the CLI resumes its own conversation.
+export default function SessionsView({ taskId, version, onReopen, onError }) {
   const [rows, setRows] = useState([]);
   const [live, setLive] = useState(null); // keys of the tmux sessions alive on the Mac; null = bridge unreachable
 
   const load = () => {
-    api.terminalSessions(epicId).then(setRows).catch((e) => onError(e.message));
+    api.terminalSessions(taskId).then(setRows).catch((e) => onError(e.message));
     fetch(`${BRIDGE_HTTP}/sessions`).then((r) => r.json()).then((l) => setLive(new Set(l.map((x) => x.key)))).catch(() => setLive(null));
   };
-  useEffect(load, [epicId, version]);
+  useEffect(load, [taskId, version]);
 
   const latest = new Set();
   const isLive = (r) => {
@@ -29,7 +29,7 @@ export default function SessionsView({ epicId, version, onReopen, onError }) {
   return (
     <div className="page wide">
       <div className="row">
-        <h4 style={{ margin: 0 }}>Agent sessions of this epic</h4>
+        <h4 style={{ margin: 0 }}>Agent sessions of this task</h4>
         <button className="btn small" onClick={load}>Refresh</button>
         <span className="muted" style={{ marginLeft: "auto" }}>Reopen a finished session and the CLI continues the same conversation, in the same mode.</span>
       </div>

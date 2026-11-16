@@ -46,7 +46,7 @@ def ensure_collection(dim: int, recreate: bool = False) -> None:
         sparse_vectors_config={SPARSE: models.SparseVectorParams(modifier=models.Modifier.IDF)})
     c.create_payload_index(COLLECTION, "source_key", models.PayloadSchemaType.KEYWORD)
     c.create_payload_index(COLLECTION, "project_id", models.PayloadSchemaType.INTEGER)
-    c.create_payload_index(COLLECTION, "epic_id", models.PayloadSchemaType.INTEGER)
+    c.create_payload_index(COLLECTION, "task_id", models.PayloadSchemaType.INTEGER)
 
 
 def _match(key: str, value) -> models.FieldCondition:

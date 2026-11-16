@@ -12,7 +12,7 @@ class RepoWorkspace(BaseModel):
     is_repo: bool
     current_branch: Optional[str]
     clean: Optional[bool]
-    epic_branch: Optional[str] = Field(None, description="Branch created for this epic in this repo, if any.")
+    task_branch: Optional[str] = Field(None, description="Branch created for this task in this repo, if any.")
     base_branch: Optional[str] = None
 
 
@@ -24,8 +24,8 @@ class BranchOut(BaseModel):
 
 
 class CommitIn(BaseModel):
-    message: str = Field(..., min_length=1, max_length=500, description="Commit message; prefixed with '[epic #id]'.")
-    task_id: Optional[int] = Field(None, description="Task of this epic the commit belongs to (adds a note to it).")
+    message: str = Field(..., min_length=1, max_length=500, description="Commit message; prefixed with '[task #id]'.")
+    subtask_id: Optional[int] = Field(None, description="Subtask of this task the commit belongs to (adds a note to it).")
 
 
 class CommitOut(BaseModel):
@@ -54,8 +54,8 @@ class CommandRunOut(BaseModel):
 
     id: int
     project_id: int
-    epic_id: Optional[int]
     task_id: Optional[int]
+    subtask_id: Optional[int]
     repo_id: Optional[int]
     kind: str
     command: str
@@ -98,7 +98,7 @@ class TerminalUsageBatch(BaseModel):
 class TerminalSessionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
-    epic_id: int
+    task_id: int
     key: str
     cli_session: str
     cli: str

@@ -21,82 +21,82 @@ def _call(fn, *args, **kwargs):
         raise HTTPException(409, str(e))
 
 
-@router.get("/epics/{epic_id}/workspace", response_model=List[schemas.RepoWorkspace], tags=["git"],
-            summary="Git state of every repo of the epic")
-def get_workspace(epic_id: int, db: Session = Depends(get_db)):
-    """For each repo of the epic: path, verify command, current branch, clean/dirty and the epic branch."""
-    return service.status(db, _call(kanban.get_epic, db, epic_id))
+@router.get("/tasks/{task_id}/workspace", response_model=List[schemas.RepoWorkspace], tags=["git"],
+            summary="Git state of every repo of the task")
+def get_workspace(task_id: int, db: Session = Depends(get_db)):
+    """For each repo of the task: path, verify command, current branch, clean/dirty and the task branch."""
+    return service.status(db, _call(kanban.get_task, db, task_id))
 
 
-@router.post("/epics/{epic_id}/branch", response_model=List[schemas.BranchOut], tags=["git"],
-             summary="Create or check out the epic branch in all its repos")
-def epic_branch(epic_id: int, db: Session = Depends(get_db)):
-    """Creates `epic-<id>-<slug>` from each repo's current branch and checks it out; idempotent.
-    Call this before editing files for an epic."""
-    epic = _call(kanban.get_epic, db, epic_id)
-    out = _call(service.start_branches, db, epic)
-    bus.publish("workspace.updated", epic.project_id, {"epic_id": epic.id})
+@router.post("/tasks/{task_id}/branch", response_model=List[schemas.BranchOut], tags=["git"],
+             summary="Create or check out the task branch in all its repos")
+def task_branch(task_id: int, db: Session = Depends(get_db)):
+    """Creates `task-<id>-<slug>` from each repo's current branch and checks it out; idempotent.
+    Call this before editing files for a task."""
+    task = _call(kanban.get_task, db, task_id)
+    out = _call(service.start_branches, db, task)
+    bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
     return out
 
 
-@router.post("/epics/{epic_id}/repos/{repo_id}/commit", response_model=schemas.CommitOut, status_code=201,
-             tags=["git"], summary="Commit all changes of a repo on the epic branch")
-def epic_commit(epic_id: int, repo_id: int, body: schemas.CommitIn, db: Session = Depends(get_db)):
-    """Stages everything in that repo and commits on the epic branch with the prefix `[epic #id]`
-    (and `[task #id]` if `task_id` is given). Fails if there is nothing to commit or the repo is on another branch."""
-    epic = _call(kanban.get_epic, db, epic_id)
-    out = _call(service.commit, db, epic, repo_id, body)
-    bus.publish("workspace.updated", epic.project_id, {"epic_id": epic.id})
-    if body.task_id:
-        bus.publish("task.note_added", epic.project_id, {"id": body.task_id, "epic_id": epic.id})
+@router.post("/tasks/{task_id}/repos/{repo_id}/commit", response_model=schemas.CommitOut, status_code=201,
+             tags=["git"], summary="Commit all changes of a repo on the task branch")
+def task_commit(task_id: int, repo_id: int, body: schemas.CommitIn, db: Session = Depends(get_db)):
+    """Stages everything in that repo and commits on the task branch with the prefix `[task #id]`
+    (and `[subtask #id]` if `subtask_id` is given). Fails if there is nothing to commit or the repo is on another branch."""
+    task = _call(kanban.get_task, db, task_id)
+    out = _call(service.commit, db, task, repo_id, body)
+    bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
+    if body.subtask_id:
+        bus.publish("subtask.note_added", task.project_id, {"id": body.subtask_id, "task_id": task.id})
     return out
 
 
-@router.get("/epics/{epic_id}/diff", response_model=List[schemas.RepoDiff], tags=["git"],
-            summary="Committed changes of the epic branch in each repo")
-def epic_diff(epic_id: int, db: Session = Depends(get_db)):
-    """Commits and patch of the epic branch relative to its base, per repo that has an epic branch."""
-    return _call(service.diff, db, _call(kanban.get_epic, db, epic_id))
+@router.get("/tasks/{task_id}/diff", response_model=List[schemas.RepoDiff], tags=["git"],
+            summary="Committed changes of the task branch in each repo")
+def task_diff(task_id: int, db: Session = Depends(get_db)):
+    """Commits and patch of the task branch relative to its base, per repo that has a task branch."""
+    return _call(service.diff, db, _call(kanban.get_task, db, task_id))
 
 
-@router.post("/epics/{epic_id}/verify", response_model=List[schemas.CommandRunOut], tags=["verification"],
-             summary="Run the verify commands of the epic's repos")
-def epic_verify(epic_id: int, db: Session = Depends(get_db)):
+@router.post("/tasks/{task_id}/verify", response_model=List[schemas.CommandRunOut], tags=["verification"],
+             summary="Run the verify commands of the task's repos")
+def task_verify(task_id: int, db: Session = Depends(get_db)):
     """Runs each repo's verify_command in that repo and returns exit code and output (200 even if one fails:
-    check `exit_code`). Moving a task to IN_REVIEW runs this automatically."""
-    epic = _call(kanban.get_epic, db, epic_id)
-    rows = _call(service.verify, db, epic)
-    bus.publish("workspace.updated", epic.project_id, {"epic_id": epic.id})
+    check `exit_code`). Moving a subtask to IN_REVIEW runs this automatically."""
+    task = _call(kanban.get_task, db, task_id)
+    rows = _call(service.verify, db, task)
+    bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
     return rows
 
 
 @router.get("/projects/{project_id}/commands", response_model=List[schemas.CommandRunOut], tags=["verification"],
             summary="Command history")
-def command_history(project_id: int, epic_id: Optional[int] = None, task_id: Optional[int] = None,
+def command_history(project_id: int, task_id: Optional[int] = None, subtask_id: Optional[int] = None,
                     limit: int = Query(50, le=200), db: Session = Depends(get_db)):
     """Audit log of git operations and verification runs, newest first."""
     _call(kanban.get_project, db, project_id)
-    return service.history(db, project_id, epic_id, task_id, limit)
+    return service.history(db, project_id, task_id, subtask_id, limit)
 
 
-@router.post("/epics/{epic_id}/terminal-sessions", response_model=schemas.TerminalSessionOut, tags=["terminals"],
-             summary="Register (or touch) an agent terminal session of the epic")
-def register_terminal_session(epic_id: int, body: schemas.TerminalSessionIn, db: Session = Depends(get_db)):
+@router.post("/tasks/{task_id}/terminal-sessions", response_model=schemas.TerminalSessionOut, tags=["terminals"],
+             summary="Register (or touch) an agent terminal session of the task")
+def register_terminal_session(task_id: int, body: schemas.TerminalSessionIn, db: Session = Depends(get_db)):
     """Called by the terminal bridge when a session starts or is reopened. Upserts by `cli_session`."""
-    epic = _call(kanban.get_epic, db, epic_id)
-    rec = _call(service.register_terminal_session, db, epic, body)
-    bus.publish("workspace.updated", epic.project_id, {"epic_id": epic.id})
+    task = _call(kanban.get_task, db, task_id)
+    rec = _call(service.register_terminal_session, db, task, body)
+    bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
     return rec
 
 
-@router.get("/epics/{epic_id}/terminal-sessions", response_model=List[schemas.TerminalSessionOut], tags=["terminals"],
-            summary="Terminal sessions opened for the epic (newest first)")
-def list_terminal_sessions(epic_id: int, db: Session = Depends(get_db)):
-    return service.list_terminal_sessions(db, _call(kanban.get_epic, db, epic_id))
+@router.get("/tasks/{task_id}/terminal-sessions", response_model=List[schemas.TerminalSessionOut], tags=["terminals"],
+            summary="Terminal sessions opened for the task (newest first)")
+def list_terminal_sessions(task_id: int, db: Session = Depends(get_db)):
+    return service.list_terminal_sessions(db, _call(kanban.get_task, db, task_id))
 
 
 @router.get("/terminal-sessions", response_model=List[schemas.TerminalSessionOut], tags=["terminals"],
-            summary="Every registered terminal session (all epics)")
+            summary="Every registered terminal session (all tasks)")
 def list_all_terminal_sessions(cli: Optional[str] = Query(None), db: Session = Depends(get_db)):
     return service.list_all_terminal_sessions(db, cli)
 
@@ -128,7 +128,7 @@ def put_account_quota(account: str, body: schemas.AccountQuotaIn, db: Session = 
 
 
 @router.get("/overview", tags=["terminals"], response_model=dict,
-            summary="Home page data: task progress per project and the most recent agent sessions")
+            summary="Home page data: subtask progress per project and the most recent agent sessions")
 def get_overview(db: Session = Depends(get_db)):
     return service.overview(db)
 

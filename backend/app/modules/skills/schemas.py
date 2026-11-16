@@ -56,8 +56,8 @@ class SkillIds(BaseModel):
 
 
 class AssignedSkills(BaseModel):
-    assigned: List[SkillOut] = Field(..., description="Skills set directly on this epic/task.")
+    assigned: List[SkillOut] = Field(..., description="Skills set directly on this task/subtask.")
     effective: List[SkillOut] = Field(
-        ..., description="Skills the agent must apply: assigned (a task's own, else its epic's) and enabled in the project."
+        ..., description="Skills the agent must apply: assigned (a subtask's own, else its task's) and enabled in the project."
     )
-    inherited: bool = Field(..., description="True when a task has none of its own and uses the epic's.")
+    inherited: bool = Field(..., description="True when a subtask has none of its own and uses the task's.")

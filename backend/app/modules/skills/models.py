@@ -54,17 +54,17 @@ class ProjectSkillDisabled(Base):
     skill_id: Mapped[int] = mapped_column(ForeignKey("skills.id", ondelete="CASCADE"), primary_key=True)
 
 
-class EpicSkill(Base):
-    __tablename__ = "epic_skills"
-
-    epic_id: Mapped[int] = mapped_column(ForeignKey("epics.id", ondelete="CASCADE"), primary_key=True)
-    skill_id: Mapped[int] = mapped_column(ForeignKey("skills.id", ondelete="CASCADE"), primary_key=True)
-
-
 class TaskSkill(Base):
-    """Skills set on a task replace the epic's skills for that task."""
-
     __tablename__ = "task_skills"
 
     task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
+    skill_id: Mapped[int] = mapped_column(ForeignKey("skills.id", ondelete="CASCADE"), primary_key=True)
+
+
+class SubtaskSkill(Base):
+    """Skills set on a subtask replace the task's skills for that subtask."""
+
+    __tablename__ = "subtask_skills"
+
+    subtask_id: Mapped[int] = mapped_column(ForeignKey("subtasks.id", ondelete="CASCADE"), primary_key=True)
     skill_id: Mapped[int] = mapped_column(ForeignKey("skills.id", ondelete="CASCADE"), primary_key=True)

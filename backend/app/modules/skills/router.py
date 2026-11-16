@@ -24,7 +24,7 @@ def _call(fn, *args):
 # ---------- Library ----------
 @router.get("/skills", response_model=List[schemas.SkillOut], tags=["skills"], summary="List the skill library")
 def list_skills(db: Session = Depends(get_db)):
-    """All skills (global library). Use `effective` skills of your epic/task, not this list, to know what to apply."""
+    """All skills (global library). Use `effective` skills of your task/subtask, not this list, to know what to apply."""
     return service.list_skills(db)
 
 
@@ -85,33 +85,33 @@ def set_project_skill(project_id: int, skill_id: int, body: schemas.EnabledBody,
 
 
 # ---------- Assignment ----------
-@router.get("/epics/{epic_id}/skills", response_model=schemas.AssignedSkills, tags=["skills"],
-            summary="Skills assigned to an epic")
-def epic_skills(epic_id: int, db: Session = Depends(get_db)):
-    return service.epic_skills_view(db, _call(kanban.get_epic, db, epic_id))
-
-
-@router.put("/epics/{epic_id}/skills", response_model=schemas.AssignedSkills, tags=["skills"],
-            summary="Set the skills of an epic")
-def set_epic_skills(epic_id: int, body: schemas.SkillIds, db: Session = Depends(get_db)):
-    epic = _call(kanban.get_epic, db, epic_id)
-    _call(service.set_epic_skills, db, epic, body.skill_ids)
-    bus.publish("epic.updated", epic.project_id, {"id": epic.id})
-    return service.epic_skills_view(db, epic)
-
-
 @router.get("/tasks/{task_id}/skills", response_model=schemas.AssignedSkills, tags=["skills"],
-            summary="Skills that apply to a task")
+            summary="Skills assigned to a task")
 def task_skills(task_id: int, db: Session = Depends(get_db)):
-    """`effective` is what you must apply: the task's own skills, or the epic's if it has none."""
     return service.task_skills_view(db, _call(kanban.get_task, db, task_id))
 
 
 @router.put("/tasks/{task_id}/skills", response_model=schemas.AssignedSkills, tags=["skills"],
-            summary="Set the skills of a task (overrides the epic's; empty list = inherit)")
+            summary="Set the skills of a task")
 def set_task_skills(task_id: int, body: schemas.SkillIds, db: Session = Depends(get_db)):
     task = _call(kanban.get_task, db, task_id)
     _call(service.set_task_skills, db, task, body.skill_ids)
-    epic = kanban.get_epic(db, task.epic_id)
-    bus.publish("task.updated", epic.project_id, {"id": task.id, "epic_id": task.epic_id})
+    bus.publish("task.updated", task.project_id, {"id": task.id})
     return service.task_skills_view(db, task)
+
+
+@router.get("/subtasks/{subtask_id}/skills", response_model=schemas.AssignedSkills, tags=["skills"],
+            summary="Skills that apply to a subtask")
+def subtask_skills(subtask_id: int, db: Session = Depends(get_db)):
+    """`effective` is what you must apply: the subtask's own skills, or the task's if it has none."""
+    return service.subtask_skills_view(db, _call(kanban.get_subtask, db, subtask_id))
+
+
+@router.put("/subtasks/{subtask_id}/skills", response_model=schemas.AssignedSkills, tags=["skills"],
+            summary="Set the skills of a subtask (overrides the task's; empty list = inherit)")
+def set_subtask_skills(subtask_id: int, body: schemas.SkillIds, db: Session = Depends(get_db)):
+    subtask = _call(kanban.get_subtask, db, subtask_id)
+    _call(service.set_subtask_skills, db, subtask, body.skill_ids)
+    task = kanban.get_task(db, subtask.task_id)
+    bus.publish("subtask.updated", task.project_id, {"id": subtask.id, "task_id": subtask.task_id})
+    return service.subtask_skills_view(db, subtask)

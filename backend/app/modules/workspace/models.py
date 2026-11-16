@@ -7,24 +7,24 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 
 
-class EpicBranch(Base):
-    """One git branch per (epic, repo): all tasks of the epic commit there."""
+class TaskBranch(Base):
+    """One git branch per (task, repo): all subtasks of the task commit there."""
 
-    __tablename__ = "epic_branches"
+    __tablename__ = "task_branches"
 
-    epic_id: Mapped[int] = mapped_column(ForeignKey("epics.id", ondelete="CASCADE"), primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
     repo_id: Mapped[int] = mapped_column(ForeignKey("repos.id"), primary_key=True)
     branch: Mapped[str] = mapped_column(String(200))
     base_branch: Mapped[str] = mapped_column(String(200))
 
 
 class TerminalSession(Base):
-    """An agent terminal opened for an epic; `cli_session` is the id of the CLI's own conversation, so it can be reopened."""
+    """An agent terminal opened for a task; `cli_session` is the id of the CLI's own conversation, so it can be reopened."""
 
     __tablename__ = "terminal_sessions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    epic_id: Mapped[int] = mapped_column(ForeignKey("epics.id", ondelete="CASCADE"), index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
     key: Mapped[str] = mapped_column(String(40), index=True)  # tmux session key (reused by Restart, so not unique)
     cli_session: Mapped[str] = mapped_column(String(64), unique=True)
     cli: Mapped[str] = mapped_column(String(20))
@@ -86,8 +86,8 @@ class CommandRun(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
-    epic_id: Mapped[Optional[int]] = mapped_column(ForeignKey("epics.id", ondelete="SET NULL"), nullable=True, index=True)
     task_id: Mapped[Optional[int]] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True, index=True)
+    subtask_id: Mapped[Optional[int]] = mapped_column(ForeignKey("subtasks.id", ondelete="SET NULL"), nullable=True, index=True)
     repo_id: Mapped[Optional[int]] = mapped_column(ForeignKey("repos.id"), nullable=True)
     kind: Mapped[str] = mapped_column(String(20))  # 'git' | 'verify'
     command: Mapped[str] = mapped_column(Text)

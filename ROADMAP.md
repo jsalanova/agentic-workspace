@@ -1,5 +1,7 @@
 # Roadmap
 
+> **Nota de nombres:** el código y la UI usan ahora **Tarea** (antes «épica») y **Subtarea** (antes «tarea»). Este documento conserva el vocabulario antiguo como histórico. «Épica» se reservará para la futura planificación de iniciativas. Alias temporales: `/api/epics/*`, `WORKSPACE_EPIC_ID` y `#/project/:id/epic/:id`.
+
 Estado: repos → proyectos → épicas → tareas, kanban, git/verificación, UI con animaciones, dock de terminales persistentes (tmux aislado), skills (incluidas las `aw-*`), documentos de épica (con «crear épica desde documento»), modos de sesión, «Aplicar skill» y una primera pasada de seguridad y la base de conocimiento RAG (Qdrant + fastembed, `aw search`, vista «Conocimiento») **hecho**.
 
 ## En curso

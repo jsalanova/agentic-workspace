@@ -6,10 +6,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 
 
-class EpicTemplate(Base):
+class TaskTemplate(Base):
     """Markdown structure the planner fills in with the user (e.g. the team's Jira ticket template)."""
 
-    __tablename__ = "epic_templates"
+    __tablename__ = "task_templates"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(120), unique=True)

@@ -2,8 +2,8 @@ import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api.js";
 
-// Button that opens a modal with the epic's active skills; picking one asks the agent to apply it.
-export default function SkillMenu({ epicId, disabled, onPick }) {
+// Button that opens a modal with the task's active skills; picking one asks the agent to apply it.
+export default function SkillMenu({ taskId, disabled, onPick }) {
   const [open, setOpen] = useState(false);
   const [skills, setSkills] = useState(null);
   const [q, setQ] = useState("");
@@ -12,7 +12,7 @@ export default function SkillMenu({ epicId, disabled, onPick }) {
     setQ("");
     setSkills(null);
     setOpen(true);
-    api.epicSkills(epicId).then((d) => setSkills(d.effective)).catch(() => setSkills([]));
+    api.taskSkills(taskId).then((d) => setSkills(d.effective)).catch(() => setSkills([]));
   };
 
   useEffect(() => {
@@ -42,7 +42,7 @@ export default function SkillMenu({ epicId, disabled, onPick }) {
             )}
             <div className="skill-picker-list">
               {skills === null && <p className="muted">Loading…</p>}
-              {skills && skills.length === 0 && <p className="muted">This epic has no active skills. Assign them in the Details tab.</p>}
+              {skills && skills.length === 0 && <p className="muted">This task has no active skills. Assign them in the Details tab.</p>}
               {skills && skills.length > 0 && shown.length === 0 && <p className="muted">No matches.</p>}
               {shown.map((s) => (
                 <button key={s.id} className="mode-item" onClick={() => { setOpen(false); onPick(s.name); }}>

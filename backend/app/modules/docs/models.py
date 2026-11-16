@@ -6,14 +6,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 
 
-class EpicDoc(Base):
-    """Markdown document of an epic (research, proposal, spec, design, review...), editable by humans and agents."""
+class TaskDoc(Base):
+    """Markdown document of a task (research, proposal, spec, design, review...), editable by humans and agents."""
 
-    __tablename__ = "epic_docs"
-    __table_args__ = (UniqueConstraint("epic_id", "name"),)
+    __tablename__ = "task_docs"
+    __table_args__ = (UniqueConstraint("task_id", "name"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    epic_id: Mapped[int] = mapped_column(ForeignKey("epics.id", ondelete="CASCADE"), index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(64))
     content: Mapped[str] = mapped_column(Text, default="")
     updated_by: Mapped[str] = mapped_column(String(20), default="human")

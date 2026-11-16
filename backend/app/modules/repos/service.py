@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.modules.kanban.models import EpicRepo, Project
+from app.modules.kanban.models import TaskRepo, Project
 from app.modules.kanban.service import Conflict, NotFound
 from app.modules.repos import schemas
 from app.modules.repos.models import Repo
@@ -67,9 +67,9 @@ def update_repo(db: Session, repo: Repo, data: schemas.RepoUpdate) -> Repo:
 
 def delete_repo(db: Session, repo: Repo) -> None:
     in_use = db.scalar(select(Project.id).where(Project.repo_id == repo.id).limit(1)) or \
-        db.scalar(select(EpicRepo.epic_id).where(EpicRepo.repo_id == repo.id).limit(1))
+        db.scalar(select(TaskRepo.task_id).where(TaskRepo.repo_id == repo.id).limit(1))
     if in_use:
-        raise Conflict("Repo is used by a project or epic; detach it first")
+        raise Conflict("Repo is used by a project or task; detach it first")
     db.delete(repo)
     db.commit()
 

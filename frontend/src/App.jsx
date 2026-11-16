@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { api, subscribeEvents } from "./api.js";
 import ContextView from "./components/ContextView.jsx";
-import EpicView from "./components/EpicView.jsx";
+import TaskView from "./components/TaskView.jsx";
 import TerminalDock from "./components/TerminalDock.jsx";
 import { BRIDGE_HTTP } from "./components/TerminalView.jsx";
 import ProjectView from "./components/ProjectView.jsx";
@@ -18,7 +18,7 @@ import { DialogHost } from "./components/Dialog.jsx";
 import SkillsView from "./components/SkillsView.jsx";
 import TemplatesView from "./components/TemplatesView.jsx";
 
-// Hash routes (so the browser back button works): #/repos, #/context, #/project/:pid, #/project/:pid/epic/:eid
+// Hash routes (so the browser back button works): #/repos, #/context, #/project/:pid, #/project/:pid/task/:eid
 function parseRoute(hash) {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   if (parts[0] === "repos") return { page: "repos" };
@@ -29,7 +29,7 @@ function parseRoute(hash) {
   if (parts[0] === "tools") return { page: "tools" };
   if (parts[0] === "project" && parts[1]) {
     const projectId = Number(parts[1]);
-    if (parts[2] === "epic" && parts[3]) return { page: "epic", projectId, epicId: Number(parts[3]) };
+    if ((parts[2] === "task" || parts[2] === "epic") && parts[3]) return { page: "task", projectId, taskId: Number(parts[3]) };
     return { page: "project", projectId };
   }
   return { page: "home" };
@@ -104,7 +104,7 @@ export default function App() {
   const toggleRef = useRef(null);
   // Terminals live in tmux (on the host); here we only remember which ones exist so we can reconnect after a reload.
   const [terms, setTerms] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("terms") || "[]").map((t) => ({ ...t, resume: true })); } catch { return []; }
+    try { return JSON.parse(localStorage.getItem("terms") || "[]").map((t) => ({ ...t, taskId: t.taskId ?? t.epicId, resume: true })); } catch { return []; }
   });
   const [activeTerm, setActiveTerm] = useState(() => localStorage.getItem("activeTerm") || null);
   useEffect(() => {
@@ -133,22 +133,22 @@ export default function App() {
   }, [version]);
   const [dockOpen, setDockOpen] = useState(true);
   const [dockHeight, setDockHeight] = useState(() => Math.max(320, Number(localStorage.getItem("dockHeight")) || 520));
-  // `focus` is the name of an epic document the session starts from (planner only); it always opens a new session.
-  const openTerminal = (epic, mode = "executor", forceNew = false, focus = "") => {
-    const existing = terms.find((t) => t.epicId === epic.id && t.mode === mode);
+  // `focus` is the name of a task document the session starts from (planner only); it always opens a new session.
+  const openTerminal = (task, mode = "executor", forceNew = false, focus = "") => {
+    const existing = terms.find((t) => t.taskId === task.id && t.mode === mode);
     setDockOpen(true);
     if (existing && !forceNew && !focus) return setActiveTerm(existing.id);
-    const n = terms.filter((t) => t.epicId === epic.id && t.mode === mode).length + 1;
+    const n = terms.filter((t) => t.taskId === task.id && t.mode === mode).length + 1;
     const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
-    setTerms((ts) => [...ts, { id, epicId: epic.id, mode, ...(focus ? { focus } : {}),
-      title: `${epic.title}${focus ? ` — ${focus}` : ""}${n > 1 ? ` (${n})` : ""}` }]);
+    setTerms((ts) => [...ts, { id, taskId: task.id, mode, ...(focus ? { focus } : {}),
+      title: `${task.title}${focus ? ` — ${focus}` : ""}${n > 1 ? ` (${n})` : ""}` }]);
     setActiveTerm(id);
   };
-  // Reopen an ended session from the epic's history (or just show it if its tmux session is still alive).
+  // Reopen an ended session from the task's history (or just show it if its tmux session is still alive).
   const reopenTerminal = (rec, live) => {
     setDockOpen(true);
     if (!terms.some((t) => t.id === rec.key)) {
-      setTerms((ts) => [...ts, { id: rec.key, epicId: rec.epic_id, mode: rec.mode, ...(rec.focus ? { focus: rec.focus } : {}),
+      setTerms((ts) => [...ts, { id: rec.key, taskId: rec.task_id, mode: rec.mode, ...(rec.focus ? { focus: rec.focus } : {}),
         title: rec.title, ...(live ? { resume: true } : { reopen: rec.id }) }]);
     }
     setActiveTerm(rec.key);
@@ -198,7 +198,7 @@ export default function App() {
 
   const project = projects.find((p) => p.id === route.projectId);
   const goProject = () => go(`/project/${route.projectId}`);
-  const pageKey = `${route.page}-${route.projectId || ""}-${route.epicId || ""}`;
+  const pageKey = `${route.page}-${route.projectId || ""}-${route.taskId || ""}`;
 
   let content;
   if (route.page === "repos") {
@@ -215,10 +215,10 @@ export default function App() {
     content = <ContextView kind="global" version={version} onError={setError} />;
   } else if (route.page === "project") {
     content = <ProjectView key={route.projectId} projectId={route.projectId} repos={repos} version={version}
-      onOpenEpic={(id) => go(`/project/${route.projectId}/epic/${id}`)} onOpenTerminal={openTerminal} onDeleted={() => go("/")} onError={setError} />;
-  } else if (route.page === "epic" && project) {
-    content = <EpicView key={route.epicId} epicId={route.epicId} project={project} repos={repos} version={version}
-      onBack={goProject} onDeleted={goProject} onOpenEpic={(id) => go(`/project/${project.id}/epic/${id}`)} onOpenTerminal={openTerminal} onReopenTerminal={reopenTerminal} onError={setError} />;
+      onOpenTask={(id) => go(`/project/${route.projectId}/task/${id}`)} onOpenTerminal={openTerminal} onDeleted={() => go("/")} onError={setError} />;
+  } else if (route.page === "task" && project) {
+    content = <TaskView key={route.taskId} taskId={route.taskId} project={project} repos={repos} version={version}
+      onBack={goProject} onDeleted={goProject} onOpenTask={(id) => go(`/project/${project.id}/task/${id}`)} onOpenTerminal={openTerminal} onReopenTerminal={reopenTerminal} onError={setError} />;
   } else if (route.page === "home") {
     content = <LandingView loaded={loaded} repos={repos} projects={projects} version={version} onOpen={(path) => go(path)} onCreate={() => setCreating(true)} onReopen={reopenTerminal} onError={setError} />;
   } else {
@@ -295,7 +295,7 @@ export default function App() {
           onCloseAll={() => { setTerms([]); setActiveTerm(null); }}
           onNew={(mode) => {
             const t = terms.find((x) => x.id === activeTerm) || terms[0];
-            if (t) openTerminal({ id: t.epicId, title: t.title.replace(/( — .+)?( \(\d+\))?$/, "") }, mode, true);
+            if (t) openTerminal({ id: t.taskId, title: t.title.replace(/( — .+)?( \(\d+\))?$/, "") }, mode, true);
           }} />
       </main>
 

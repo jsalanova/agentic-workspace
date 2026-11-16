@@ -1,4 +1,4 @@
-"""Workspace rules: one branch per (epic, repo), commits tied to epics, verification before review."""
+"""Workspace rules: one branch per (task, repo), commits tied to tasks, verification before review."""
 import os
 import re
 import threading
@@ -8,11 +8,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.modules.kanban.models import Epic, Project, Task, TaskNote
-from app.modules.kanban.service import Conflict, NotFound, epic_repos
+from app.modules.kanban.models import Task, Project, Subtask, SubtaskNote
+from app.modules.kanban.service import Conflict, NotFound, task_repos
 from app.modules.repos.models import Repo
 from app.modules.workspace import git, schemas
-from app.modules.workspace.models import AccountQuota, CommandRun, EpicBranch, ModeSetting, ModelOption, TerminalSession
+from app.modules.workspace.models import AccountQuota, CommandRun, TaskBranch, ModeSetting, ModelOption, TerminalSession
 from app.modules.workspace.runner import run
 
 _locks: Dict[str, threading.Lock] = {}
@@ -39,9 +39,9 @@ def _ensure_dir(repo: Repo) -> None:
             repo.name, repo.path))
 
 
-def _log(db: Session, epic: Epic, task: Optional[Task], repo: Optional[Repo], kind: str, command: str,
+def _log(db: Session, task: Task, subtask: Optional[Subtask], repo: Optional[Repo], kind: str, command: str,
          exit_code: int, output: str = "", duration_ms: int = 0) -> CommandRun:
-    row = CommandRun(project_id=epic.project_id, epic_id=epic.id, task_id=task.id if task else None,
+    row = CommandRun(project_id=task.project_id, task_id=task.id, subtask_id=subtask.id if subtask else None,
                      repo_id=repo.id if repo else None, kind=kind, command=command, exit_code=exit_code,
                      output=output, duration_ms=duration_ms)
     db.add(row)
@@ -49,23 +49,23 @@ def _log(db: Session, epic: Epic, task: Optional[Task], repo: Optional[Repo], ki
     return row
 
 
-def _branches(db: Session, epic: Epic) -> Dict[int, EpicBranch]:
-    return {b.repo_id: b for b in db.scalars(select(EpicBranch).where(EpicBranch.epic_id == epic.id))}
+def _branches(db: Session, task: Task) -> Dict[int, TaskBranch]:
+    return {b.repo_id: b for b in db.scalars(select(TaskBranch).where(TaskBranch.task_id == task.id))}
 
 
 def _slug(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40] or "epic"
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40] or "task"
 
 
 # ---------- Status ----------
-def status(db: Session, epic: Epic) -> List[schemas.RepoWorkspace]:
-    branches = _branches(db, epic)
+def status(db: Session, task: Task) -> List[schemas.RepoWorkspace]:
+    branches = _branches(db, task)
     out = []
-    for r in epic_repos(db, epic):
+    for r in task_repos(db, task):
         b = branches.get(r.id)
         item = schemas.RepoWorkspace(
             repo_id=r.id, repo_name=r.name, path=r.path, verify_command=r.verify_command, is_repo=False,
-            current_branch=None, clean=None, epic_branch=b.branch if b else None,
+            current_branch=None, clean=None, task_branch=b.branch if b else None,
             base_branch=b.base_branch if b else None)
         if os.path.isdir(r.path) and git.is_repo(r.path):
             try:
@@ -79,8 +79,8 @@ def status(db: Session, epic: Epic) -> List[schemas.RepoWorkspace]:
 
 
 # ---------- Branches ----------
-def _all_epic_branches(db: Session) -> set:
-    return set(db.scalars(select(EpicBranch.branch)))
+def _all_task_branches(db: Session) -> set:
+    return set(db.scalars(select(TaskBranch.branch)))
 
 
 def _default_base(repo_path: str, name: str) -> str:
@@ -91,35 +91,35 @@ def _default_base(repo_path: str, name: str) -> str:
     raise Conflict("Cannot tell the base branch of '{}'; check out the base branch and retry".format(name))
 
 
-def start_branches(db: Session, epic: Epic) -> List[schemas.BranchOut]:
-    """Create (or check out) the epic branch in every repo of the epic. Idempotent."""
-    existing = _branches(db, epic)
+def start_branches(db: Session, task: Task) -> List[schemas.BranchOut]:
+    """Create (or check out) the task branch in every repo of the task. Idempotent."""
+    existing = _branches(db, task)
     result = []
-    by_root = {}  # folders of one monorepo share a working tree and therefore one epic branch
-    for repo in epic_repos(db, epic):
+    by_root = {}  # folders of one monorepo share a working tree and therefore one task branch
+    for repo in task_repos(db, task):
         _ensure_dir(repo)
         with repo_lock(repo):
             rec = existing.get(repo.id)
             root = git.find_root(repo.path)
-            name = epic.branch_name or "epic-{}-{}".format(epic.id, _slug(epic.title))
+            name = task.branch_name or "task-{}-{}".format(task.id, _slug(task.title))
             if root in by_root and git.current_branch(repo.path) == by_root[root][0]:
                 branch, base = by_root[root]
                 if rec:
                     rec.branch, rec.base_branch = branch, base
                 else:
-                    rec = EpicBranch(epic_id=epic.id, repo_id=repo.id, branch=branch, base_branch=base)
+                    rec = TaskBranch(task_id=task.id, repo_id=repo.id, branch=branch, base_branch=base)
                     db.add(rec)
                 db.commit()
             elif rec and git.branch_exists(repo.path, rec.branch):
                 _git_call(git.checkout, repo.path, rec.branch)
-                _log(db, epic, None, repo, "git", "git checkout {}".format(rec.branch), 0)
+                _log(db, task, None, repo, "git", "git checkout {}".format(rec.branch), 0)
             else:
                 base = _git_call(git.current_branch, repo.path)
-                if base.startswith("epic-") or base in _all_epic_branches(db):
-                    raise Conflict("Repo '{}' is on epic branch '{}'. Check out its base branch first.".format(
+                if base.startswith(("task-", "epic-")) or base in _all_task_branches(db):
+                    raise Conflict("Repo '{}' is on task branch '{}'. Check out its base branch first.".format(
                         repo.name, base))
                 exists = git.branch_exists(repo.path, name)
-                if exists and not epic.branch_name:
+                if exists and not task.branch_name:
                     raise Conflict("Branch '{}' already exists in '{}'".format(name, repo.name))
                 if exists:  # user-defined branch that already exists: reuse it
                     if base == name:
@@ -131,10 +131,10 @@ def start_branches(db: Session, epic: Epic) -> List[schemas.BranchOut]:
                 if rec:
                     rec.branch, rec.base_branch = name, base
                 else:
-                    rec = EpicBranch(epic_id=epic.id, repo_id=repo.id, branch=name, base_branch=base)
+                    rec = TaskBranch(task_id=task.id, repo_id=repo.id, branch=name, base_branch=base)
                     db.add(rec)
                 db.commit()
-                _log(db, epic, None, repo, "git",
+                _log(db, task, None, repo, "git",
                      "git checkout {} (from {})".format(name, base) if exists
                      else "git checkout -b {} (from {})".format(name, base), 0)
             by_root[root] = (rec.branch, rec.base_branch)
@@ -143,44 +143,44 @@ def start_branches(db: Session, epic: Epic) -> List[schemas.BranchOut]:
     return result
 
 
-def _repo_of_epic(db: Session, epic: Epic, repo_id: int) -> Repo:
-    for r in epic_repos(db, epic):
+def _repo_of_task(db: Session, task: Task, repo_id: int) -> Repo:
+    for r in task_repos(db, task):
         if r.id == repo_id:
             return r
-    raise Conflict("Repo {} does not belong to this epic".format(repo_id))
+    raise Conflict("Repo {} does not belong to this task".format(repo_id))
 
 
 # ---------- Commit / diff ----------
-def commit(db: Session, epic: Epic, repo_id: int, data: schemas.CommitIn) -> schemas.CommitOut:
-    repo = _repo_of_epic(db, epic, repo_id)
-    rec = _branches(db, epic).get(repo.id)
+def commit(db: Session, task: Task, repo_id: int, data: schemas.CommitIn) -> schemas.CommitOut:
+    repo = _repo_of_task(db, task, repo_id)
+    rec = _branches(db, task).get(repo.id)
     if not rec:
-        raise Conflict("No branch for this epic in '{}': POST /api/epics/{{id}}/branch first".format(repo.name))
-    task = None
-    if data.task_id is not None:
-        task = db.get(Task, data.task_id)
-        if not task or task.epic_id != epic.id:
-            raise Conflict("Task {} does not belong to this epic".format(data.task_id))
+        raise Conflict("No branch for this task in '{}': POST /api/tasks/{{id}}/branch first".format(repo.name))
+    subtask = None
+    if data.subtask_id is not None:
+        subtask = db.get(Subtask, data.subtask_id)
+        if not subtask or subtask.task_id != task.id:
+            raise Conflict("Subtask {} does not belong to this task".format(data.subtask_id))
     _ensure_dir(repo)
-    full = "[epic #{}] {}".format(epic.id, data.message)
-    if task:
-        full = "[epic #{}][task #{}] {}".format(epic.id, task.id, data.message)
+    full = "[task #{}] {}".format(task.id, data.message)
+    if subtask:
+        full = "[task #{}][subtask #{}] {}".format(task.id, subtask.id, data.message)
     with repo_lock(repo):
         if _git_call(git.current_branch, repo.path) != rec.branch:
-            raise Conflict("Repo '{}' is not on '{}'. POST /api/epics/{{id}}/branch to check it out.".format(
+            raise Conflict("Repo '{}' is not on '{}'. POST /api/tasks/{{id}}/branch to check it out.".format(
                 repo.name, rec.branch))
         sha = _git_call(git.commit_all, repo.path, full)
-    _log(db, epic, task, repo, "git", "git commit: {}".format(full), 0, sha)
-    if task:
-        db.add(TaskNote(task_id=task.id, author="system", content="Commit {} in {}: {}".format(sha, repo.name, data.message)))
+    _log(db, task, subtask, repo, "git", "git commit: {}".format(full), 0, sha)
+    if subtask:
+        db.add(SubtaskNote(subtask_id=subtask.id, author="system", content="Commit {} in {}: {}".format(sha, repo.name, data.message)))
         db.commit()
     return schemas.CommitOut(sha=sha, message=full)
 
 
-def diff(db: Session, epic: Epic) -> List[schemas.RepoDiff]:
-    branches = _branches(db, epic)
+def diff(db: Session, task: Task) -> List[schemas.RepoDiff]:
+    branches = _branches(db, task)
     out = []
-    for repo in epic_repos(db, epic):
+    for repo in task_repos(db, task):
         rec = branches.get(repo.id)
         if not rec:
             continue
@@ -196,55 +196,55 @@ def diff(db: Session, epic: Epic) -> List[schemas.RepoDiff]:
 
 
 # ---------- Verification ----------
-def verify(db: Session, epic: Epic, task: Optional[Task] = None) -> List[CommandRun]:
+def verify(db: Session, task: Task, subtask: Optional[Subtask] = None) -> List[CommandRun]:
     """Run each repo's verify_command in that repo. Repos without a command are skipped."""
-    repos = [r for r in epic_repos(db, epic) if r.verify_command]
+    repos = [r for r in task_repos(db, task) if r.verify_command]
     if not repos:
-        raise Conflict("None of the epic's repos has a verify_command")
+        raise Conflict("None of the task's repos has a verify_command")
     rows = []
     for repo in repos:
         _ensure_dir(repo)
         with repo_lock(repo):
             res = run(repo.verify_command, cwd=repo.path, timeout=settings.command_timeout, shell=True)
-        rows.append(_log(db, epic, task, repo, "verify", repo.verify_command, res.exit_code, res.output, res.duration_ms))
+        rows.append(_log(db, task, subtask, repo, "verify", repo.verify_command, res.exit_code, res.output, res.duration_ms))
     return rows
 
 
-def verify_for_review(db: Session, task: Task) -> None:
-    """Called when a task moves to IN_REVIEW: no verify_command in any repo means no gate."""
-    epic = task.epic
-    if not any(r.verify_command for r in epic_repos(db, epic)):
+def verify_for_review(db: Session, subtask: Subtask) -> None:
+    """Called when a subtask moves to IN_REVIEW: no verify_command in any repo means no gate."""
+    task = subtask.task
+    if not any(r.verify_command for r in task_repos(db, task)):
         return
-    rows = verify(db, epic, task)
+    rows = verify(db, task, subtask)
     failed = [r for r in rows if r.exit_code != 0]
     if failed:
         detail = "\n".join("[{}] exit {}:\n{}".format(
             db.get(Repo, r.repo_id).name, r.exit_code, r.output[-1500:]) for r in failed)
         raise Conflict("Verification failed; fix it before review:\n" + detail)
-    db.add(TaskNote(task_id=task.id, author="system", content="Verification passed: {}".format(
+    db.add(SubtaskNote(subtask_id=subtask.id, author="system", content="Verification passed: {}".format(
         ", ".join("`{}` ({} ms)".format(r.command, r.duration_ms) for r in rows))))
     db.commit()
 
 
-def history(db: Session, project_id: int, epic_id: Optional[int], task_id: Optional[int], limit: int) -> List[CommandRun]:
+def history(db: Session, project_id: int, task_id: Optional[int], subtask_id: Optional[int], limit: int) -> List[CommandRun]:
     q = select(CommandRun).where(CommandRun.project_id == project_id)
-    if epic_id:
-        q = q.where(CommandRun.epic_id == epic_id)
     if task_id:
         q = q.where(CommandRun.task_id == task_id)
+    if subtask_id:
+        q = q.where(CommandRun.subtask_id == subtask_id)
     return list(db.scalars(q.order_by(CommandRun.id.desc()).limit(limit)))
 
 
 # ---------- Terminal sessions ----------
-def register_terminal_session(db: Session, epic: Epic, data: schemas.TerminalSessionIn) -> TerminalSession:
+def register_terminal_session(db: Session, task: Task, data: schemas.TerminalSessionIn) -> TerminalSession:
     rec = db.scalar(select(TerminalSession).where(TerminalSession.cli_session == data.cli_session))
-    if rec and rec.epic_id != epic.id:
-        raise Conflict("That CLI session belongs to another epic")
+    if rec and rec.task_id != task.id:
+        raise Conflict("That CLI session belongs to another task")
     if rec is None:
-        rec = TerminalSession(epic_id=epic.id, cli_session=data.cli_session)
+        rec = TerminalSession(task_id=task.id, cli_session=data.cli_session)
         db.add(rec)
     rec.key, rec.cli, rec.mode, rec.focus = data.key, data.cli, data.mode, data.focus
-    rec.title = data.title or rec.title or epic.title
+    rec.title = data.title or rec.title or task.title
     rec.model, rec.effort, rec.max_credits = data.model, data.effort, data.max_credits
     rec.account = data.account or rec.account
     rec.last_opened_at = func.now()
@@ -253,8 +253,8 @@ def register_terminal_session(db: Session, epic: Epic, data: schemas.TerminalSes
     return rec
 
 
-def list_terminal_sessions(db: Session, epic: Epic) -> List[TerminalSession]:
-    return list(db.scalars(select(TerminalSession).where(TerminalSession.epic_id == epic.id)
+def list_terminal_sessions(db: Session, task: Task) -> List[TerminalSession]:
+    return list(db.scalars(select(TerminalSession).where(TerminalSession.task_id == task.id)
                            .order_by(TerminalSession.last_opened_at.desc(), TerminalSession.id.desc())))
 
 
@@ -306,25 +306,25 @@ def put_account_quota(db: Session, account: str, data: schemas.AccountQuotaIn) -
 
 
 def overview(db: Session, recent: int = 8) -> dict:
-    """What the home page shows: task progress per project and the most recent agent sessions."""
+    """What the home page shows: subtask progress per project and the most recent agent sessions."""
     projects: Dict[int, dict] = {}
-    rows = db.execute(select(Epic.project_id, Epic.status, func.count()).where(Epic.archived.isnot(True))
-                      .group_by(Epic.project_id, Epic.status)).all()
+    rows = db.execute(select(Task.project_id, Task.status, func.count()).where(Task.archived.isnot(True))
+                      .group_by(Task.project_id, Task.status)).all()
     for pid, status, n in rows:
-        projects.setdefault(pid, {"project_id": pid, "epics": {}, "tasks": {}})["epics"][status.value] = n
-    rows = db.execute(select(Epic.project_id, Task.status, func.count()).join(Epic, Task.epic_id == Epic.id)
-                      .where(Epic.archived.isnot(True)).group_by(Epic.project_id, Task.status)).all()
+        projects.setdefault(pid, {"project_id": pid, "tasks": {}, "subtasks": {}})["tasks"][status.value] = n
+    rows = db.execute(select(Task.project_id, Subtask.status, func.count()).join(Task, Subtask.task_id == Task.id)
+                      .where(Task.archived.isnot(True)).group_by(Task.project_id, Subtask.status)).all()
     for pid, status, n in rows:
-        projects.setdefault(pid, {"project_id": pid, "epics": {}, "tasks": {}})["tasks"][status.value] = n
+        projects.setdefault(pid, {"project_id": pid, "tasks": {}, "subtasks": {}})["subtasks"][status.value] = n
     names = {p.id: p.name for p in db.scalars(select(Project))}
     sessions, seen = [], set()
     for rec in db.scalars(select(TerminalSession).order_by(TerminalSession.last_opened_at.desc(), TerminalSession.id.desc())):
-        epic = db.get(Epic, rec.epic_id)
-        if rec.key in seen or epic is None:  # a key reused by Restart counts once (its newest record)
+        task = db.get(Task, rec.task_id)
+        if rec.key in seen or task is None:  # a key reused by Restart counts once (its newest record)
             continue
         seen.add(rec.key)
-        sessions.append({"id": rec.id, "key": rec.key, "epic_id": epic.id, "epic_title": epic.title, "project_id": epic.project_id,
-                         "project_name": names.get(epic.project_id, ""), "mode": rec.mode, "focus": rec.focus, "title": rec.title,
+        sessions.append({"id": rec.id, "key": rec.key, "task_id": task.id, "task_title": task.title, "project_id": task.project_id,
+                         "project_name": names.get(task.project_id, ""), "mode": rec.mode, "focus": rec.focus, "title": rec.title,
                          "model": rec.model, "usage_aic": rec.usage_aic or 0, "last_opened_at": rec.last_opened_at.isoformat()})
         if len(sessions) >= recent:
             break
@@ -332,28 +332,28 @@ def overview(db: Session, recent: int = 8) -> dict:
 
 
 def usage_summary(db: Session) -> dict:
-    """Agent usage per GitHub account: total, and broken down by mode, epic and model."""
+    """Agent usage per GitHub account: total, and broken down by mode, task and model."""
     accounts: Dict[str, dict] = {}
-    epics = {e.id: e for e in db.scalars(select(Epic))}
+    tasks = {e.id: e for e in db.scalars(select(Task))}
     projects = {p.id: p.name for p in db.scalars(select(Project))}
     for rec in db.scalars(select(TerminalSession)):
         a = accounts.setdefault(rec.account or "unknown", {"account": rec.account or "unknown", "aic": 0.0, "requests": 0,
-                                                           "tokens": 0, "sessions": 0, "by_mode": {}, "by_epic": {}, "by_model": {}})
+                                                           "tokens": 0, "sessions": 0, "by_mode": {}, "by_task": {}, "by_model": {}})
         a["aic"] += rec.usage_aic or 0
         a["requests"] += rec.usage_requests or 0
         a["tokens"] += rec.usage_tokens or 0
         a["sessions"] += 1
         a["by_mode"][rec.mode] = a["by_mode"].get(rec.mode, 0) + (rec.usage_aic or 0)
-        epic = a["by_epic"].setdefault(rec.epic_id, {"epic_id": rec.epic_id, "title": epics[rec.epic_id].title if rec.epic_id in epics else "", "aic": 0.0,
-                                                               "project": projects.get(epics[rec.epic_id].project_id, "") if rec.epic_id in epics else ""})
-        epic["aic"] += rec.usage_aic or 0
+        task = a["by_task"].setdefault(rec.task_id, {"task_id": rec.task_id, "title": tasks[rec.task_id].title if rec.task_id in tasks else "", "aic": 0.0,
+                                                               "project": projects.get(tasks[rec.task_id].project_id, "") if rec.task_id in tasks else ""})
+        task["aic"] += rec.usage_aic or 0
         for model, m in (rec.usage_models or {}).items():
             t = a["by_model"].setdefault(model, {"requests": 0, "tokens": 0})
             t["requests"] += m.get("requests", 0)
             t["tokens"] += m.get("tokens", 0)
     for q in db.scalars(select(AccountQuota)):
         accounts.setdefault(q.account, {"account": q.account, "aic": 0.0, "requests": 0, "tokens": 0, "sessions": 0,
-                                        "by_mode": {}, "by_epic": {}, "by_model": {}})
+                                        "by_mode": {}, "by_task": {}, "by_model": {}})
     quotas = {q.account: q for q in db.scalars(select(AccountQuota))}
     out = []
     for a in accounts.values():
@@ -361,9 +361,9 @@ def usage_summary(db: Session) -> dict:
         a["quota"] = {"used": q.used, "limit": q.limit, "synced_at": q.synced_at.isoformat()} if q else None
         a["aic"] = round(a["aic"], 2)
         a["by_mode"] = {k: round(v, 2) for k, v in a["by_mode"].items()}
-        a["by_epic"] = sorted(({**e, "aic": round(e["aic"], 2)} for e in a["by_epic"].values()), key=lambda e: -e["aic"])
+        a["by_task"] = sorted(({**e, "aic": round(e["aic"], 2)} for e in a["by_task"].values()), key=lambda e: -e["aic"])
         by_project: Dict[str, float] = {}
-        for e in a["by_epic"]:
+        for e in a["by_task"]:
             by_project[e["project"]] = by_project.get(e["project"], 0) + e["aic"]
         a["by_project"] = sorted(({"project": k, "aic": round(v, 2)} for k, v in by_project.items()), key=lambda p: -p["aic"])
         out.append(a)

@@ -76,7 +76,7 @@ export default function SkillsView({ version, onError }) {
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div>
           <h2 style={{ margin: 0 }}>Skills</h2>
-          <span className="muted">Reusable instructions for agents, read with <code>aw skill</code>. Assign them to an epic or task and enable them per project.</span>
+          <span className="muted">Reusable instructions for agents, read with <code>aw skill</code>. Assign them to a task or subtask and enable them per project.</span>
         </div>
         <span className="row">
           <button className="btn" onClick={() => setImporting(!importing)}>⎇ Import from git…</button>

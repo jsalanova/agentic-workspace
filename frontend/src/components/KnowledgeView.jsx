@@ -87,7 +87,7 @@ export default function KnowledgeView({ projects, version, onError }) {
           {status ? (status.ok ? `Qdrant OK · ${guides.length} guides · ${status.points} chunks indexed` : `Qdrant unavailable: ${status.error}`) : "Checking Qdrant…"}
         </span>
         <button className="btn small" disabled={busy} onClick={reindex}>{busy ? "Reindexing…" : "↻ Reindex"}</button>
-        <span className="muted" style={{ marginLeft: "auto" }}>Guides and epic documents are indexed in Qdrant; agents query with <code>aw search "question"</code>.</span>
+        <span className="muted" style={{ marginLeft: "auto" }}>Guides and task documents are indexed in Qdrant; agents query with <code>aw search "question"</code>.</span>
       </div>
 
       <form className="panel" onSubmit={search}>

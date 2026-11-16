@@ -14,13 +14,13 @@ class ProjectStatus(str, enum.Enum):
     ARCHIVED = "ARCHIVED"
 
 
-class EpicStatus(str, enum.Enum):
+class TaskStatus(str, enum.Enum):
     TODO = "TODO"
     IN_PROGRESS = "IN_PROGRESS"
     DONE = "DONE"
 
 
-class TaskStatus(str, enum.Enum):
+class SubtaskStatus(str, enum.Enum):
     TODO = "TODO"
     IN_PROGRESS = "IN_PROGRESS"
     BLOCKED = "BLOCKED"
@@ -44,7 +44,7 @@ class Setting(Base):
 
 
 class Project(Base):
-    """A project is backed by one (primary) repo and contains a board of epics."""
+    """A project is backed by one (primary) repo and contains a board of tasks."""
 
     __tablename__ = "projects"
 
@@ -58,41 +58,41 @@ class Project(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
     repo: Mapped[Repo] = relationship(lazy="joined")
-    epics: Mapped[List["Epic"]] = relationship(back_populates="project", cascade="all, delete-orphan")
+    tasks: Mapped[List["Task"]] = relationship(back_populates="project", cascade="all, delete-orphan")
 
 
-class EpicRepo(Base):
-    """Extra repos an epic may touch, besides the project's primary repo."""
+class TaskRepo(Base):
+    """Extra repos a task may touch, besides the project's primary repo."""
 
-    __tablename__ = "epic_repos"
+    __tablename__ = "task_repos"
 
-    epic_id: Mapped[int] = mapped_column(ForeignKey("epics.id", ondelete="CASCADE"), primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
     repo_id: Mapped[int] = mapped_column(ForeignKey("repos.id"), primary_key=True)
 
 
-class Epic(Base):
-    """A feature-sized unit of work (a 'card' on the project board) with its own task board."""
+class Task(Base):
+    """A feature-sized unit of work (a 'card' on the project board) with its own subtask board."""
 
-    __tablename__ = "epics"
+    __tablename__ = "tasks"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
     title: Mapped[str] = mapped_column(String(300))
     description: Mapped[str] = mapped_column(Text, default="")
-    status: Mapped[EpicStatus] = mapped_column(Enum(EpicStatus), default=EpicStatus.TODO)
+    status: Mapped[TaskStatus] = mapped_column(Enum(TaskStatus), default=TaskStatus.TODO)
     priority: Mapped[Priority] = mapped_column(Enum(Priority), default=Priority.MEDIUM)
     archived: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True, default=False)  # NULL = not archived
     branch_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)  # NULL = auto-generated name
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
-    project: Mapped[Project] = relationship(back_populates="epics")
-    tasks: Mapped[List["Task"]] = relationship(
-        back_populates="epic", cascade="all, delete-orphan", order_by="Task.id"
+    project: Mapped[Project] = relationship(back_populates="tasks")
+    subtasks: Mapped[List["Subtask"]] = relationship(
+        back_populates="task", cascade="all, delete-orphan", order_by="Subtask.id"
     )
-    repo_links: Mapped[List[EpicRepo]] = relationship(cascade="all, delete-orphan", lazy="selectin")
-    journal: Mapped[List["EpicNote"]] = relationship(
-        cascade="all, delete-orphan", order_by="EpicNote.id", lazy="select"
+    repo_links: Mapped[List[TaskRepo]] = relationship(cascade="all, delete-orphan", lazy="selectin")
+    journal: Mapped[List["TaskNote"]] = relationship(
+        cascade="all, delete-orphan", order_by="TaskNote.id", lazy="select"
     )
 
     @property
@@ -100,40 +100,40 @@ class Epic(Base):
         return sorted(link.repo_id for link in self.repo_links)
 
     @property
-    def task_counts(self) -> dict:
-        counts = {s.value: 0 for s in TaskStatus}
-        for t in self.tasks:
+    def subtask_counts(self) -> dict:
+        counts = {s.value: 0 for s in SubtaskStatus}
+        for t in self.subtasks:
             counts[t.status.value] += 1
         return counts
 
 
-class TaskDependency(Base):
-    __tablename__ = "task_dependencies"
+class SubtaskDependency(Base):
+    __tablename__ = "subtask_dependencies"
 
-    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
-    depends_on_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
+    subtask_id: Mapped[int] = mapped_column(ForeignKey("subtasks.id", ondelete="CASCADE"), primary_key=True)
+    depends_on_id: Mapped[int] = mapped_column(ForeignKey("subtasks.id", ondelete="CASCADE"), primary_key=True)
 
 
-class Task(Base):
-    __tablename__ = "tasks"
+class Subtask(Base):
+    __tablename__ = "subtasks"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    epic_id: Mapped[int] = mapped_column(ForeignKey("epics.id", ondelete="CASCADE"), index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
     title: Mapped[str] = mapped_column(String(300))
     description: Mapped[str] = mapped_column(Text, default="")
-    status: Mapped[TaskStatus] = mapped_column(Enum(TaskStatus), default=TaskStatus.TODO)
+    status: Mapped[SubtaskStatus] = mapped_column(Enum(SubtaskStatus), default=SubtaskStatus.TODO)
     priority: Mapped[Priority] = mapped_column(Enum(Priority), default=Priority.MEDIUM)
     acceptance_criteria: Mapped[list] = mapped_column(JSON, default=list)
     blocked_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
-    epic: Mapped[Epic] = relationship(back_populates="tasks")
-    notes: Mapped[List["TaskNote"]] = relationship(
-        back_populates="task", cascade="all, delete-orphan", order_by="TaskNote.id"
+    task: Mapped[Task] = relationship(back_populates="subtasks")
+    notes: Mapped[List["SubtaskNote"]] = relationship(
+        back_populates="subtask", cascade="all, delete-orphan", order_by="SubtaskNote.id"
     )
-    dependencies: Mapped[List["TaskDependency"]] = relationship(
-        foreign_keys=[TaskDependency.task_id], cascade="all, delete-orphan", lazy="selectin"
+    dependencies: Mapped[List["SubtaskDependency"]] = relationship(
+        foreign_keys=[SubtaskDependency.subtask_id], cascade="all, delete-orphan", lazy="selectin"
     )
 
     @property
@@ -141,25 +141,25 @@ class Task(Base):
         return sorted(d.depends_on_id for d in self.dependencies)
 
 
-class TaskNote(Base):
-    __tablename__ = "task_notes"
+class SubtaskNote(Base):
+    __tablename__ = "subtask_notes"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
+    subtask_id: Mapped[int] = mapped_column(ForeignKey("subtasks.id", ondelete="CASCADE"), index=True)
     author: Mapped[str] = mapped_column(String(100), default="agent")
     content: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
-    task: Mapped[Task] = relationship(back_populates="notes")
+    subtask: Mapped[Subtask] = relationship(back_populates="notes")
 
 
-class EpicNote(Base):
-    """Journal entry of an epic: what was decided, achieved or discarded. Shown to agents in `aw context`."""
+class TaskNote(Base):
+    """Journal entry of a task: what was decided, achieved or discarded. Shown to agents in `aw context`."""
 
-    __tablename__ = "epic_notes"
+    __tablename__ = "task_notes"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    epic_id: Mapped[int] = mapped_column(ForeignKey("epics.id", ondelete="CASCADE"), index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(20), default="note")
     content: Mapped[str] = mapped_column(Text)
     author: Mapped[str] = mapped_column(String(20), default="human")

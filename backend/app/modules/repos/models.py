@@ -8,7 +8,7 @@ from app.core.database import Base
 
 
 class Repo(Base):
-    """A git repository registered globally; projects and epics select from this registry."""
+    """A git repository registered globally; projects and tasks select from this registry."""
 
     __tablename__ = "repos"
 

@@ -21,7 +21,7 @@ const REDRAW_GRACE_MS = 3000;
 // Silence for this long after output means the agent stopped (finished, or waiting for the user).
 const QUIET_MS = 4000;
 
-export default function TerminalView({ sessionKey, resume = false, reopen = false, title = "", epicId, mode = "executor", focus = "", visible, active = true, fontSize = 13, onStatus, onActivity, registerSend }) {
+export default function TerminalView({ sessionKey, resume = false, reopen = false, title = "", taskId, mode = "executor", focus = "", visible, active = true, fontSize = 13, onStatus, onActivity, registerSend }) {
   const host = useRef(null);
   const term = useRef(null);
   const fit = useRef(null);
@@ -65,7 +65,7 @@ export default function TerminalView({ sessionKey, resume = false, reopen = fals
     updateStatus("connecting");
     setStarted(true);
     ignoreUntil.current = Date.now() + REDRAW_GRACE_MS;
-    const ws = new WebSocket(`${BRIDGE_WS}/ws/terminal?epic=${epicId}&mode=${mode}&session=${sessionKey}${focus ? `&focus=${encodeURIComponent(focus)}` : ""}${resuming ? "&resume=1" : ""}${reopening ? `&reopen=1${typeof reopening === "number" ? `&rec=${reopening}` : ""}` : ""}${title ? `&title=${encodeURIComponent(title)}` : ""}${typeof reopening === "number" ? "" : ["model", "effort", "credits"].map((k) => optsRef.current[k] ? `&${k}=${encodeURIComponent(optsRef.current[k])}` : "").join("")}&cli=${cliRef.current}&cols=${t.cols}&rows=${t.rows}`);
+    const ws = new WebSocket(`${BRIDGE_WS}/ws/terminal?task=${taskId}&mode=${mode}&session=${sessionKey}${focus ? `&focus=${encodeURIComponent(focus)}` : ""}${resuming ? "&resume=1" : ""}${reopening ? `&reopen=1${typeof reopening === "number" ? `&rec=${reopening}` : ""}` : ""}${title ? `&title=${encodeURIComponent(title)}` : ""}${typeof reopening === "number" ? "" : ["model", "effort", "credits"].map((k) => optsRef.current[k] ? `&${k}=${encodeURIComponent(optsRef.current[k])}` : "").join("")}&cli=${cliRef.current}&cols=${t.cols}&rows=${t.rows}`);
     socket.current = ws;
     ws.onopen = () => { updateStatus("running"); t.focus(); };
     ws.onmessage = (e) => {

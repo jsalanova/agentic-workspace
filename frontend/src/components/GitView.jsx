@@ -3,8 +3,8 @@ import { api } from "../api.js";
 
 const diffClass = (l) => (l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : "");
 
-// Per-epic git operations: one branch per repo, commit, diff, verification and command history.
-export default function GitView({ epic, version, onError }) {
+// Per-task git operations: one branch per repo, commit, diff, verification and command history.
+export default function GitView({ task, version, onError }) {
   const [ws, setWs] = useState([]);
   const [runs, setRuns] = useState([]);
   const [diffs, setDiffs] = useState(null);
@@ -13,19 +13,19 @@ export default function GitView({ epic, version, onError }) {
   const [open, setOpen] = useState(null);
 
   const load = () => {
-    api.workspace(epic.id).then(setWs).catch((e) => onError(e.message));
-    api.commands(epic.project_id, epic.id).then(setRuns).catch(() => {});
+    api.workspace(task.id).then(setWs).catch((e) => onError(e.message));
+    api.commands(task.project_id, task.id).then(setRuns).catch(() => {});
   };
-  useEffect(load, [epic.id, version]);
+  useEffect(load, [task.id, version]);
 
   const run = async (fn) => { try { onError(""); await fn(); load(); } catch (e) { onError(e.message); } };
 
   return (
     <div className="page wide">
       <div className="row" style={{ marginBottom: 12 }}>
-        <button className="btn primary" onClick={() => run(() => api.startBranches(epic.id))}>Create / switch to epic branches</button>
-        <button className="btn" onClick={() => run(async () => setDiffs(await api.diff(epic.id)))}>View diff</button>
-        <button className="btn" onClick={() => run(async () => setVerif(await api.verify(epic.id)))}>Verify all</button>
+        <button className="btn primary" onClick={() => run(() => api.startBranches(task.id))}>Create / switch to task branches</button>
+        <button className="btn" onClick={() => run(async () => setDiffs(await api.diff(task.id)))}>View diff</button>
+        <button className="btn" onClick={() => run(async () => setVerif(await api.verify(task.id)))}>Verify all</button>
       </div>
 
       {ws.map((r) => (
@@ -37,7 +37,7 @@ export default function GitView({ epic, version, onError }) {
                 <>
                   <span>current branch <b>{r.current_branch}</b></span>
                   <span>{r.clean ? "clean" : "has changes"}</span>
-                  {r.epic_branch ? <span>🌿 {r.epic_branch} ← {r.base_branch}</span> : <span>no epic branch</span>}
+                  {r.task_branch ? <span>🌿 {r.task_branch} ← {r.base_branch}</span> : <span>no task branch</span>}
                 </>
               )}
             </div>
@@ -46,11 +46,11 @@ export default function GitView({ epic, version, onError }) {
           <form className="row" style={{ marginTop: 8 }} onSubmit={(e) => {
             e.preventDefault();
             const m = (msgs[r.repo_id] || "").trim();
-            if (m) run(async () => { await api.commit(epic.id, r.repo_id, m); setMsgs({ ...msgs, [r.repo_id]: "" }); setDiffs(null); });
+            if (m) run(async () => { await api.commit(task.id, r.repo_id, m); setMsgs({ ...msgs, [r.repo_id]: "" }); setDiffs(null); });
           }}>
             <input className="input" placeholder="Commit message…" value={msgs[r.repo_id] || ""}
               onChange={(e) => setMsgs({ ...msgs, [r.repo_id]: e.target.value })} />
-            <button className="btn small" disabled={!r.epic_branch}>Commit</button>
+            <button className="btn small" disabled={!r.task_branch}>Commit</button>
           </form>
         </div>
       ))}
@@ -90,7 +90,7 @@ export default function GitView({ epic, version, onError }) {
           <div className="meta">
             <span className={`badge ${r.exit_code === 0 ? "ok" : "fail"}`}>{r.kind} · {r.exit_code}</span>
             <code>{r.command}</code>
-            {r.task_id && <span>#{r.task_id}</span>}
+            {r.subtask_id && <span>#{r.subtask_id}</span>}
             <span>{new Date(r.created_at + "Z").toLocaleTimeString()}</span>
           </div>
           {open === r.id && r.output && <pre className="combined">{r.output}</pre>}

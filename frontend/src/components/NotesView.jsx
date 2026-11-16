@@ -12,31 +12,31 @@ const KINDS = [
 ];
 const label = (k) => (KINDS.find(([key]) => key === k) || KINDS[0])[1];
 
-// Epic journal: human notes about what was decided, achieved or discarded. Agents read it in `aw context`.
-export default function NotesView({ epicId, version, onError }) {
+// Task journal: human notes about what was decided, achieved or discarded. Agents read it in `aw context`.
+export default function NotesView({ taskId, version, onError }) {
   const [notes, setNotes] = useState([]);
   const [kind, setKind] = useState("note");
   const [text, setText] = useState("");
   const [filter, setFilter] = useState("all");
   const [editing, setEditing] = useState(null);
 
-  const load = () => api.journal(epicId).then(setNotes).catch(onError);
-  useEffect(() => { load(); }, [epicId, version]);
+  const load = () => api.journal(taskId).then(setNotes).catch(onError);
+  useEffect(() => { load(); }, [taskId, version]);
 
   const add = async () => {
     if (!text.trim()) return;
-    try { await api.addJournal(epicId, kind, text.trim()); setText(""); load(); } catch (e) { onError(e); }
+    try { await api.addJournal(taskId, kind, text.trim()); setText(""); load(); } catch (e) { onError(e); }
   };
   const saveEdit = async () => {
     try {
-      await api.editJournal(epicId, editing.id, { kind: editing.kind, content: editing.content });
+      await api.editJournal(taskId, editing.id, { kind: editing.kind, content: editing.content });
       setEditing(null);
       load();
     } catch (e) { onError(e); }
   };
   const remove = async (n) => {
     if (!(await dialog.confirm("Delete this note?", { danger: true, confirmText: "Delete" }))) return;
-    try { await api.deleteJournal(epicId, n.id); load(); } catch (e) { onError(e); }
+    try { await api.deleteJournal(taskId, n.id); load(); } catch (e) { onError(e); }
   };
 
   const shown = notes.filter((n) => filter === "all" || n.kind === filter).slice().reverse();

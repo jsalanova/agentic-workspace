@@ -51,14 +51,14 @@ def mk_project(c, name="P", repo=None, **repo_kw):
     return r.json()["id"]
 
 
-def mk_epic(c, pid, title="Feature X", **kw):
-    r = c.post("/api/projects/{}/epics".format(pid), json=dict(title=title, **kw))
+def mk_task(c, pid, title="Feature X", **kw):
+    r = c.post("/api/projects/{}/tasks".format(pid), json=dict(title=title, **kw))
     assert r.status_code == 201, r.text
     return r.json()["id"]
 
 
-def mk_task(c, eid, **kw):
-    r = c.post("/api/epics/{}/tasks".format(eid), json=dict(title="t", **kw))
+def mk_subtask(c, eid, **kw):
+    r = c.post("/api/tasks/{}/subtasks".format(eid), json=dict(title="t", **kw))
     assert r.status_code == 201, r.text
     return r.json()["id"]
 
