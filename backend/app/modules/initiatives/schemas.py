@@ -15,6 +15,9 @@ class InitiativeCreate(BaseModel):
     ticket: str = Field("", max_length=60, description="Jira key of the initiative.")
     start_date: Optional[date] = None
     target_date: Optional[date] = None
+    template_id: Optional[int] = Field(
+        None, description="Initiative template that defines the document sections. Empty = the first one."
+    )
 
 
 class InitiativeUpdate(BaseModel):
@@ -92,3 +95,37 @@ class InitiativeOut(BaseModel):
 class InitiativeDetail(InitiativeOut):
     epics: List[EpicOut] = []
     projects: List[Dict] = Field([], description="Projects with tasks in the initiative: id, name, task counts.")
+
+
+class SectionIn(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    hint: str = ""
+    content: str = ""
+
+
+class SectionUpdate(BaseModel):
+    title: Optional[str] = Field(None, min_length=1, max_length=200)
+    hint: Optional[str] = None
+    content: Optional[str] = None
+    author: Literal["human", "agent"] = "human"
+
+
+class SectionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    initiative_id: int
+    position: int
+    title: str
+    hint: str
+    content: str
+    updated_by: str
+    updated_at: datetime
+
+
+class SectionOrder(BaseModel):
+    ids: List[int] = Field(..., description="All section ids of the initiative, in the new order.")
+
+
+class FromTemplate(BaseModel):
+    template_id: int

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { dialog } from "./Dialog.jsx";
+import InitiativeDoc from "./InitiativeDoc.jsx";
 
 const STAGES = ["IDEA", "PREP", "DISCOVERY", "PLAN", "SHIP", "TUNE", "DONE"];
 const stageLabel = (s) => s.charAt(0) + s.slice(1).toLowerCase();
@@ -15,7 +16,7 @@ function Bar({ progress, override }) {
   );
 }
 
-function InitiativeForm({ initial, onSubmit, onCancel, label }) {
+function InitiativeForm({ initial, onSubmit, onCancel, label, templates }) {
   const [f, setF] = useState(initial);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   return (
@@ -34,6 +35,14 @@ function InitiativeForm({ initial, onSubmit, onCancel, label }) {
         <label className="field">Start<input className="input" type="date" value={f.start_date || ""} onChange={set("start_date")} /></label>
         <label className="field">Target<input className="input" type="date" value={f.target_date || ""} onChange={set("target_date")} /></label>
       </div>
+      {templates && templates.length > 0 && (
+        <label className="field">Document template
+          <select className="input" value={f.template_id ?? templates[0].id} onChange={(e) => setF({ ...f, template_id: Number(e.target.value) })}>
+            {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+          <small className="muted">Defines the sections of the initiative document. You can edit them afterwards.</small>
+        </label>
+      )}
       <div className="row ne-actions">
         <button className="btn primary">{label}</button>
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
@@ -47,6 +56,8 @@ const EMPTY = { name: "", ticket: "", summary: "", stage: "IDEA", start_date: ""
 
 function List({ items, onOpen, onCreate, onError }) {
   const [creating, setCreating] = useState(false);
+  const [templates, setTemplates] = useState([]);
+  useEffect(() => { api.templates("initiative").then(setTemplates).catch(() => {}); }, []);
   const create = async (f) => {
     try { onError(""); const i = await api.createInitiative(clean(f)); setCreating(false); onCreate(i.id); } catch (e) { onError(e.message); }
   };
@@ -59,7 +70,7 @@ function List({ items, onOpen, onCreate, onError }) {
         </div>
         <button className="btn primary" onClick={() => setCreating(true)}>New initiative</button>
       </div>
-      {creating && <InitiativeForm initial={EMPTY} label="Create" onSubmit={create} onCancel={() => setCreating(false)} />}
+      {creating && <InitiativeForm initial={EMPTY} templates={templates} label="Create" onSubmit={create} onCancel={() => setCreating(false)} />}
       {items === null ? <span className="skeleton" style={{ height: 80, marginTop: 18 }} /> : items.length === 0 && !creating ? (
         <div className="empty" style={{ marginTop: 60 }}>No initiatives yet.</div>
       ) : (
@@ -150,6 +161,7 @@ function Detail({ id, projects, version, onOpen, onOpenTask, onError }) {
   const [d, setD] = useState(null);
   const [editing, setEditing] = useState(false);
   const [newEpic, setNewEpic] = useState(null);
+  const [tab, setTab] = useState("overview");
   const load = () => api.initiative(id).then(setD).catch((e) => onError(e.message));
   useEffect(() => { load(); }, [id, version]);
   if (!d) return <div className="page wide"><span className="skeleton" style={{ height: 120 }} /></div>;
@@ -202,7 +214,12 @@ function Detail({ id, projects, version, onOpen, onOpenTask, onError }) {
         </div>
       )}
 
-      <div className="init-cols">
+      <div className="tabs" style={{ marginTop: 8 }}>
+        <button className={`tab ${tab === "overview" ? "active" : ""}`} onClick={() => setTab("overview")}>Epics & projects</button>
+        <button className={`tab ${tab === "doc" ? "active" : ""}`} onClick={() => setTab("doc")}>Document</button>
+      </div>
+      {tab === "doc" && <InitiativeDoc initiativeId={id} version={version} onError={onError} />}
+      {tab === "overview" && <div className="init-cols">
         <section>
           <div className="row" style={{ justifyContent: "space-between" }}>
             <h4>Epics</h4>
@@ -226,7 +243,7 @@ function Detail({ id, projects, version, onOpen, onOpenTask, onError }) {
             </a>
           ))}
         </aside>
-      </div>
+      </div>}
     </div>
   );
 }

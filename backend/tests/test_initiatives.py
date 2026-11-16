@@ -55,3 +55,40 @@ def test_deleting_epic_or_initiative_keeps_tasks(client):
 def test_unique_name(client):
     mk_initiative(client)
     assert client.post("/api/initiatives", json={"name": "Filters"}).status_code == 409
+
+
+def _seed(client):
+    from app.core.database import SessionLocal
+    from app.modules.templates import service
+    with SessionLocal() as db:
+        service.seed_defaults(db)
+
+
+def test_sections_come_from_the_initiative_template(client):
+    _seed(client)
+    iid = mk_initiative(client)
+    secs = client.get("/api/initiatives/{}/sections".format(iid)).json()
+    assert [s["title"] for s in secs][:3] == ["Summary", "Problem & Opportunity", "Scope"]
+    assert secs[0]["hint"] and secs[0]["content"] == ""
+    assert client.get("/api/templates?kind=task").json()[0]["name"] == "Jira ticket"
+
+
+def test_edit_reorder_and_complete_sections(client):
+    _seed(client)
+    iid = mk_initiative(client)
+    secs = client.get("/api/initiatives/{}/sections".format(iid)).json()
+    sid = secs[0]["id"]
+    r = client.patch("/api/sections/{}".format(sid), json={"content": "Hello", "author": "agent"}).json()
+    assert (r["content"], r["updated_by"]) == ("Hello", "agent")
+
+    ids = [s["id"] for s in secs][::-1]
+    out = client.put("/api/initiatives/{}/sections/order".format(iid), json={"ids": ids}).json()
+    assert [s["id"] for s in out] == ids
+    assert client.put("/api/initiatives/{}/sections/order".format(iid), json={"ids": ids[1:]}).status_code == 409
+
+    client.delete("/api/sections/{}".format(sid))
+    tpl = client.get("/api/templates?kind=initiative").json()[0]["id"]
+    again = client.post("/api/initiatives/{}/sections/from-template".format(iid), json={"template_id": tpl}).json()
+    assert len(again) == len(secs) and again[-1]["title"] == "Summary"  # the deleted one is restored, none duplicated
+    task_tpl = client.get("/api/templates?kind=task").json()[0]["id"]
+    assert client.post("/api/initiatives/{}/sections/from-template".format(iid), json={"template_id": task_tpl}).status_code == 409

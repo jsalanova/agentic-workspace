@@ -3,17 +3,24 @@ import { api } from "../api.js";
 import MarkdownEditor from "./MarkdownEditor.jsx";
 import { dialog } from "./Dialog.jsx";
 
-const EMPTY = { id: null, name: "", description: "", body: "" };
+const EMPTY = { id: null, name: "", description: "", body: "", kind: "task" };
+const KINDS = [["task", "Task"], ["initiative", "Initiative"]];
 
 // Library of task templates: the structure the planner fills in with you when you create a task with an agent.
 export default function TemplatesView({ version, onError }) {
   const [list, setList] = useState([]);
   const [loaded, setLoaded] = useState(false);
-  const [cur, setCur] = useState(null); // { id, name, description, body, saved }
+  const [kind, setKind] = useState("task");
+  const [cur, setCur] = useState(null); // { id, name, description, body, kind, saved }
 
-  const load = () => api.templates().then(setList).catch((e) => onError(e.message)).finally(() => setLoaded(true));
-  useEffect(() => { load(); }, [version]);
+  const load = () => api.templates(kind).then(setList).catch((e) => onError(e.message)).finally(() => setLoaded(true));
+  useEffect(() => { load(); }, [version, kind]);
   useEffect(() => { if (!cur && list.length) pick(list[0]); }, [list]);
+  const switchKind = async (k) => {
+    if (k === kind) return;
+    if (dirty && !(await dialog.confirm("Discard the unsaved changes?", { confirmText: "Discard" }))) return;
+    setCur(null); setList([]); setLoaded(false); setKind(k);
+  };
 
   const pick = async (t) => {
     if (cur && dirty && !(await dialog.confirm("Discard the unsaved changes?", { confirmText: "Discard" }))) return;
@@ -22,13 +29,13 @@ export default function TemplatesView({ version, onError }) {
   const dirty = cur && JSON.stringify([cur.name, cur.description, cur.body]) !== cur.saved;
   const set = (k) => (e) => setCur({ ...cur, [k]: e.target.value });
 
-  const create = () => setCur({ ...EMPTY, saved: "" });
+  const create = () => setCur({ ...EMPTY, kind, body: kind === "initiative" ? "## Summary\nWhat should this section contain?\n" : "", saved: "" });
 
   const save = async (e) => {
     e.preventDefault();
     try {
       onError("");
-      const payload = { name: cur.name, description: cur.description, body: cur.body };
+      const payload = { name: cur.name, description: cur.description, body: cur.body, kind };
       const t = await (cur.id ? api.updateTemplate(cur.id, payload) : api.createTemplate(payload));
       await load();
       setCur({ ...t, saved: JSON.stringify([t.name, t.description, t.body]) });
@@ -45,8 +52,13 @@ export default function TemplatesView({ version, onError }) {
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div>
           <h2 style={{ margin: 0 }}>Templates</h2>
-          <span className="muted">Structures the planner fills in with you when you create a task with an agent. Mark sections as <b>(Mandatory)</b> so it won't skip them.</span>
+          <span className="muted">{kind === "task"
+            ? <>Structures the planner fills in with you when you create a task with an agent. Mark sections as <b>(Mandatory)</b> so it won't skip them.</>
+            : <>Layout of an initiative's overview document: every <code>## Heading</code> becomes a section and the text under it is the guidance for what to write.</>}</span>
         </div>
+        <span className="seg">
+          {KINDS.map(([k, l]) => <button key={k} className={kind === k ? "on" : ""} onClick={() => switchKind(k)}>{l}</button>)}
+        </span>
         <button className="btn primary" onClick={create}>+ New template</button>
       </div>
       <div className="docs-layout" style={{ marginTop: 16 }}>

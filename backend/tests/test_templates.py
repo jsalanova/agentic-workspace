@@ -17,4 +17,4 @@ def test_seed_only_on_empty_library(client):
         service.seed_defaults(db)
         service.seed_defaults(db)
     names = [x["name"] for x in client.get("/api/templates").json()]
-    assert names == ["Jira ticket"]
+    assert names == ["Initiative overview", "Jira ticket"]

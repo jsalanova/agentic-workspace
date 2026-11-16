@@ -23,7 +23,7 @@ function NewTask({ project, repos, onClose, onCreated, onError }) {
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   useEffect(() => {
-    api.templates().then((t) => { setTemplates(t); if (t.length) setTemplateId(String(t[0].id)); }).catch((e) => onError(e.message));
+    api.templates("task").then((t) => { setTemplates(t); if (t.length) setTemplateId(String(t[0].id)); }).catch((e) => onError(e.message));
   }, []);
 
   const submit = async (e) => {

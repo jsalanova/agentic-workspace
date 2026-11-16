@@ -28,6 +28,9 @@ class Initiative(Base):
     epics: Mapped[List["Epic"]] = relationship(
         back_populates="initiative", cascade="all, delete-orphan", order_by="Epic.id"
     )
+    sections: Mapped[List["InitiativeSection"]] = relationship(
+        cascade="all, delete-orphan", order_by="InitiativeSection.position, InitiativeSection.id"
+    )
 
 
 class Epic(Base):
@@ -45,3 +48,19 @@ class Epic(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
     initiative: Mapped[Initiative] = relationship(back_populates="epics")
+
+
+class InitiativeSection(Base):
+    """One section of the initiative's overview document; `content` is the approved Markdown."""
+
+    __tablename__ = "initiative_sections"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    initiative_id: Mapped[int] = mapped_column(ForeignKey("initiatives.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    title: Mapped[str] = mapped_column(String(200))
+    hint: Mapped[str] = mapped_column(Text, default="")  # guidance on what the section should contain
+    content: Mapped[str] = mapped_column(Text, default="")
+    updated_by: Mapped[str] = mapped_column(String(20), default="human")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

@@ -71,3 +71,38 @@ def update_epic(eid: int, b: schemas.EpicUpdate, db: Session = Depends(get_db)):
 @router.delete("/epics/{eid}", status_code=204, summary="Delete an epic (its tasks are kept, unassigned)")
 def delete_epic(eid: int, db: Session = Depends(get_db)):
     _call(service.delete_epic, db, _call(service.get_epic, db, eid))
+
+
+# ---------- Document sections ----------
+@router.get("/initiatives/{iid}/sections", response_model=List[schemas.SectionOut], tags=["initiative-docs"],
+            summary="Sections of the initiative document, in order")
+def list_sections(iid: int, db: Session = Depends(get_db)):
+    return service.list_sections(db, _call(service.get_initiative, db, iid))
+
+
+@router.post("/initiatives/{iid}/sections", response_model=schemas.SectionOut, status_code=201,
+             tags=["initiative-docs"], summary="Add a section at the end")
+def add_section(iid: int, b: schemas.SectionIn, db: Session = Depends(get_db)):
+    return service.add_section(db, _call(service.get_initiative, db, iid), b)
+
+
+@router.put("/initiatives/{iid}/sections/order", response_model=List[schemas.SectionOut], tags=["initiative-docs"],
+            summary="Reorder the sections")
+def reorder_sections(iid: int, b: schemas.SectionOrder, db: Session = Depends(get_db)):
+    return _call(service.reorder_sections, db, _call(service.get_initiative, db, iid), b.ids)
+
+
+@router.post("/initiatives/{iid}/sections/from-template", response_model=List[schemas.SectionOut],
+             tags=["initiative-docs"], summary="Add the sections of an initiative template that are missing")
+def sections_from_template(iid: int, b: schemas.FromTemplate, db: Session = Depends(get_db)):
+    return _call(service.sections_from_template, db, _call(service.get_initiative, db, iid), b.template_id)
+
+
+@router.patch("/sections/{sid}", response_model=schemas.SectionOut, tags=["initiative-docs"], summary="Edit a section")
+def update_section(sid: int, b: schemas.SectionUpdate, db: Session = Depends(get_db)):
+    return service.update_section(db, _call(service.get_section, db, sid), b)
+
+
+@router.delete("/sections/{sid}", status_code=204, tags=["initiative-docs"], summary="Delete a section")
+def delete_section(sid: int, db: Session = Depends(get_db)):
+    service.delete_section(db, _call(service.get_section, db, sid))
