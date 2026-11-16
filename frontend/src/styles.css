@@ -548,3 +548,18 @@ body::before {
 .todo-snooze { width: auto; padding: 4px 6px; font-size: 12px; }
 .todo-item.editing .todo-opts { flex-direction: row; align-items: flex-end; }
 .todo-item.editing .todo-opts label.field { flex: 1; }
+
+/* Floating label for the collapsed sidebar */
+.side-tip { position: fixed; z-index: 1000; pointer-events: none; opacity: 0; transform-origin: left center;
+  display: flex; flex-direction: column; gap: 1px; padding: 6px 11px; border-radius: 8px; white-space: nowrap;
+  background: var(--overlay); color: var(--text); border: 1px solid var(--hl-med); box-shadow: 0 8px 24px rgba(0, 0, 0, .28); font-size: 13px; }
+.side-tip b { font-weight: 600; }
+.side-tip span { color: var(--subtle); font-size: 11px; }
+.side-tip::before { content: ""; position: absolute; left: -5px; top: 50%; width: 8px; height: 8px; background: var(--overlay);
+  border-left: 1px solid var(--hl-med); border-bottom: 1px solid var(--hl-med); transform: translateY(-50%) rotate(45deg); }
+
+/* Dock-style magnification (collapsed sidebar); --mag is set from the cursor distance */
+.sidebar.collapsed .nav-item svg, .sidebar.collapsed .icon-btn svg, .sidebar.collapsed .avatar {
+  transform: scale(var(--mag, 1)); transition: transform .14s cubic-bezier(.2, .8, .3, 1); position: relative; will-change: transform; }
+.sidebar.collapsed .mag-on { z-index: 2; }
+.sidebar.collapsed .nav-item, .sidebar.collapsed .project-item { overflow: visible; }

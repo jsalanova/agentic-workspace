@@ -14,6 +14,7 @@ import KnowledgeView from "./components/KnowledgeView.jsx";
 import ToolsView from "./components/ToolsView.jsx";
 import LandingView from "./components/LandingView.jsx";
 import Icon from "./components/Icon.jsx";
+import SidebarTip from "./components/SidebarTip.jsx";
 import { DialogHost } from "./components/Dialog.jsx";
 import SkillsView from "./components/SkillsView.jsx";
 import TemplatesView from "./components/TemplatesView.jsx";
@@ -84,9 +85,10 @@ function NewProject({ repos, onClose, onCreated, onError }) {
   );
 }
 
-function NavItem({ collapsed, active, icon, label, onClick, trailing }) {
+function NavItem({ collapsed, active, icon, label, onClick, trailing, tipSub }) {
   return (
-    <button className={`btn nav-item ${collapsed ? "icon-only" : ""} ${active ? "active" : ""}`} onClick={onClick} title={label}>
+    <button className={`btn nav-item ${collapsed ? "icon-only" : ""} ${active ? "active" : ""}`} onClick={onClick}
+      title={collapsed ? undefined : label} data-tip={label} data-tip-sub={tipSub || undefined} aria-label={label}>
       <Icon name={icon} />
       {!collapsed && <span className="nav-text">{label}</span>}
       {!collapsed && trailing}
@@ -98,6 +100,7 @@ export default function App() {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
   const [projects, setProjects] = useState([]);
   const [repos, setRepos] = useState([]);
+  const sideRef = useRef(null);
   const [overdueCount, setOverdueCount] = useState(0);
   const refreshTodos = () => api.reminders()
     .then((l) => setOverdueCount(l.filter((r) => !r.done && r.due_at && new Date(r.due_at) <= Date.now()).length)).catch(() => {});
@@ -237,7 +240,7 @@ export default function App() {
     <MotionConfig reducedMotion="user">
     <DialogHost />
     <div className="app" style={{ "--sb": collapsed ? "64px" : "260px" }}>
-      <aside className={`sidebar ${collapsed ? "collapsed" : ""}`}>
+      <aside ref={sideRef} className={`sidebar ${collapsed ? "collapsed" : ""}`}>
         <div className="brand">
           {!collapsed && <span className="brand-name" style={{ cursor: "pointer" }} onClick={() => go("/")}>Agentic Workspace</span>}
           <div className="brand-actions">
@@ -246,7 +249,7 @@ export default function App() {
                 className="theme-btn" title="Toggle theme" placeholder="" />
             </span>
             <button className="icon-btn" onClick={() => setCollapsed(!collapsed)}
-              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
+              data-tip={collapsed ? "Expand sidebar" : undefined} title={collapsed ? undefined : "Collapse sidebar"}>
               <Icon name={collapsed ? "expand" : "collapse"} />
             </button>
           </div>
@@ -254,12 +257,14 @@ export default function App() {
         <NavItem collapsed={collapsed} active={route.page === "home"} icon="home" label="Home" onClick={() => go("/")} />
         <div className="nav-section">
           {!collapsed && <span>Projects</span>}
-          <button className="icon-btn" onClick={() => setCreating(true)} title="New project"><Icon name="plus" size={16} /></button>
+          <button className="icon-btn" onClick={() => setCreating(true)} title={collapsed ? undefined : "New project"} data-tip={collapsed ? "New project" : undefined}><Icon name="plus" size={16} /></button>
         </div>
         <div className="project-list">
           <AnimatePresence initial={false}>
             {[...projects].sort((x, y) => (x.status === "ARCHIVED") - (y.status === "ARCHIVED")).map((p) => (
-              <motion.div key={p.id} title={`${p.name} · ${p.repo.name}`}
+              <motion.div key={p.id} title={collapsed ? undefined : `${p.name} · ${p.repo.name}`}
+                data-tip={collapsed ? p.name : undefined}
+                data-tip-sub={collapsed ? `${p.repo.name}${running[p.id] > 0 ? ` · ${running[p.id]} agent(s) running` : ""}` : undefined}
                 className={`project-item ${p.id === route.projectId ? "active" : ""} ${p.status === "ARCHIVED" ? "archived" : ""}`}
                 layout initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }}
                 whileHover={{ x: collapsed ? 0 : 3 }} whileTap={{ scale: 0.98 }}
@@ -277,7 +282,7 @@ export default function App() {
           </AnimatePresence>
         </div>
         <div className="sidebar-footer">
-          <NavItem collapsed={collapsed} active={route.page === "todo"} icon="todo" label="Todo" onClick={() => go("/todo")}
+          <NavItem collapsed={collapsed} active={route.page === "todo"} icon="todo" label="Todo" onClick={() => go("/todo")} tipSub={overdueCount > 0 ? `${overdueCount} overdue` : ""}
             trailing={overdueCount > 0 && <span className="badge plan hot" title="Overdue reminders">{overdueCount}</span>} />
           {!collapsed && <span className="nav-label">Library</span>}
           <NavItem collapsed={collapsed} active={route.page === "skills"} icon="skills" label="Skills" onClick={() => go("/skills")} />
@@ -286,9 +291,10 @@ export default function App() {
           <NavItem collapsed={collapsed} active={route.page === "context"} icon="book" label="Global context" onClick={() => go("/context")} />
           {!collapsed && <span className="nav-label">System</span>}
           <NavItem collapsed={collapsed} active={route.page === "repos"} icon="repo" label="Repositories" onClick={() => go("/repos")} />
-          <NavItem collapsed={collapsed} active={route.page === "tools"} icon="tools" label="Tools" onClick={() => go("/tools")}
+          <NavItem collapsed={collapsed} active={route.page === "tools"} icon="tools" label="Tools" onClick={() => go("/tools")} tipSub={planPct != null ? `Copilot plan ${planPct}% used` : ""}
             trailing={planPct != null && <span className={`badge plan ${planPct >= 90 ? "hot" : planPct >= 70 ? "warm" : ""}`} title="Share of the Copilot plan used">{planPct}%</span>} />
         </div>
+        <SidebarTip enabled={collapsed} containerRef={sideRef} />
       </aside>
 
       <main className="main">
