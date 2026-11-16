@@ -157,7 +157,7 @@ function Epic({ epic, projects, onChange, onError, onOpenTask }) {
   );
 }
 
-function Detail({ id, projects, version, onOpen, onOpenTask, onError }) {
+function Detail({ id, projects, version, onOpen, onOpenTask, onOpenTerminal, onError }) {
   const [d, setD] = useState(null);
   const [editing, setEditing] = useState(false);
   const [newEpic, setNewEpic] = useState(null);
@@ -218,7 +218,7 @@ function Detail({ id, projects, version, onOpen, onOpenTask, onError }) {
         <button className={`tab ${tab === "overview" ? "active" : ""}`} onClick={() => setTab("overview")}>Epics & projects</button>
         <button className={`tab ${tab === "doc" ? "active" : ""}`} onClick={() => setTab("doc")}>Document</button>
       </div>
-      {tab === "doc" && <InitiativeDoc initiativeId={id} version={version} onError={onError} />}
+      {tab === "doc" && <InitiativeDoc initiativeId={id} initiative={d} version={version} onOpenTerminal={onOpenTerminal} onError={onError} />}
       {tab === "overview" && <div className="init-cols">
         <section>
           <div className="row" style={{ justifyContent: "space-between" }}>
@@ -248,9 +248,9 @@ function Detail({ id, projects, version, onOpen, onOpenTask, onError }) {
   );
 }
 
-export default function InitiativesView({ initiativeId, projects, version, onOpen, onOpenTask, onError }) {
+export default function InitiativesView({ initiativeId, projects, version, onOpen, onOpenTask, onOpenTerminal, onError }) {
   const [items, setItems] = useState(null);
   useEffect(() => { if (!initiativeId) api.initiatives().then(setItems).catch((e) => onError(e.message)); }, [initiativeId, version]);
-  if (initiativeId) return <Detail id={initiativeId} projects={projects} version={version} onOpen={onOpen} onOpenTask={onOpenTask} onError={onError} />;
+  if (initiativeId) return <Detail id={initiativeId} projects={projects} version={version} onOpen={onOpen} onOpenTask={onOpenTask} onOpenTerminal={onOpenTerminal} onError={onError} />;
   return <List items={items} onOpen={onOpen} onCreate={onOpen} onError={onError} />;
 }

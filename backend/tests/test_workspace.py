@@ -173,7 +173,7 @@ def test_overview(client):
 
 def test_mode_settings(client):
     rows = {r["mode"]: r for r in client.get("/api/mode-settings").json()}
-    assert set(rows) == {"executor", "planner", "reviewer", "researcher"} and rows["planner"]["model"] is None
+    assert set(rows) == {"executor", "planner", "reviewer", "researcher", "initiative"} and rows["planner"]["model"] is None
     r = client.put("/api/mode-settings/planner", json={"model": "claude-haiku-4.5", "effort": "low"})
     assert r.status_code == 200 and r.json()["model"] == "claude-haiku-4.5"
     assert {x["mode"]: x for x in client.get("/api/mode-settings").json()}["planner"]["effort"] == "low"

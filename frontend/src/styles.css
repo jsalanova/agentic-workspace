@@ -592,3 +592,18 @@ body::before {
 .sec-actions .icon-btn:disabled { opacity: .3; cursor: default; }
 .sec-body { padding: 4px 14px 14px; border-top: 1px solid var(--hl-low); }
 .sec-hint { font-size: 12px; white-space: pre-wrap; margin: 8px 0; }
+
+.draft-box { border: 1px solid var(--gold); border-radius: 8px; padding: 12px; margin: 8px 0 14px; background: var(--base); }
+.badge.warn { color: var(--gold); border-color: var(--gold); }
+.diff { margin: 0; max-height: 420px; overflow: auto; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; background: var(--surface); border-radius: 6px; padding: 8px; }
+.diff div { padding: 0 6px; }
+.diff-add { background: rgba(156, 207, 216, .16); }
+.diff-del { background: rgba(235, 111, 146, .16); text-decoration: line-through; opacity: .8; }
+.draft-preview { max-height: 420px; overflow: auto; padding: 4px 8px; }
+.seg { display: inline-flex; gap: 2px; }
+.seg button { background: none; border: 1px solid var(--hl-med); color: var(--subtle); padding: 3px 10px; font-size: 12px; cursor: pointer; border-radius: 6px; }
+.seg button.on { background: var(--hl-med); color: var(--text); }
+.sec-history { margin-top: 12px; }
+.sec-history summary { cursor: pointer; color: var(--subtle); font-size: 12px; }
+.sec-version { border-top: 1px solid var(--hl-low); padding: 8px 0; }
+.sec-version-text { max-height: 160px; overflow: auto; white-space: pre-wrap; font-size: 12px; margin: 6px 0 0; color: var(--subtle); }

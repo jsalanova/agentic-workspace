@@ -62,5 +62,20 @@ class InitiativeSection(Base):
     hint: Mapped[str] = mapped_column(Text, default="")  # guidance on what the section should contain
     content: Mapped[str] = mapped_column(Text, default="")
     updated_by: Mapped[str] = mapped_column(String(20), default="human")
+    draft: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # proposed content awaiting approval
+    draft_by: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    draft_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class SectionVersion(Base):
+    """A previous content of a section, kept when it is replaced."""
+
+    __tablename__ = "initiative_section_versions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    section_id: Mapped[int] = mapped_column(ForeignKey("initiative_sections.id", ondelete="CASCADE"), index=True)
+    content: Mapped[str] = mapped_column(Text)
+    author: Mapped[str] = mapped_column(String(20), default="human")  # who wrote this content
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())  # when it was replaced

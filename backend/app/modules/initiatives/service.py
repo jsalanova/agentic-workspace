@@ -1,11 +1,13 @@
 import re
 from typing import Dict, List, Optional, Tuple
 
+from datetime import datetime, timezone
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.initiatives import schemas
-from app.modules.initiatives.models import Epic, Initiative, InitiativeSection
+from app.modules.initiatives.models import Epic, Initiative, InitiativeSection, SectionVersion
 from app.modules.kanban.models import Project, Task, TaskStatus
 from app.modules.kanban.service import Conflict, NotFound
 
@@ -197,13 +199,60 @@ def add_section(db: Session, i: Initiative, data: schemas.SectionIn) -> Initiati
     return s
 
 
+def _replace_content(db: Session, s: InitiativeSection, content: str, author: str) -> None:
+    """Sets the approved content, keeping the previous one (if any) in the history."""
+    if content == s.content:
+        return
+    if s.content.strip():
+        db.add(SectionVersion(section_id=s.id, content=s.content, author=s.updated_by))
+    s.content, s.updated_by = content, author
+
+
 def update_section(db: Session, s: InitiativeSection, data: schemas.SectionUpdate) -> InitiativeSection:
     changes = data.model_dump(exclude_unset=True, exclude={"author"})
-    for k, v in changes.items():
-        if v is not None:
-            setattr(s, k, v)
-    if "content" in changes:
-        s.updated_by = data.author
+    for k in ("title", "hint"):
+        if changes.get(k) is not None:
+            setattr(s, k, changes[k])
+    if changes.get("content") is not None:
+        _replace_content(db, s, changes["content"], data.author)
+    db.commit()
+    return s
+
+
+def set_draft(db: Session, s: InitiativeSection, data: schemas.DraftIn) -> InitiativeSection:
+    s.draft, s.draft_by, s.draft_at = data.content, data.author, datetime.now(timezone.utc).replace(tzinfo=None)
+    db.commit()
+    return s
+
+
+def reject_draft(db: Session, s: InitiativeSection) -> InitiativeSection:
+    s.draft = s.draft_by = s.draft_at = None
+    db.commit()
+    return s
+
+
+def approve_draft(db: Session, s: InitiativeSection, edited: Optional[str]) -> InitiativeSection:
+    content = edited if edited is not None else s.draft
+    if content is None or not content.strip():
+        raise Conflict("There is no draft to approve.")
+    # approved as written by the drafter, or by the human when they edited it
+    author = (s.draft_by or "agent") if edited is None or edited == s.draft else "human"
+    _replace_content(db, s, content, author)
+    s.draft = s.draft_by = s.draft_at = None
+    db.commit()
+    return s
+
+
+def list_versions(db: Session, s: InitiativeSection) -> List[SectionVersion]:
+    return list(db.scalars(select(SectionVersion).where(SectionVersion.section_id == s.id)
+                           .order_by(SectionVersion.id.desc())))
+
+
+def restore_version(db: Session, s: InitiativeSection, vid: int) -> InitiativeSection:
+    v = db.get(SectionVersion, vid)
+    if not v or v.section_id != s.id:
+        raise NotFound("Version {} not found.".format(vid))
+    _replace_content(db, s, v.content, "human")
     db.commit()
     return s
 
@@ -232,3 +281,42 @@ def sections_from_template(db: Session, i: Initiative, template_id: int) -> List
     _add_template_sections(db, i, t.body)
     db.commit()
     return list(i.sections)
+
+
+def build_context(db: Session, i: Initiative) -> str:
+    """Everything an agent needs to write the initiative overview: facts about the initiative and the state of its work."""
+    from app.modules.kanban.models import SubtaskStatus
+    by_epic = _tasks_of(db, [e.id for e in i.epics])
+    out = ["# Initiative «{}»".format(i.name), ""]
+    out.append("- Stage: {} · Jira ticket: {} · Start: {} · Target: {}".format(
+        i.stage, i.ticket or "-", i.start_date or "-", i.target_date or "-"))
+    prog = _initiative_out(i, by_epic)["progress"]
+    out.append("- Progress: {}% ({}/{} tasks done){}".format(
+        i.progress_override if i.progress_override is not None else prog.percent, prog.done, prog.total,
+        " — manual override" if i.progress_override is not None else ""))
+    out += ["", "## Summary", i.summary or "(none)", "", "## Epics and tasks"]
+    if not i.epics:
+        out.append("(no epics yet)")
+    for e in i.epics:
+        p = _progress(by_epic[e.id])
+        out.append("")
+        out.append("### Epic «{}» — {}/{} tasks done{}".format(
+            e.name, p.done, p.total, " · target " + str(e.target_date) if e.target_date else ""))
+        if e.description:
+            out.append(e.description)
+        for t in by_epic[e.id]:
+            if t.archived:
+                continue
+            done = sum(1 for s in t.subtasks if s.status == SubtaskStatus.DONE)
+            project = db.get(Project, t.project_id)
+            out.append("- [{}] {} (project {}, {}, subtasks {}/{})".format(
+                t.status.value, t.title, project.name if project else t.project_id, t.priority.value, done, len(t.subtasks)))
+            if t.description.strip():
+                out.append("    " + " ".join(t.description.split())[:400])
+            for n in t.journal[-3:]:
+                out.append("    · {}: {}".format(n.kind, " ".join(n.content.split())[:300]))
+    out += ["", "## Document sections (id · title · state)"]
+    for s in i.sections:
+        state = "draft pending" if s.draft else ("written" if s.content.strip() else "empty")
+        out.append("- {} · {} · {}".format(s.id, s.title, state))
+    return "\n".join(out)

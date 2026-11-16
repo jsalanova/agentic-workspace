@@ -123,7 +123,7 @@ class TerminalSessionOut(BaseModel):
         return v or 0
 
 
-AGENT_MODES = ("executor", "planner", "reviewer", "researcher")
+AGENT_MODES = ("executor", "planner", "reviewer", "researcher", "initiative")
 
 
 class ModeSettingIn(BaseModel):

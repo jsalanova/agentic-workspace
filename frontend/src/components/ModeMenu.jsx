@@ -28,7 +28,7 @@ export default function ModeMenu({ label, title, className = "btn small", up = f
         onPointerDown={(e) => e.stopPropagation()}>{label} ▾</button>
       {pos && createPortal(
         <div className="mode-menu" style={pos} onPointerDown={(e) => e.stopPropagation()}>
-          {MODES.map((m) => (
+          {MODES.filter((m) => !m.hidden).map((m) => (
             <button key={m.id} className="mode-item" onClick={() => { setPos(null); onPick(m.id); }}>
               <span className="mode-icon">{m.icon}</span>
               <span><b>{m.label}</b><small>{m.hint}</small></span>

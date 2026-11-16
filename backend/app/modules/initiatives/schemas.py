@@ -121,6 +121,9 @@ class SectionOut(BaseModel):
     content: str
     updated_by: str
     updated_at: datetime
+    draft: Optional[str] = None
+    draft_by: Optional[str] = None
+    draft_at: Optional[datetime] = None
 
 
 class SectionOrder(BaseModel):
@@ -129,3 +132,26 @@ class SectionOrder(BaseModel):
 
 class FromTemplate(BaseModel):
     template_id: int
+
+
+class DraftIn(BaseModel):
+    content: str = Field(..., min_length=1, description="Proposed Markdown for the section; a human approves it.")
+    author: Literal["human", "agent"] = "agent"
+
+
+class ApproveIn(BaseModel):
+    content: Optional[str] = Field(None, description="Edited text to approve instead of the draft as it is.")
+
+
+class VersionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    section_id: int
+    content: str
+    author: str
+    created_at: datetime
+
+
+class InitiativeContext(BaseModel):
+    combined: str

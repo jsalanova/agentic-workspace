@@ -155,6 +155,15 @@ export default function App() {
       title: `${task.title}${focus ? ` — ${focus}` : ""}${n > 1 ? ` (${n})` : ""}` }]);
     setActiveTerm(id);
   };
+  // Initiative sessions are not registered on the host: no reopen, the drafts live in the database.
+  const openInitiativeTerminal = (initiative, forceNew = false) => {
+    const existing = terms.find((t) => t.initiativeId === initiative.id);
+    setDockOpen(true);
+    if (existing && !forceNew) return setActiveTerm(existing.id);
+    const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+    setTerms((ts) => [...ts, { id, initiativeId: initiative.id, mode: "initiative", title: initiative.name }]);
+    setActiveTerm(id);
+  };
   // Reopen an ended session from the task's history (or just show it if its tmux session is still alive).
   const reopenTerminal = (rec, live) => {
     setDockOpen(true);
@@ -221,7 +230,7 @@ export default function App() {
   } else if (route.page === "skills") {
     content = <SkillsView version={version} onError={setError} />;
   } else if (route.page === "initiatives") {
-    content = <InitiativesView initiativeId={route.initiativeId} projects={projects} version={version} onOpen={(id) => go(id ? `/initiatives/${id}` : "/initiatives")}
+    content = <InitiativesView initiativeId={route.initiativeId} projects={projects} version={version} onOpen={(id) => go(id ? `/initiatives/${id}` : "/initiatives")} onOpenTerminal={openInitiativeTerminal}
       onOpenTask={(t) => go(`/project/${t.project_id}/task/${t.id}`)} onError={setError} />;
   } else if (route.page === "todo") {
     content = <TodoView projects={projects} version={version} onError={setError} onChange={refreshTodos} />;
@@ -317,7 +326,7 @@ export default function App() {
           onCloseAll={() => { setTerms([]); setActiveTerm(null); }}
           onNew={(mode) => {
             const t = terms.find((x) => x.id === activeTerm) || terms[0];
-            if (t) openTerminal({ id: t.taskId, title: t.title.replace(/( — .+)?( \(\d+\))?$/, "") }, mode, true);
+            if (t && !t.initiativeId) openTerminal({ id: t.taskId, title: t.title.replace(/( — .+)?( \(\d+\))?$/, "") }, mode, true);
           }} />
       </main>
 

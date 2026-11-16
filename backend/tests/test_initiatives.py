@@ -92,3 +92,41 @@ def test_edit_reorder_and_complete_sections(client):
     assert len(again) == len(secs) and again[-1]["title"] == "Summary"  # the deleted one is restored, none duplicated
     task_tpl = client.get("/api/templates?kind=task").json()[0]["id"]
     assert client.post("/api/initiatives/{}/sections/from-template".format(iid), json={"template_id": task_tpl}).status_code == 409
+
+
+def test_draft_approve_reject_and_history(client):
+    _seed(client)
+    iid = mk_initiative(client)
+    sid = client.get("/api/initiatives/{}/sections".format(iid)).json()[0]["id"]
+    assert client.post("/api/sections/{}/approve".format(sid), json={}).status_code == 409  # nothing to approve
+
+    d = client.put("/api/sections/{}/draft".format(sid), json={"content": "v1"}).json()
+    assert (d["draft"], d["draft_by"], d["content"]) == ("v1", "agent", "")
+    r = client.post("/api/sections/{}/approve".format(sid), json={}).json()
+    assert (r["content"], r["updated_by"], r["draft"]) == ("v1", "agent", None)
+    assert client.get("/api/sections/{}/versions".format(sid)).json() == []  # nothing replaced yet
+
+    client.put("/api/sections/{}/draft".format(sid), json={"content": "v2"})
+    r = client.post("/api/sections/{}/approve".format(sid), json={"content": "v2 edited"}).json()
+    assert (r["content"], r["updated_by"]) == ("v2 edited", "human")
+    vs = client.get("/api/sections/{}/versions".format(sid)).json()
+    assert [(v["content"], v["author"]) for v in vs] == [("v1", "agent")]
+
+    client.put("/api/sections/{}/draft".format(sid), json={"content": "nope"})
+    assert client.delete("/api/sections/{}/draft".format(sid)).json()["draft"] is None
+    assert client.get("/api/sections/{}/versions".format(sid)).json()[0]["content"] == "v1"
+
+    back = client.post("/api/sections/{}/versions/{}/restore".format(sid, vs[0]["id"])).json()
+    assert back["content"] == "v1"
+    assert [v["content"] for v in client.get("/api/sections/{}/versions".format(sid)).json()] == ["v2 edited", "v1"]
+
+
+def test_context_lists_work_and_sections(client):
+    _seed(client)
+    iid = mk_initiative(client)
+    eid = mk_epic(client, iid, "Search epic")
+    tid = mk_task(client, mk_project(client, "Storefront"), "Add facets", epic_id=eid)
+    client.post("/api/tasks/{}/journal".format(tid), json={"kind": "decision", "content": "Use server-side facets"})
+    ctx = client.get("/api/initiatives/{}/context".format(iid)).json()["combined"]
+    for needle in ("Initiative «Filters»", "Search epic", "Add facets", "Storefront", "Use server-side facets", "Summary"):
+        assert needle in ctx

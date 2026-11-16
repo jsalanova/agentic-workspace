@@ -21,6 +21,7 @@ MODE_COMMANDS = {
     "planner": READ | {"add", "edit", "note", "describe"},
     "reviewer": READ | {"add", "edit", "note", "verify"},
     "researcher": READ | {"note"},
+    "initiative": {"initiative", "search", "guide", "kb"},
 }
 
 
@@ -33,6 +34,13 @@ def task_id():
     v = os.environ.get("WORKSPACE_TASK_ID") or os.environ.get("WORKSPACE_EPIC_ID")  # terminals opened before the rename
     if not v or not v.isdigit():
         die("WORKSPACE_TASK_ID is not set: run aw from an Agentic Workspace terminal.")
+    return int(v)
+
+
+def initiative_id():
+    v = os.environ.get("WORKSPACE_INITIATIVE_ID")
+    if not v or not v.isdigit():
+        die("WORKSPACE_INITIATIVE_ID is not set: run `aw initiative` from an initiative terminal.")
     return int(v)
 
 
@@ -173,7 +181,10 @@ What to search for in each situation:
 
 def cmd_kb(_):
     print(KB_TOPICS)
-    gs = call("GET", f"/api/knowledge/guides?project_id={call('GET', f'/api/tasks/{task_id()}')['project_id']}")
+    if os.environ.get("WORKSPACE_INITIATIVE_ID"):
+        gs = call("GET", "/api/knowledge/guides")
+    else:
+        gs = call("GET", f"/api/knowledge/guides?project_id={call('GET', f'/api/tasks/{task_id()}')['project_id']}")
     groups = {}
     for g in gs:
         groups.setdefault(g["title"].split(":")[0], []).append(g["title"].split(":", 1)[-1].strip())
@@ -188,7 +199,10 @@ def cmd_guide(a):
 
 
 def cmd_search(a):
-    q = urllib.parse.urlencode({"q": " ".join(a.query), "task_id": task_id(), "limit": a.limit})
+    params = {"q": " ".join(a.query), "limit": a.limit}
+    if not os.environ.get("WORKSPACE_INITIATIVE_ID"):
+        params["task_id"] = task_id()
+    q = urllib.parse.urlencode(params)
     hits = call("GET", f"/api/knowledge/search?{q}")["hits"]
     if not hits:
         print("No results in the knowledge base. Rephrase as a problem description or see `aw kb`.")
@@ -325,6 +339,34 @@ def cmd_doc(a):
         print(f"{d['name']} saved ({d['size']} B)")
 
 
+def cmd_initiative(a):
+    iid = initiative_id()
+    if a.action == "context":
+        print(call("GET", f"/api/initiatives/{iid}/context")["combined"])
+        return
+    secs = call("GET", f"/api/initiatives/{iid}/sections")
+    if a.action == "sections":
+        for s in secs:
+            state = "draft pending" if s["draft"] else ("written" if s["content"].strip() else "empty")
+            print(f"{s['id']} · {s['title']} · {state}" + (f"\n    hint: {s['hint']}" if s["hint"] else ""))
+        return
+    if not a.section:
+        die(f"`aw initiative {a.action}` needs the section id.")
+    sec = next((s for s in secs if s["id"] == a.section), None)
+    if not sec:
+        die(f"section {a.section} does not belong to this initiative (`aw initiative sections`).")
+    if a.action == "show":
+        print(f"# {sec['title']}\n\n{sec['content'] or '(empty)'}")
+        if sec["draft"]:
+            print(f"\n--- pending draft ---\n{sec['draft']}")
+    elif a.action == "draft":
+        content = sys.stdin.read()
+        if not content.strip():
+            die("empty content: pass the section Markdown via stdin (heredoc).")
+        call("PUT", f"/api/sections/{sec['id']}/draft", {"content": content, "author": "agent"})
+        print(f"Draft of «{sec['title']}» saved; the human reviews and approves it in the app.")
+
+
 def cmd_note(a):
     my_subtask(a.id)
     call("POST", f"/api/subtasks/{a.id}/notes", {"content": a.text, "author": "agent"})
@@ -411,6 +453,8 @@ def main():
     sp.add_argument("-c", "--criteria", action="append", default=[], help="criterion (repeatable; replaces all)")
     sp.add_argument("--depends", type=int, action="append", default=[], help="prerequisite id (repeatable; replaces)")
     add("describe", cmd_describe, "set the task description (text, or - for stdin)", ("text", {}))
+    sp = add("initiative", cmd_initiative, "initiative document: context, sections, show <id>, draft <id> (Markdown on stdin)",
+             ("action", {"choices": ["context", "sections", "show", "draft"]}), ("section", {"nargs": "?", "type": int}))
     add("note", cmd_note, "add a note to the subtask", tid, ("text", {}))
     add("status", cmd_status, "git status of the task's repos")
     add("branch", cmd_branch, "create/activate the task branch (before editing)")

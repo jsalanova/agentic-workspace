@@ -98,7 +98,7 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
             </div>
           ))}
         </div>
-        {active && <SkillMenu taskId={active.taskId} disabled={(status[active.id] || "idle") !== "running" || !open} onPick={applySkill} />}
+        {active && !active.initiativeId && <SkillMenu taskId={active.taskId} disabled={(status[active.id] || "idle") !== "running" || !open} onPick={applySkill} />}
         <ModeMenu up label="+ Terminal" title="New terminal for the active task" onPick={onNew} />
         <div className="font-ctl" title="Terminal text size (terminals only)">
           <button className="btn small icon-only" onClick={() => changeFont(-1)} disabled={fontSize <= FONT_MIN} aria-label="Smaller text">A−</button>
@@ -109,7 +109,7 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
       </div>
       <div className="dock-body">
         {terms.map((t) => (
-          <TerminalView key={t.id} sessionKey={t.id} resume={t.resume} reopen={t.reopen} title={t.title} taskId={t.taskId} mode={t.mode} focus={t.focus} visible={t.id === activeId} active={open} fontSize={fontSize} onStatus={setOne(t.id)} onActivity={setAct(t.id)}
+          <TerminalView key={t.id} sessionKey={t.id} resume={t.resume} reopen={t.reopen} title={t.title} taskId={t.taskId} initiativeId={t.initiativeId} mode={t.mode} focus={t.focus} visible={t.id === activeId} active={open} fontSize={fontSize} onStatus={setOne(t.id)} onActivity={setAct(t.id)}
             registerSend={(fn) => { senders.current[t.id] = fn; }} />
         ))}
       </div>

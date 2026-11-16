@@ -139,6 +139,7 @@ MODES = {  # mode -> Copilot --deny-tool flags (aw also applies its own per-mode
     "planner": READ_ONLY_DENY,
     "reviewer": READ_ONLY_DENY,
     "researcher": READ_ONLY_DENY,
+    "initiative": READ_ONLY_DENY,
 }
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 
@@ -250,7 +251,7 @@ TEMPLATE_PROMPT = (
 )
 
 
-def bootstrap_prompt(task_id: int, title: str, mode: str = "executor", focus: str = "") -> str:
+def bootstrap_prompt(task_id: int, title: str, mode: str = "executor", focus: str = "") -> str:  # task_id: initiative id in initiative mode
     """Re-read from host/prompts/<mode>.md on every session: editing the prompt does not require restarting the bridge."""
     text = (PROMPTS_DIR / f"{mode}.md").read_text(encoding="utf-8")
     prompt = " ".join(text.split()).replace("{task_id}", str(task_id)).replace("{title}", title)
@@ -593,7 +594,7 @@ def health():
 
 
 @app.websocket("/ws/terminal")
-async def terminal(ws: WebSocket, task: int = Query(...), cli: str = Query("copilot"), mode: str = Query("executor"),
+async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(0), cli: str = Query("copilot"), mode: str = Query("executor"),
                    session: str = Query(...), focus: str = "", resume: bool = False, reopen: bool = False, rec_id: int = Query(0, alias="rec"),
                    title: str = "", model: str = "", effort: str = "", credits: str = "", cols: int = 100, rows: int = 30):
     if not host_ok(ws.headers.get("host")) or ws.headers.get("origin") not in ALLOWED_ORIGINS:
@@ -609,6 +610,10 @@ async def terminal(ws: WebSocket, task: int = Query(...), cli: str = Query("copi
         return await fail("tmux is required on your Mac (brew install tmux). It uses its own server and does not touch your tmux.")
     if not KEY_RE.match(session):
         return await fail("Invalid session key")
+    if (mode == "initiative") != bool(initiative) or not (task or initiative):
+        return await fail("Initiative sessions need `initiative`, task sessions need `task`")
+    if initiative and reopen:
+        return await fail("Initiative sessions cannot be reopened")
     cli_session = ""
     if reopen:  # reopen an ended session: the registry knows its CLI, mode and conversation id
         try:
@@ -650,18 +655,22 @@ async def terminal(ws: WebSocket, task: int = Query(...), cli: str = Query("copi
     if not exists:
         try:
             async with httpx.AsyncClient(timeout=5) as client:
-                r = await client.get(f"{API}/api/tasks/{task}")
+                r = await client.get(f"{API}/api/initiatives/{initiative}" if initiative else f"{API}/api/tasks/{task}")
                 r.raise_for_status()
                 data = r.json()
         except Exception as e:
-            return await fail(f"Cannot read task {task} at {API}: {e}")
-
-        host_paths = [to_host_path(r["path"]) for r in data["repos"]]
-        missing = [r["name"] for r, p in zip(data["repos"], host_paths) if not p or not os.path.isdir(p)]
-        if missing:
-            return await fail(f"Repos with no mount in docker-compose.yml or missing on the host: {', '.join(missing)}")
-
-        cwd, extra = host_paths[0], host_paths[1:]
+            return await fail(f"Cannot read {'initiative ' + str(initiative) if initiative else 'task ' + str(task)} at {API}: {e}")
+        if initiative:
+            data["title"] = data["name"]  # the initiative overview is not technical: no repos, a scratch directory
+            scratch = Path(HOST_DIR) / ".initiative-scratch"
+            scratch.mkdir(exist_ok=True)
+            cwd, extra = str(scratch), []
+        else:
+            host_paths = [to_host_path(r["path"]) for r in data["repos"]]
+            missing = [r["name"] for r, p in zip(data["repos"], host_paths) if not p or not os.path.isdir(p)]
+            if missing:
+                return await fail(f"Repos with no mount in docker-compose.yml or missing on the host: {', '.join(missing)}")
+            cwd, extra = host_paths[0], host_paths[1:]
         argv = [binary]
         if cli in ("copilot", "claude"):
             # Reopening continues the CLI's own conversation (no bootstrap prompt again); if the CLI no longer has
@@ -674,7 +683,7 @@ async def terminal(ws: WebSocket, task: int = Query(...), cli: str = Query("copi
                 argv += [f"--model={model}"]
             if cli == "copilot":
                 argv += ([f"--reasoning-effort={effort}"] if effort else []) + ([f"--max-ai-credits={credits}"] if credits else [])
-            prompt = bootstrap_prompt(task, data["title"], mode, focus)
+            prompt = bootstrap_prompt(initiative or task, data["title"], mode, focus)
             if cli == "copilot":
                 argv += ["--allow-tool=shell(aw:*)"] + [f"--deny-tool={d}" for d in MODES[mode]]
                 argv += [f"--session-id={cli_session}"] + ([] if resumable else ["-i", prompt])
@@ -683,7 +692,8 @@ async def terminal(ws: WebSocket, task: int = Query(...), cli: str = Query("copi
             else:
                 argv += ["--session-id", cli_session, prompt]
 
-        session_env = {"WORKSPACE_API": API, "WORKSPACE_TASK_ID": str(task), "WORKSPACE_MODE": mode,
+        session_env = {"WORKSPACE_API": API, "WORKSPACE_MODE": mode,
+                       **({"WORKSPACE_INITIATIVE_ID": str(initiative)} if initiative else {"WORKSPACE_TASK_ID": str(task)}),
                        "PATH": f"{HOST_DIR}{os.pathsep}{os.environ.get('PATH', '')}"}
         create = ["start-server"]
         for opt in TMUX_SETUP:
@@ -696,7 +706,7 @@ async def terminal(ws: WebSocket, task: int = Query(...), cli: str = Query("copi
         r = tmux_run(*create)
         if r.returncode != 0:
             return await fail(f"Could not create the tmux session: {r.stderr.strip()}")
-        if cli_session:
+        if cli_session and not initiative:  # initiative drafts live in the DB; their sessions are not registered
             try:
                 async with httpx.AsyncClient(timeout=5) as client:
                     await client.post(f"{API}/api/tasks/{task}/terminal-sessions", json={
