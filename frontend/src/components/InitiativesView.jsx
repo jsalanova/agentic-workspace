@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { dialog } from "./Dialog.jsx";
 import InitiativeDoc from "./InitiativeDoc.jsx";
+import InitiativeExport from "./InitiativeExport.jsx";
 
 const STAGES = ["IDEA", "PREP", "DISCOVERY", "PLAN", "SHIP", "TUNE", "DONE"];
 const stageLabel = (s) => s.charAt(0) + s.slice(1).toLowerCase();
@@ -217,8 +218,10 @@ function Detail({ id, projects, version, onOpen, onOpenTask, onOpenTerminal, onE
       <div className="tabs" style={{ marginTop: 8 }}>
         <button className={`tab ${tab === "overview" ? "active" : ""}`} onClick={() => setTab("overview")}>Epics & projects</button>
         <button className={`tab ${tab === "doc" ? "active" : ""}`} onClick={() => setTab("doc")}>Document</button>
+        <button className={`tab ${tab === "export" ? "active" : ""}`} onClick={() => setTab("export")}>Review & export</button>
       </div>
       {tab === "doc" && <InitiativeDoc initiativeId={id} initiative={d} version={version} onOpenTerminal={onOpenTerminal} onError={onError} />}
+      {tab === "export" && <InitiativeExport initiativeId={id} version={version} onOpenSection={() => setTab("doc")} onError={onError} />}
       {tab === "overview" && <div className="init-cols">
         <section>
           <div className="row" style={{ justifyContent: "space-between" }}>

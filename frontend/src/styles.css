@@ -607,3 +607,9 @@ body::before {
 .sec-history summary { cursor: pointer; color: var(--subtle); font-size: 12px; }
 .sec-version { border-top: 1px solid var(--hl-low); padding: 8px 0; }
 .sec-version-text { max-height: 160px; overflow: auto; white-space: pre-wrap; font-size: 12px; margin: 6px 0 0; color: var(--subtle); }
+
+.gap-row { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--hl-low); font-size: 13px; }
+.export-box { width: 100%; min-height: 420px; font: 12px/1.5 ui-monospace, monospace; resize: vertical; }
+.mermaid-box { overflow-x: auto; padding: 8px 0; }
+.mermaid-box svg { max-width: 100%; height: auto; }
+.mermaid-err { color: var(--love); white-space: pre-wrap; }

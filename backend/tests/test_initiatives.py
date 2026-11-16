@@ -130,3 +130,25 @@ def test_context_lists_work_and_sections(client):
     ctx = client.get("/api/initiatives/{}/context".format(iid)).json()["combined"]
     for needle in ("Initiative «Filters»", "Search epic", "Add facets", "Storefront", "Use server-side facets", "Summary"):
         assert needle in ctx
+
+
+def test_roadmap_gaps_and_export(client):
+    _seed(client)
+    iid = mk_initiative(client)
+    eid = mk_epic(client, iid, "Search epic")
+    assert client.get("/api/initiatives/{}/roadmap".format(iid)).json()["mermaid"] == ""  # no dates yet
+    client.patch("/api/epics/{}".format(eid), json={"start_date": "2026-01-05", "target_date": "2026-02-20"})
+    chart = client.get("/api/initiatives/{}/roadmap".format(iid)).json()["mermaid"]
+    assert chart.startswith("gantt") and "Search epic" in chart and "2026-02-20" in chart
+
+    sid = client.get("/api/initiatives/{}/sections".format(iid)).json()[0]["id"]
+    client.patch("/api/sections/{}".format(sid), json={"content": "Scope is TBD for now, **bold** and a [link](http://x.y)."})
+    msgs = [g["message"] for g in client.get("/api/initiatives/{}/gaps".format(iid)).json()]
+    assert any("TBD/TODO" in m for m in msgs) and any("is empty" in m for m in msgs)
+
+    client.put("/api/sections/{}/draft".format(sid), json={"content": "unapproved draft text"})
+    md = client.get("/api/initiatives/{}/export".format(iid)).json()["content"]
+    assert "```mermaid" in md and "Scope is TBD" in md and "unapproved" not in md
+    jira = client.get("/api/initiatives/{}/export?format=jira".format(iid)).json()["content"]
+    assert "h1. " in jira and "h2. " in jira and "{code:mermaid}" in jira and "[link|http://x.y]" in jira and "*bold*" in jira
+    assert "||" in jira

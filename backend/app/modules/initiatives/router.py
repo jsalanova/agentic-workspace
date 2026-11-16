@@ -1,10 +1,10 @@
-from typing import List
+from typing import List, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.modules.initiatives import schemas, service
+from app.modules.initiatives import export, schemas, service
 from app.modules.kanban.service import Conflict, NotFound
 
 router = APIRouter(prefix="/api", tags=["initiatives"])
@@ -142,3 +142,20 @@ def restore_version(sid: int, vid: int, db: Session = Depends(get_db)):
             summary="Everything an agent needs to update the initiative document")
 def initiative_context(iid: int, db: Session = Depends(get_db)):
     return {"combined": service.build_context(db, _call(service.get_initiative, db, iid))}
+
+
+@router.get("/initiatives/{iid}/roadmap", tags=["initiative-docs"], summary="Mermaid gantt of the epics with dates")
+def initiative_roadmap(iid: int, db: Session = Depends(get_db)):
+    return {"mermaid": export.roadmap(db, _call(service.get_initiative, db, iid))}
+
+
+@router.get("/initiatives/{iid}/gaps", tags=["initiative-docs"], summary="What is missing in the initiative document")
+def initiative_gaps(iid: int, db: Session = Depends(get_db)):
+    return export.gaps(db, _call(service.get_initiative, db, iid))
+
+
+@router.get("/initiatives/{iid}/export", tags=["initiative-docs"],
+            summary="Approved document as Markdown or Jira wiki markup (drafts are never exported)")
+def initiative_export(iid: int, format: Literal["markdown", "jira"] = "markdown", db: Session = Depends(get_db)):
+    md = export.to_markdown(db, _call(service.get_initiative, db, iid))
+    return {"format": format, "content": export.to_jira(md) if format == "jira" else md}
