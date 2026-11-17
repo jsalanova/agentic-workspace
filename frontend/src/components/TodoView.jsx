@@ -54,6 +54,81 @@ function ReminderForm({ value, projects, onSubmit, onCancel, submitLabel }) {
 }
 
 const DONE_TODAY_MAX = 10;
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+// Real due date of an open reminder plus its future repetitions (projected) inside [from, to].
+function occurrences(r, from, to) {
+  const out = [];
+  let d = new Date(r.due_at);
+  for (let i = 0; i < 400 && d <= to; i++) {
+    if (d >= from) out.push({ r, at: new Date(d), projected: i > 0 });
+    if (r.repeat === "none") break;
+    d = new Date(d);
+    if (r.repeat === "daily") d.setDate(d.getDate() + 1);
+    else if (r.repeat === "weekly") d.setDate(d.getDate() + 7);
+    else d.setMonth(d.getMonth() + 1);
+  }
+  return out;
+}
+
+function Calendar({ list, now, selected, onSelect, renderItem }) {
+  const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  const lead = (month.getDay() + 6) % 7; // Monday first
+  const start = new Date(month.getFullYear(), month.getMonth(), 1 - lead);
+  const days = Array.from({ length: 42 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+  const end = new Date(days[41].getFullYear(), days[41].getMonth(), days[41].getDate(), 23, 59, 59);
+  const byDay = useMemo(() => {
+    const m = {};
+    list.filter((r) => !r.done && r.due_at).forEach((r) => occurrences(r, start, end).forEach((o) => { (m[dayKey(o.at)] ||= []).push(o); }));
+    Object.values(m).forEach((a) => a.sort((x, y) => x.at - y.at));
+    return m;
+  }, [list, month]);
+  const today = dayKey(new Date(now));
+  const shift = (n) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
+  const sel = byDay[selected] || [];
+  const selDate = selected ? new Date(selected + "T00:00") : null;
+  return (
+    <div>
+      <div className="row cal-head">
+        <button className="btn small" onClick={() => shift(-1)} aria-label="Previous month">‹</button>
+        <b className="cal-title">{month.toLocaleString([], { month: "long", year: "numeric" })}</b>
+        <button className="btn small" onClick={() => shift(1)} aria-label="Next month">›</button>
+        <button className="btn small" style={{ marginLeft: "auto" }}
+          onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); onSelect(dayKey(d)); }}>Today</button>
+      </div>
+      <div className="cal-grid">
+        {WEEKDAYS.map((w) => <div key={w} className="cal-wd">{w}</div>)}
+        {days.map((d) => {
+          const k = dayKey(d), items = byDay[k] || [];
+          const real = items.filter((o) => !o.projected);
+          const overdue = real.some((o) => o.at <= now);
+          return (
+            <button key={k} className={`cal-day ${d.getMonth() !== month.getMonth() ? "other" : ""} ${k === today ? "today" : ""} ${k === selected ? "sel" : ""}`}
+              onClick={() => onSelect(k)}>
+              <span className="cal-num">{d.getDate()}</span>
+              {items.length > 0 && <span className={`cal-count ${overdue ? "over" : real.length ? "" : "proj"}`}>{items.length}</span>}
+              {items.slice(0, 2).map((o, i) => (
+                <span key={i} className={`cal-chip ${o.projected ? "proj" : o.at <= now ? "over" : ""}`}>{o.r.title}</span>
+              ))}
+              {items.length > 2 && <span className="cal-more">+{items.length - 2}</span>}
+            </button>
+          );
+        })}
+      </div>
+      {selDate && (
+        <div className="todo-section" style={{ marginTop: 18 }}>
+          <h4>{selDate.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })} <span className="muted">{sel.length}</span></h4>
+          {!sel.length && <p className="muted">Nothing due. Use “New reminder” to add one on this day.</p>}
+          {sel.map((o, i) => o.projected
+            ? <div key={`${o.r.id}-${i}`} className="todo-item proj"><span className="muted">↻</span><span className="todo-title">{o.r.title}</span>
+                <span className="muted">{o.at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · {o.r.repeat} (projected)</span></div>
+            : renderItem(o.r, o.at <= now))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 // Todos with optional reminders. Due ones are shown as native macOS notifications by the host bridge.
 export default function TodoView({ projects, version, onError, onChange }) {
@@ -62,6 +137,9 @@ export default function TodoView({ projects, version, onError, onChange }) {
   const [editing, setEditing] = useState(null);
   const [showDone, setShowDone] = useState(false);
   const [allToday, setAllToday] = useState(false);
+  const [view, setViewState] = useState(() => localStorage.getItem("todoView") || "list");
+  const setView = (v) => { setViewState(v); localStorage.setItem("todoView", v); };
+  const [selected, setSelected] = useState(() => dayKey(new Date()));
   const [now, setNow] = useState(Date.now());
 
   const load = () => api.reminders().then(setList).catch((e) => onError(e.message)).finally(() => setLoaded(true));
@@ -148,6 +226,10 @@ export default function TodoView({ projects, version, onError, onChange }) {
           <span className="muted">Reminders with a date pop up as native macOS notifications (sent by the host bridge, even with this tab closed).</span>
         </div>
         <div className="todo-stats">
+          <span className="seg">
+            {[["list", "List"], ["calendar", "Calendar"]].map(([k, l]) =>
+              <button key={k} type="button" className={view === k ? "on" : ""} onClick={() => setView(k)}>{l}</button>)}
+          </span>
           <span className={`badge ${groups.overdue.length ? "fail" : ""}`}>{groups.overdue.length} overdue</span>
           <span className="badge">{pending} pending</span>
           <span className="badge ok">{groups.done.length + groups.doneToday.length} done</span>
@@ -156,6 +238,8 @@ export default function TodoView({ projects, version, onError, onChange }) {
       <div className="todo-layout">
         <div className="todo-list">
           {!loaded && [0, 1, 2].map((i) => <span key={i} className="skeleton" style={{ height: 52, display: "block", marginBottom: 8 }} />)}
+          {view === "calendar" && <Calendar list={list} now={now} selected={selected} onSelect={setSelected} renderItem={(r, over) => item(r, over)} />}
+          {view === "list" && <>
           {section("Overdue", groups.overdue, true)}
           {section("Today", groups.today)}
           {section("Upcoming", groups.upcoming)}
@@ -180,10 +264,11 @@ export default function TodoView({ projects, version, onError, onChange }) {
               {showDone && groups.done.map((r) => item(r, false))}
             </div>
           )}
+          </>}
         </div>
         <aside className="todo-new">
           <h4>New reminder</h4>
-          <ReminderForm value={EMPTY} projects={projects} submitLabel="Add" onSubmit={(f) => run(() => api.createReminder(toPayload(f)))} />
+          <ReminderForm key={view === "calendar" ? selected : "list"} value={view === "calendar" && selected ? { ...EMPTY, due: `${selected}T09:00` } : EMPTY} projects={projects} submitLabel="Add" onSubmit={(f) => run(() => api.createReminder(toPayload(f)))} />
         </aside>
       </div>
     </div>
