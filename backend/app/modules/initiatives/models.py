@@ -31,6 +31,12 @@ class Initiative(Base):
     sections: Mapped[List["InitiativeSection"]] = relationship(
         cascade="all, delete-orphan", order_by="InitiativeSection.position, InitiativeSection.id"
     )
+    features: Mapped[List["InitiativeFeature"]] = relationship(
+        cascade="all, delete-orphan", order_by="InitiativeFeature.position, InitiativeFeature.id"
+    )
+    sources: Mapped[List["InitiativeSource"]] = relationship(
+        cascade="all, delete-orphan", order_by="InitiativeSource.id"
+    )
 
 
 class Epic(Base):
@@ -79,3 +85,38 @@ class SectionVersion(Base):
     content: Mapped[str] = mapped_column(Text)
     author: Mapped[str] = mapped_column(String(20), default="human")  # who wrote this content
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())  # when it was replaced
+
+
+class InitiativeSource(Base):
+    """A document the human brought (Jira export, notes, PDF text) for the agent to turn into section drafts."""
+
+    __tablename__ = "initiative_sources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    initiative_id: Mapped[int] = mapped_column(ForeignKey("initiatives.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    content: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+FEATURE_STATUSES = ["PROPOSED", "ACCEPTED", "DEFERRED", "REJECTED"]
+
+
+class InitiativeFeature(Base):
+    """A candidate feature of the initiative (e.g. proposed by the PAL); accepting it creates its epic."""
+
+    __tablename__ = "initiative_features"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    initiative_id: Mapped[int] = mapped_column(ForeignKey("initiatives.id", ondelete="CASCADE"), index=True)
+    source_id: Mapped[Optional[int]] = mapped_column(ForeignKey("initiative_sources.id", ondelete="SET NULL"), nullable=True)
+    epic_id: Mapped[Optional[int]] = mapped_column(ForeignKey("epics.id", ondelete="SET NULL"), nullable=True)
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    value: Mapped[str] = mapped_column(Text, default="")  # why it matters
+    criteria: Mapped[str] = mapped_column(Text, default="")  # acceptance criteria / success measure
+    questions: Mapped[str] = mapped_column(Text, default="")  # open questions
+    status: Mapped[str] = mapped_column(String(20), default="PROPOSED")
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

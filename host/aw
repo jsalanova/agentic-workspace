@@ -21,7 +21,7 @@ MODE_COMMANDS = {
     "planner": READ | {"add", "edit", "note", "describe"},
     "reviewer": READ | {"add", "edit", "note", "verify"},
     "researcher": READ | {"note"},
-    "initiative": {"initiative", "search", "guide", "kb"},
+    "initiative": {"initiative", "feature", "search", "guide", "kb"},
 }
 
 
@@ -344,6 +344,24 @@ def cmd_initiative(a):
     if a.action == "context":
         print(call("GET", f"/api/initiatives/{iid}/context")["combined"])
         return
+    if a.action == "roadmap":
+        r = call("GET", f"/api/initiatives/{iid}/roadmap")
+        print("Automatic diagrams (the published page adds them itself inside Plan and Status: do not repeat them).\n")
+        print("Roadmap (from the epic dates):\n" + (r["mermaid"] or "(none: epics have no dates)"))
+        print("\nStage flow:\n" + r["flow"])
+        return
+    if a.action == "sources":
+        for s in call("GET", f"/api/initiatives/{iid}/sources"):
+            print(f"{s['id']} · {s['name']} · {s['size']} chars")
+        return
+    if a.action == "source":
+        if not a.section:
+            die("`aw initiative source` needs the source id (`aw initiative sources`).")
+        src = call("GET", f"/api/sources/{a.section}")
+        if src["initiative_id"] != iid:
+            die("that source belongs to another initiative.")
+        print(src["content"])
+        return
     secs = call("GET", f"/api/initiatives/{iid}/sections")
     if a.action == "sections":
         for s in secs:
@@ -365,6 +383,26 @@ def cmd_initiative(a):
             die("empty content: pass the section Markdown via stdin (heredoc).")
         call("PUT", f"/api/sections/{sec['id']}/draft", {"content": content, "author": "agent"})
         print(f"Draft of «{sec['title']}» saved; the human reviews and approves it in the app.")
+
+
+def cmd_feature(a):
+    iid = initiative_id()
+    if a.action == "list":
+        for f in call("GET", f"/api/initiatives/{iid}/features"):
+            print(f"{f['id']} · {f['status']} · {f['title']}" + (f" · epic {f['epic_id']}" if f["epic_id"] else ""))
+        return
+    if a.action == "coverage":
+        for c in call("GET", f"/api/initiatives/{iid}/coverage"):
+            mark = lambda b: "yes" if b else "NO"
+            print(f"{c['feature_id']} · {c['title']} [{c['status']}] epic:{mark(c['has_epic'])} criteria:{mark(c['has_criteria'])} "
+                  f"dates:{mark(c['has_dates'])} tasks:{c['task_count']} in sections: {c['in_sections'] or 'none'}")
+        return
+    if not a.title:
+        die("`aw feature add` needs the title.")
+    f = call("POST", f"/api/initiatives/{iid}/features", {
+        "title": a.title, "description": a.description, "value": a.value, "criteria": a.criteria,
+        "questions": a.questions, "source_id": a.source})
+    print(f"Feature #{f['id']} «{f['title']}» proposed; the human decides in the app whether it is accepted.")
 
 
 def cmd_note(a):
@@ -453,8 +491,15 @@ def main():
     sp.add_argument("-c", "--criteria", action="append", default=[], help="criterion (repeatable; replaces all)")
     sp.add_argument("--depends", type=int, action="append", default=[], help="prerequisite id (repeatable; replaces)")
     add("describe", cmd_describe, "set the task description (text, or - for stdin)", ("text", {}))
-    sp = add("initiative", cmd_initiative, "initiative document: context, sections, show <id>, draft <id> (Markdown on stdin)",
-             ("action", {"choices": ["context", "sections", "show", "draft"]}), ("section", {"nargs": "?", "type": int}))
+    sp = add("initiative", cmd_initiative, "initiative document: context, sections, show <id>, draft <id> (Markdown on stdin), sources, source <id>, roadmap",
+             ("action", {"choices": ["context", "sections", "show", "draft", "sources", "source", "roadmap"]}), ("section", {"nargs": "?", "type": int}))
+    sp = add("feature", cmd_feature, "initiative features: list, coverage, add \"title\" -d ... (proposes; a human accepts)",
+             ("action", {"choices": ["list", "coverage", "add"]}), ("title", {"nargs": "?"}))
+    sp.add_argument("-d", "--description", default="")
+    sp.add_argument("-v", "--value", default="", help="why it matters")
+    sp.add_argument("-c", "--criteria", default="", help="acceptance criteria / success measure")
+    sp.add_argument("-q", "--questions", default="", help="open questions")
+    sp.add_argument("--source", type=int, help="id of the source document it comes from")
     add("note", cmd_note, "add a note to the subtask", tid, ("text", {}))
     add("status", cmd_status, "git status of the task's repos")
     add("branch", cmd_branch, "create/activate the task branch (before editing)")

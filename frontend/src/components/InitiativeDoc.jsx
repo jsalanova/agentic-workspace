@@ -120,11 +120,55 @@ function Section({ s, first, last, onSaved, onMove, onDelete, onError }) {
   );
 }
 
+const toBase64 = (buf) => {
+  let bin = "";
+  const bytes = new Uint8Array(buf);
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+};
+
+// Bring an existing document (file or pasted text); the agent turns it into section drafts.
+function ImportPanel({ initiative, onClose, onImport, onError }) {
+  const [name, setName] = useState("");
+  const [text, setText] = useState("");
+  const [pdf, setPdf] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const pick = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    setName((n) => n || f.name);
+    if (/\.pdf$/i.test(f.name)) { setPdf(toBase64(await f.arrayBuffer())); setText(""); }
+    else { setPdf(null); setText(await f.text()); }
+  };
+  const go = async () => {
+    setBusy(true);
+    try {
+      onError("");
+      const src = await api.addSource(initiative.id, { name: name.trim() || "pasted document", ...(pdf ? { pdf_base64: pdf } : { content: text }) });
+      onImport(src);
+    } catch (e) { onError(e.message); setBusy(false); }
+  };
+  return (
+    <div className="draft-box">
+      <div className="row"><b>Import a document</b><button className="btn small" style={{ marginLeft: "auto" }} onClick={onClose}>Close</button></div>
+      <p className="muted" style={{ fontSize: 12 }}>Upload a PDF, Markdown or text file, or paste the text (e.g. the current Jira description). The agent maps it to the sections as drafts you approve.</p>
+      <label className="field">Name<input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Current Jira description" /></label>
+      <input type="file" accept=".pdf,.md,.txt,.markdown,text/*" onChange={pick} />
+      {pdf ? <p className="muted">PDF loaded.</p>
+        : <textarea className="input" style={{ width: "100%", minHeight: 160, marginTop: 8 }} placeholder="…or paste the text here" value={text} onChange={(e) => setText(e.target.value)} />}
+      <div className="row" style={{ marginTop: 10 }}>
+        <button className="btn primary small" disabled={busy || !(pdf || text.trim())} onClick={go}>Import and draft with agent</button>
+      </div>
+    </div>
+  );
+}
+
 // The initiative's overview document: ordered sections created from an initiative template.
 export default function InitiativeDoc({ initiativeId, initiative, version, onOpenTerminal, onError }) {
   const [sections, setSections] = useState(null);
   const [templates, setTemplates] = useState([]);
   const [adding, setAdding] = useState("");
+  const [importing, setImporting] = useState(false);
   const load = () => api.sections(initiativeId).then(setSections).catch((e) => onError(e.message));
   useEffect(() => { load(); }, [initiativeId, version]);
   useEffect(() => { // the agent saves drafts from the host terminal: refresh when coming back and every few seconds
@@ -158,6 +202,7 @@ export default function InitiativeDoc({ initiativeId, initiative, version, onOpe
         <span className="row">
           <button className="btn primary small" disabled={!initiative} onClick={() => onOpenTerminal?.(initiative)}
             title="Opens an agent terminal that drafts sections for you to approve">🗺️ Update with agent</button>
+          <button className="btn small" disabled={!initiative} onClick={() => setImporting(true)}>📥 Import document</button>
           <span className="muted">{sections.length ? `${filled}/${sections.length} sections written` : "No sections yet."}
             {pending > 0 && ` · ${pending} draft${pending > 1 ? "s" : ""} pending`}</span>
         </span>
@@ -170,6 +215,8 @@ export default function InitiativeDoc({ initiativeId, initiative, version, onOpe
           </span>
         )}
       </div>
+      {importing && <ImportPanel initiative={initiative} onClose={() => setImporting(false)} onError={onError}
+        onImport={(src) => { setImporting(false); onOpenTerminal?.(initiative, true, `source-${src.id}`); }} />}
       {sections.map((s, i) => (
         <Section key={s.id} s={s} first={i === 0} last={i === sections.length - 1} onError={onError}
           onSaved={(u) => setSections((l) => l.map((x) => (x.id === u.id ? u : x)))}

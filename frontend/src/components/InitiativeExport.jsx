@@ -7,12 +7,13 @@ const ICON = { warn: "⚠️", info: "ℹ️" };
 // Review before publishing: roadmap preview, what is missing and the export (the approved text only) to paste into Jira.
 export default function InitiativeExport({ initiativeId, version, onOpenSection, onError }) {
   const [roadmap, setRoadmap] = useState(null);
+  const [flow, setFlow] = useState("");
   const [gaps, setGaps] = useState(null);
   const [format, setFormat] = useState("jira");
   const [out, setOut] = useState("");
   const [copied, setCopied] = useState(false);
   useEffect(() => {
-    api.initiativeRoadmap(initiativeId).then((r) => setRoadmap(r.mermaid)).catch((e) => onError(e.message));
+    api.initiativeRoadmap(initiativeId).then((r) => { setRoadmap(r.mermaid); setFlow(r.flow); }).catch((e) => onError(e.message));
     api.initiativeGaps(initiativeId).then(setGaps).catch((e) => onError(e.message));
   }, [initiativeId, version]);
   useEffect(() => {
@@ -35,6 +36,8 @@ export default function InitiativeExport({ initiativeId, version, onOpenSection,
         <h4 style={{ marginTop: 18 }}>Roadmap</h4>
         {roadmap ? <Markdown>{"```mermaid\n" + roadmap + "\n```"}</Markdown>
           : <p className="muted">Give epics a start and target date to get the roadmap.</p>}
+        {flow && <><h4 style={{ marginTop: 18 }}>Stage flow</h4><Markdown>{"```mermaid\n" + flow + "\n```"}</Markdown></>}
+        <p className="muted" style={{ fontSize: 12 }}>Both are added automatically to the page: the roadmap inside Plan and the stage flow inside Status.</p>
       </section>
       <section>
         <div className="row" style={{ justifyContent: "space-between" }}>

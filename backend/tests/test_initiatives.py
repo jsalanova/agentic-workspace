@@ -149,6 +149,52 @@ def test_roadmap_gaps_and_export(client):
     client.put("/api/sections/{}/draft".format(sid), json={"content": "unapproved draft text"})
     md = client.get("/api/initiatives/{}/export".format(iid)).json()["content"]
     assert "```mermaid" in md and "Scope is TBD" in md and "unapproved" not in md
+    assert "flowchart LR" in md and "class IDEA current" in md
+    assert md.index("## Plan") < md.index("### Roadmap") < md.index("### Stage flow")  # the roadmap sits inside Plan
+    assert "unapproved draft text" in client.get("/api/initiatives/{}/export?drafts=true".format(iid)).json()["content"]
     jira = client.get("/api/initiatives/{}/export?format=jira".format(iid)).json()["content"]
     assert "h1. " in jira and "h2. " in jira and "{code:mermaid}" in jira and "[link|http://x.y]" in jira and "*bold*" in jira
     assert "||" in jira
+
+
+def test_sources(client):
+    _seed(client)
+    iid = mk_initiative(client)
+    r = client.post("/api/initiatives/{}/sources".format(iid), json={"name": "notes.md", "content": "# Goal\nFaster search"})
+    assert r.status_code == 201 and r.json()["size"] > 0
+    sid = r.json()["id"]
+    assert client.get("/api/sources/{}".format(sid)).json()["content"].startswith("# Goal")
+    assert [x["name"] for x in client.get("/api/initiatives/{}/sources".format(iid)).json()] == ["notes.md"]
+    assert client.post("/api/initiatives/{}/sources".format(iid), json={"name": "x", "content": "  "}).status_code == 409
+    assert client.post("/api/initiatives/{}/sources".format(iid), json={"name": "x", "pdf_base64": "bm90IGEgcGRm"}).status_code == 409
+    assert client.delete("/api/sources/{}".format(sid)).status_code == 204
+    assert client.get("/api/sources/{}".format(sid)).status_code == 404
+
+
+def test_features_accept_and_coverage(client):
+    _seed(client)
+    iid = mk_initiative(client)
+    f = client.post("/api/initiatives/{}/features".format(iid), json={"title": "Facets", "description": "Filter by brand", "value": "Faster discovery"})
+    assert f.status_code == 201 and f.json()["status"] == "PROPOSED"
+    fid = f.json()["id"]
+    assert client.post("/api/initiatives/{}/features".format(iid), json={"title": "facets"}).status_code == 409
+    gaps = [g["message"] for g in client.get("/api/initiatives/{}/gaps".format(iid)).json()]
+    assert any("awaiting a decision" in m for m in gaps)
+
+    a = client.post("/api/features/{}/accept".format(fid)).json()
+    assert a["status"] == "ACCEPTED" and a["epic_id"]
+    assert client.post("/api/features/{}/accept".format(fid)).json()["epic_id"] == a["epic_id"]  # no second epic
+    assert [e["name"] for e in client.get("/api/initiatives/{}".format(iid)).json()["epics"]] == ["Facets"]
+
+    cov = client.get("/api/initiatives/{}/coverage".format(iid)).json()[0]
+    assert cov["has_epic"] and not cov["has_criteria"] and cov["in_sections"] == []
+    gaps = [g["message"] for g in client.get("/api/initiatives/{}/gaps".format(iid)).json()]
+    assert any("no acceptance criteria" in m for m in gaps) and any("not mentioned" in m for m in gaps)
+
+    sid = client.get("/api/initiatives/{}/sections".format(iid)).json()[0]["id"]
+    client.patch("/api/sections/{}".format(sid), json={"content": "In scope: Facets on the listing page."})
+    client.patch("/api/features/{}".format(fid), json={"criteria": "Given a brand filter..."})
+    cov = client.get("/api/initiatives/{}/coverage".format(iid)).json()[0]
+    assert cov["has_criteria"] and cov["in_sections"] == [sid]
+    assert "Facets" in client.get("/api/initiatives/{}/context".format(iid)).json()["combined"]
+    assert client.delete("/api/features/{}".format(fid)).status_code == 204

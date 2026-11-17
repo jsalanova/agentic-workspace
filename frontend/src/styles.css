@@ -613,3 +613,16 @@ body::before {
 .mermaid-box { overflow-x: auto; padding: 8px 0; }
 .mermaid-box svg { max-width: 100%; height: auto; }
 .mermaid-err { color: var(--love); white-space: pre-wrap; }
+
+.feat-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.feat-table th { text-align: left; color: var(--subtle); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--hl-med); }
+.feat-table td { padding: 8px; border-bottom: 1px solid var(--hl-low); }
+.feat-table th:nth-child(n+3), .feat-table td:nth-child(n+3) { text-align: center; }
+.feat-row { cursor: pointer; }
+.feat-row:hover { background: var(--hl-low); }
+.feat-row.REJECTED, .feat-row.DEFERRED { opacity: .6; }
+.feat-body { background: var(--base); padding: 12px !important; text-align: left !important; }
+.cov-ok { color: var(--foam); }
+.cov-no { color: var(--love); }
+
+.preview-page { max-width: 900px; margin: 0 auto; padding: 24px 32px; background: var(--surface); border: 1px solid var(--hl-med); border-radius: 10px; }

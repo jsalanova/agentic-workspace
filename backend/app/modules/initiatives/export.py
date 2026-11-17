@@ -5,7 +5,7 @@ from typing import Dict, List
 from sqlalchemy.orm import Session
 
 from app.modules.initiatives import service
-from app.modules.initiatives.models import Initiative
+from app.modules.initiatives.models import STAGES, Initiative
 from app.modules.kanban.models import TaskStatus
 
 PLACEHOLDER = re.compile(r"\b(TBD|TODO|TBC|FIXME|XXX)\b|\?\?\?|\[\s*\]\s*$", re.I | re.M)
@@ -34,6 +34,17 @@ def roadmap(db: Session, i: Initiative) -> str:
     return "\n".join(lines) if n else ""
 
 
+def stage_flow(i: Initiative) -> str:
+    """Mermaid flowchart of the initiative stages with the current one highlighted."""
+    cur = STAGES.index(i.stage) if i.stage in STAGES else 0
+    lines = ["flowchart LR", "    " + " --> ".join("{0}[{0}]".format(s) for s in STAGES)]
+    lines += ["    classDef done fill:#31748f,color:#fff,stroke:#31748f", "    classDef current fill:#f6c177,color:#000,stroke:#f6c177,stroke-width:3px"]
+    if cur:
+        lines.append("    class {} done".format(",".join(STAGES[:cur])))
+    lines.append("    class {} current".format(STAGES[cur]))
+    return "\n".join(lines)
+
+
 def gaps(db: Session, i: Initiative) -> List[Dict]:
     out: List[Dict] = []
 
@@ -51,6 +62,23 @@ def gaps(db: Session, i: Initiative) -> List[Dict]:
     for e in i.epics:
         if not (e.start_date or i.start_date) or not e.target_date:
             add("info", "Epic «{}» has no dates, so it is not in the roadmap.".format(e.name))
+    pending = [f for f in i.features if f.status == "PROPOSED"]
+    if pending:
+        add("warn", "{} proposed feature(s) awaiting a decision: {}.".format(len(pending), ", ".join(f.title for f in pending[:5])))
+    for c in service.coverage(db, i):
+        if c["status"] != "ACCEPTED":
+            continue
+        t = c["title"]
+        if not c["has_criteria"]:
+            add("warn", "Feature «{}» has no acceptance criteria.".format(t))
+        if not c["has_dates"]:
+            add("info", "Feature «{}»: its epic has no dates.".format(t))
+        if not c["task_count"]:
+            add("info", "Feature «{}» has no tasks yet.".format(t))
+        if not c["in_sections"]:
+            add("warn", "Feature «{}» is not mentioned in any approved section of the document.".format(t))
+        if c["open_questions"]:
+            add("info", "Feature «{}» has open questions.".format(t))
     for s in i.sections:
         text = s.content.strip()
         if s.draft:
@@ -64,7 +92,7 @@ def gaps(db: Session, i: Initiative) -> List[Dict]:
     return out
 
 
-def to_markdown(db: Session, i: Initiative) -> str:
+def to_markdown(db: Session, i: Initiative, drafts: bool = False) -> str:
     by_epic = service._tasks_of(db, [e.id for e in i.epics])
     prog = service._initiative_out(i, by_epic)["progress"]
     pct = i.progress_override if i.progress_override is not None else prog.percent
@@ -74,12 +102,20 @@ def to_markdown(db: Session, i: Initiative) -> str:
             "| Progress | {}% |".format(pct), ""]
     if i.summary.strip():
         out += [i.summary.strip(), ""]
+    chart, flow = roadmap(db, i), stage_flow(i)
+    # the automatic diagrams go inside Plan (roadmap) and Status (stage flow); if a section is missing they close the page
+    plan = next((s for s in i.sections if s.title.strip().lower().startswith("plan")), None)
+    status = next((s for s in i.sections if s.title.strip().lower().startswith("status")), None)
+    extras = {plan.id if plan else None: ("Roadmap", chart), status.id if status else None: ("Stage flow", flow)}
     for s in i.sections:
-        if s.content.strip():
-            out += ["## " + s.title, "", s.content.strip(), ""]
-    chart = roadmap(db, i)
-    if chart:
-        out += ["## Roadmap", "", "```mermaid", chart, "```", ""]
+        text = (s.draft if drafts and s.draft else s.content).strip()
+        extra = extras.pop(s.id, None)
+        if extra and extra[1]:
+            text = (text + "\n\n" if text else "") + "### {}\n\n```mermaid\n{}\n```".format(*extra)
+        if text:
+            out += ["## " + s.title, "", text, ""]
+    for title, diagram in (v for v in extras.values() if v[1]):
+        out += ["## " + title, "", "```mermaid", diagram, "```", ""]
     if i.epics:
         out += ["## Epics", "", "| Epic | Progress | Target |", "|---|---|---|"]
         for e in i.epics:

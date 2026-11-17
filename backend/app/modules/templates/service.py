@@ -1,10 +1,11 @@
+import hashlib
 from typing import List, Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.modules.kanban.service import Conflict, NotFound
-from app.modules.templates.defaults import INITIATIVE_DOC, JIRA_TICKET
+from app.modules.templates.defaults import INITIATIVE_DOC, JIRA_TICKET, LEGACY_INITIATIVE_HASHES
 from app.modules.templates.models import TaskTemplate
 
 
@@ -57,4 +58,8 @@ def seed_defaults(db: Session) -> None:
         db.add(TaskTemplate(**JIRA_TICKET))
     if not list_templates(db, "initiative"):
         db.add(TaskTemplate(**INITIATIVE_DOC))
+    else:  # the seeded template as shipped earlier (never edited) gets the stage sections
+        old = db.scalar(select(TaskTemplate).where(TaskTemplate.name == INITIATIVE_DOC["name"]))
+        if old and hashlib.sha256(old.body.encode()).hexdigest() in LEGACY_INITIATIVE_HASHES:
+            old.body, old.description = INITIATIVE_DOC["body"], INITIATIVE_DOC["description"]
     db.commit()

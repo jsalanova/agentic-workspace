@@ -146,7 +146,8 @@ def initiative_context(iid: int, db: Session = Depends(get_db)):
 
 @router.get("/initiatives/{iid}/roadmap", tags=["initiative-docs"], summary="Mermaid gantt of the epics with dates")
 def initiative_roadmap(iid: int, db: Session = Depends(get_db)):
-    return {"mermaid": export.roadmap(db, _call(service.get_initiative, db, iid))}
+    i = _call(service.get_initiative, db, iid)
+    return {"mermaid": export.roadmap(db, i), "flow": export.stage_flow(i)}
 
 
 @router.get("/initiatives/{iid}/gaps", tags=["initiative-docs"], summary="What is missing in the initiative document")
@@ -155,7 +156,64 @@ def initiative_gaps(iid: int, db: Session = Depends(get_db)):
 
 
 @router.get("/initiatives/{iid}/export", tags=["initiative-docs"],
-            summary="Approved document as Markdown or Jira wiki markup (drafts are never exported)")
-def initiative_export(iid: int, format: Literal["markdown", "jira"] = "markdown", db: Session = Depends(get_db)):
-    md = export.to_markdown(db, _call(service.get_initiative, db, iid))
+            summary="Approved document as Markdown or Jira wiki markup (pending drafts only with drafts=true, for previews)")
+def initiative_export(iid: int, format: Literal["markdown", "jira"] = "markdown", drafts: bool = False, db: Session = Depends(get_db)):
+    md = export.to_markdown(db, _call(service.get_initiative, db, iid), drafts)
     return {"format": format, "content": export.to_jira(md) if format == "jira" else md}
+
+
+@router.get("/initiatives/{iid}/sources", response_model=List[schemas.SourceOut], tags=["initiative-docs"],
+            summary="Documents brought for the agent to import")
+def list_sources(iid: int, db: Session = Depends(get_db)):
+    return service.list_sources(_call(service.get_initiative, db, iid))
+
+
+@router.post("/initiatives/{iid}/sources", response_model=schemas.SourceOut, status_code=201, tags=["initiative-docs"],
+             summary="Add a document (text, Markdown or a base64 PDF) to import into the sections")
+def add_source(iid: int, b: schemas.SourceIn, db: Session = Depends(get_db)):
+    return _call(service.add_source, db, _call(service.get_initiative, db, iid), b)
+
+
+@router.get("/sources/{sid}", response_model=schemas.SourceDetail, tags=["initiative-docs"], summary="A source with its text")
+def get_source(sid: int, db: Session = Depends(get_db)):
+    s = _call(service.get_source, db, sid)
+    return {**service._source_out(s), "content": s.content}
+
+
+@router.delete("/sources/{sid}", status_code=204, tags=["initiative-docs"], summary="Delete a source")
+def delete_source(sid: int, db: Session = Depends(get_db)):
+    service.delete_source(db, _call(service.get_source, db, sid))
+
+
+@router.get("/initiatives/{iid}/features", response_model=List[schemas.FeatureOut], tags=["initiative-features"],
+            summary="Candidate features of the initiative")
+def list_features(iid: int, db: Session = Depends(get_db)):
+    return _call(service.get_initiative, db, iid).features
+
+
+@router.post("/initiatives/{iid}/features", response_model=schemas.FeatureOut, status_code=201, tags=["initiative-features"],
+             summary="Propose a feature (status PROPOSED until a human decides)")
+def add_feature(iid: int, b: schemas.FeatureCreate, db: Session = Depends(get_db)):
+    return _call(service.add_feature, db, _call(service.get_initiative, db, iid), b)
+
+
+@router.patch("/features/{fid}", response_model=schemas.FeatureOut, tags=["initiative-features"], summary="Edit a feature or change its status")
+def update_feature(fid: int, b: schemas.FeatureUpdate, db: Session = Depends(get_db)):
+    return service.update_feature(db, _call(service.get_feature, db, fid), b)
+
+
+@router.post("/features/{fid}/accept", response_model=schemas.FeatureOut, tags=["initiative-features"],
+             summary="Accept the feature and create its epic")
+def accept_feature(fid: int, db: Session = Depends(get_db)):
+    return service.accept_feature(db, _call(service.get_feature, db, fid))
+
+
+@router.delete("/features/{fid}", status_code=204, tags=["initiative-features"], summary="Delete a feature (its epic stays)")
+def delete_feature(fid: int, db: Session = Depends(get_db)):
+    service.delete_feature(db, _call(service.get_feature, db, fid))
+
+
+@router.get("/initiatives/{iid}/coverage", tags=["initiative-features"],
+            summary="Feature coverage matrix: epic, criteria, dates, tasks and presence in the document")
+def feature_coverage(iid: int, db: Session = Depends(get_db)):
+    return service.coverage(db, _call(service.get_initiative, db, iid))

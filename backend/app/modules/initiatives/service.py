@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.initiatives import schemas
-from app.modules.initiatives.models import Epic, Initiative, InitiativeSection, SectionVersion
+from app.modules.initiatives.models import Epic, Initiative, InitiativeFeature, InitiativeSection, InitiativeSource, SectionVersion
 from app.modules.kanban.models import Project, Task, TaskStatus
 from app.modules.kanban.service import Conflict, NotFound
 
@@ -315,8 +315,126 @@ def build_context(db: Session, i: Initiative) -> str:
                 out.append("    " + " ".join(t.description.split())[:400])
             for n in t.journal[-3:]:
                 out.append("    · {}: {}".format(n.kind, " ".join(n.content.split())[:300]))
+    out += ["", "## Features (id · status · title · epic)"]
+    for f in i.features:
+        out.append("- {} · {} · {} · {}".format(f.id, f.status, f.title, "epic {}".format(f.epic_id) if f.epic_id else "no epic"))
+    if not i.features:
+        out.append("(none)")
     out += ["", "## Document sections (id · title · state)"]
     for s in i.sections:
         state = "draft pending" if s.draft else ("written" if s.content.strip() else "empty")
         out.append("- {} · {} · {}".format(s.id, s.title, state))
     return "\n".join(out)
+
+
+MAX_SOURCE_CHARS = 400_000
+
+
+def _pdf_text(b64: str) -> str:
+    import base64
+    import io
+
+    from pypdf import PdfReader
+    try:
+        reader = PdfReader(io.BytesIO(base64.b64decode(b64)))
+        return "\n\n".join((p.extract_text() or "").strip() for p in reader.pages).strip()
+    except Exception:
+        raise Conflict("The file is not a readable PDF.")
+
+
+def _source_out(s: InitiativeSource) -> dict:
+    return {"id": s.id, "initiative_id": s.initiative_id, "name": s.name, "size": len(s.content), "created_at": s.created_at}
+
+
+def list_sources(i: Initiative) -> List[dict]:
+    return [_source_out(s) for s in i.sources]
+
+
+def add_source(db: Session, i: Initiative, data: schemas.SourceIn) -> dict:
+    text = _pdf_text(data.pdf_base64) if data.pdf_base64 else (data.content or "")
+    if not text.strip():
+        raise Conflict("The document has no text (a scanned PDF needs OCR first).")
+    s = InitiativeSource(initiative_id=i.id, name=data.name.strip(), content=text[:MAX_SOURCE_CHARS])
+    db.add(s)
+    db.commit()
+    return _source_out(s)
+
+
+def get_source(db: Session, sid: int) -> InitiativeSource:
+    s = db.get(InitiativeSource, sid)
+    if not s:
+        raise NotFound("Source {} not found.".format(sid))
+    return s
+
+
+def delete_source(db: Session, s: InitiativeSource) -> None:
+    db.delete(s)
+    db.commit()
+
+
+# ---------- Features ----------
+
+def get_feature(db: Session, fid: int) -> InitiativeFeature:
+    f = db.get(InitiativeFeature, fid)
+    if not f:
+        raise NotFound("Feature {} not found.".format(fid))
+    return f
+
+
+def add_feature(db: Session, i: Initiative, data: schemas.FeatureCreate) -> InitiativeFeature:
+    if data.source_id is not None:
+        src = db.get(InitiativeSource, data.source_id)
+        if not src or src.initiative_id != i.id:
+            raise NotFound("Source {} not found in this initiative.".format(data.source_id))
+    if any(f.title.strip().lower() == data.title.strip().lower() for f in i.features):
+        raise Conflict("The feature «{}» already exists.".format(data.title))
+    f = InitiativeFeature(initiative_id=i.id, position=len(i.features), **{**data.model_dump(), "title": data.title.strip()})
+    db.add(f)
+    db.commit()
+    return f
+
+
+def update_feature(db: Session, f: InitiativeFeature, data: schemas.FeatureUpdate) -> InitiativeFeature:
+    for k, v in data.model_dump(exclude_unset=True).items():
+        if v is not None:
+            setattr(f, k, v)
+    db.commit()
+    return f
+
+
+def delete_feature(db: Session, f: InitiativeFeature) -> None:
+    db.delete(f)
+    db.commit()
+
+
+def accept_feature(db: Session, f: InitiativeFeature) -> InitiativeFeature:
+    """Accepts the feature and gives it an epic (reusing the existing one when it was accepted before)."""
+    if f.epic_id is None or db.get(Epic, f.epic_id) is None:
+        text = "\n\n".join(x for x in (f.description, "Value: " + f.value if f.value else "") if x)
+        e = Epic(initiative_id=f.initiative_id, name=f.title, description=text)
+        db.add(e)
+        db.flush()
+        f.epic_id = e.id
+    f.status = "ACCEPTED"
+    db.commit()
+    return f
+
+
+def coverage(db: Session, i: Initiative) -> List[dict]:
+    """Per feature, what is defined and where it shows up in the approved document."""
+    by_epic = _tasks_of(db, [e.id for e in i.epics])
+    epics = {e.id: e for e in i.epics}
+    rows = []
+    for f in i.features:
+        e = epics.get(f.epic_id)
+        needle = f.title.lower()
+        rows.append({
+            "feature_id": f.id, "title": f.title, "status": f.status, "epic_id": f.epic_id,
+            "has_epic": e is not None,
+            "has_criteria": bool(f.criteria.strip()),
+            "has_dates": bool(e and e.target_date and (e.start_date or i.start_date)),
+            "task_count": len([t for t in by_epic.get(f.epic_id, []) if not t.archived]),
+            "open_questions": bool(f.questions.strip()),
+            "in_sections": [s.id for s in i.sections if needle in (s.content or "").lower()],
+        })
+    return rows

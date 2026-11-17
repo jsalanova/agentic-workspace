@@ -156,12 +156,12 @@ export default function App() {
     setActiveTerm(id);
   };
   // Initiative sessions are not registered on the host: no reopen, the drafts live in the database.
-  const openInitiativeTerminal = (initiative, forceNew = false) => {
+  const openInitiativeTerminal = (initiative, forceNew = false, focus = "") => {
     const existing = terms.find((t) => t.initiativeId === initiative.id);
     setDockOpen(true);
-    if (existing && !forceNew) return setActiveTerm(existing.id);
+    if (existing && !forceNew && !focus) return setActiveTerm(existing.id);
     const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
-    setTerms((ts) => [...ts, { id, initiativeId: initiative.id, mode: "initiative", title: initiative.name }]);
+    setTerms((ts) => [...ts, { id, initiativeId: initiative.id, mode: "initiative", ...(focus ? { focus } : {}), title: `${initiative.name}${focus ? " — import" : ""}` }]);
     setActiveTerm(id);
   };
   // Reopen an ended session from the task's history (or just show it if its tmux session is still alive).

@@ -155,3 +155,61 @@ class VersionOut(BaseModel):
 
 class InitiativeContext(BaseModel):
     combined: str
+
+
+class SourceIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    content: Optional[str] = Field(None, description="Plain text or Markdown of the document.")
+    pdf_base64: Optional[str] = Field(None, description="A PDF, base64-encoded; its text is extracted.")
+
+
+class SourceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    initiative_id: int
+    name: str
+    size: int = 0
+    created_at: datetime
+
+
+class SourceDetail(SourceOut):
+    content: str
+
+
+FeatureStatus = Literal["PROPOSED", "ACCEPTED", "DEFERRED", "REJECTED"]
+
+
+class FeatureCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    description: str = ""
+    value: str = ""
+    criteria: str = ""
+    questions: str = ""
+    source_id: Optional[int] = None
+
+
+class FeatureUpdate(BaseModel):
+    title: Optional[str] = Field(None, min_length=1, max_length=200)
+    description: Optional[str] = None
+    value: Optional[str] = None
+    criteria: Optional[str] = None
+    questions: Optional[str] = None
+    status: Optional[FeatureStatus] = None
+
+
+class FeatureOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    initiative_id: int
+    source_id: Optional[int]
+    epic_id: Optional[int]
+    title: str
+    description: str
+    value: str
+    criteria: str
+    questions: str
+    status: str
+    created_at: datetime
+    updated_at: datetime

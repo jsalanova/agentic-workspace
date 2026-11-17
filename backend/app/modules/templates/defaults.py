@@ -56,10 +56,13 @@ One or more scenarios:
 }
 
 
+# sha256 of earlier seeded bodies; an untouched copy is upgraded to the current one by seed_defaults
+LEGACY_INITIATIVE_HASHES = ["e014ec2bc5a2c1db0e6e9c5e2be415085d0e3bdc54ddd4252b2ac19c6b11eb56"]
+
 INITIATIVE_DOC = {
     "name": "Initiative overview",
     "kind": "initiative",
-    "description": "Overview document for product and tech leads: idea, problem, scope, metrics, plan, discovery, delivery, tuning and status.",
+    "description": "Overview document for product and tech leads: one section per initiative stage (Prep, Discovery, Plan, Ship, Tune) plus problem, scope, metrics, risks and status.",
     "body": """# Initiative overview
 
 ## Summary
@@ -83,17 +86,22 @@ Criteria table: # / Criteria / Definition / Pass threshold / How to measure / Bl
 ## Team & Responsibilities
 Product and tech initiative leads, involved teams, designers, stakeholders. Table: Role / Person / Responsibility.
 
-## Timeline & Milestones
-Phases with dates and dependencies between them. A Mermaid gantt can go here.
+## Prep
+Impact data (signal / value table), responsible people (role / person) and Slack channel.
+Prep checklist (mark each Done / Ongoing / Pending): problem described with data; workshop completed and scope summarised; design started; tech lead assigned; feasibility check completed; topic planned within the cycle.
 
 ## Discovery
-Findings, problem statements, proposed solution, decisions taken (and why), what was explicitly removed and open questions.
+Discovery checklist: design finalised and reviewed; topic decomposed and in Jira; dev team has no open blocking questions; involved teams informed; delivery plan on roadmap; Ship and Tune scope defined; dashboard checked or requested; Ship due date set.
+Then findings, problem statements (P1, P2...), proposed solution, decisions taken (and why), what was explicitly removed and open questions.
 
-## Delivery Plan
-Phase / Owner / Action / Outcome. Split by area (business scope, search, storefront, validation, pre-release...).
+## Plan
+Delivery plan: Phase / Owner / Action / Outcome, split by area (business scope, search, storefront, validation, pre-release...). Phases with dates and dependencies between them; a Mermaid gantt fits here.
 
-## Rollout & Tuning
-A/B test or gradual rollout, feature flags, rollback and post-release checks, and the tuning plan.
+## Ship
+What is released and how: rollout or A/B test, feature flags, release checklist, due date, rollback plan and post-release checks.
+
+## Tune
+After release: metrics to watch against their targets and guardrails, tuning actions, learnings and the decision (keep, iterate or roll back).
 
 ## Risks & Dependencies
 What could block or derail it, with mitigation and owner.

@@ -18,3 +18,22 @@ def test_seed_only_on_empty_library(client):
         service.seed_defaults(db)
     names = [x["name"] for x in client.get("/api/templates").json()]
     assert names == ["Initiative overview", "Jira ticket"]
+
+
+def test_seed_upgrades_only_an_untouched_legacy_initiative_template(client):
+    import hashlib
+    from app.modules.templates import defaults
+    from app.modules.templates.models import TaskTemplate
+    with SessionLocal() as db:
+        service.seed_defaults(db)
+        t = db.query(TaskTemplate).filter_by(name="Initiative overview").one()
+        assert "## Ship" in t.body and "## Tune" in t.body
+        t.body = "# Old\n\n## Rollout & Tuning\nx"
+        defaults.LEGACY_INITIATIVE_HASHES.append(hashlib.sha256(t.body.encode()).hexdigest())
+        db.commit()
+        service.seed_defaults(db)
+        assert "## Ship" in db.query(TaskTemplate).filter_by(name="Initiative overview").one().body
+        t.body = "# My own version"
+        db.commit()
+        service.seed_defaults(db)
+        assert db.query(TaskTemplate).filter_by(name="Initiative overview").one().body == "# My own version"

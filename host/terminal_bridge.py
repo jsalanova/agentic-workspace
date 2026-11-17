@@ -251,6 +251,16 @@ TEMPLATE_PROMPT = (
 )
 
 
+IMPORT_PROMPT = (
+    "The human brought an existing document to import: source #{source}. Start by reading it with `aw initiative source {source}`, then "
+    "`aw initiative context` and `aw initiative sections`. Map its content to the document sections: for each section the source covers, "
+    "draft it with `aw initiative draft <id>`, rewriting for the overview audience (keep the facts, drop noise, no invented data). "
+    "If the source proposes or lists features (a backlog from the PAL, a list of ideas), first run `aw feature list`, then register each one that is not there yet with `aw feature add 'title' -d 'description' -v 'value' -c 'acceptance criteria' -q 'open questions' --source {source}` (one per feature, faithful to the source, do not invent criteria: leave them empty and ask). They stay PROPOSED until the human decides. Where the source has information no section fits, say so and propose a new section or ask. Where the source is silent, leave the "
+    "section alone and list those gaps at the end, with the questions that would fill them. Do it in one pass without asking first, "
+    "then summarise which sections have drafts awaiting approval."
+)
+
+
 def bootstrap_prompt(task_id: int, title: str, mode: str = "executor", focus: str = "") -> str:  # task_id: initiative id in initiative mode
     """Re-read from host/prompts/<mode>.md on every session: editing the prompt does not require restarting the bridge."""
     text = (PROMPTS_DIR / f"{mode}.md").read_text(encoding="utf-8")
@@ -258,6 +268,8 @@ def bootstrap_prompt(task_id: int, title: str, mode: str = "executor", focus: st
     kb = PROMPTS_DIR / "_knowledge.md"
     if kb.exists():
         prompt = f"{prompt} {' '.join(kb.read_text(encoding='utf-8').split())}"
+    if mode == "initiative" and focus:
+        return f"{prompt} {IMPORT_PROMPT.format(source=focus.split('-', 1)[1])}"
     if focus == "template":
         return f"{prompt} {TEMPLATE_PROMPT}"
     return f"{prompt} {FOCUS_PROMPT.format(doc=focus)}" if focus else prompt
@@ -642,7 +654,9 @@ async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(
         return await fail(f"Unknown mode: {mode}")
     if cli not in CLIS:
         return await fail(f"Unknown CLI: {cli}")
-    if focus and (mode != "planner" or not DOC_RE.match(focus)):
+    if focus and mode == "initiative" and not re.fullmatch(r"source-\d+", focus):
+        return await fail("Invalid focus source")
+    if focus and mode != "initiative" and (mode != "planner" or not DOC_RE.match(focus)):
         return await fail("Invalid focus document")
     name = SESSION_PREFIX + session
     exists = tmux_has(name)
