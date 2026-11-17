@@ -628,7 +628,7 @@ textarea.input.export-box { width: 100%; min-height: 520px; font: 12px/1.5 ui-mo
 
 .fade-bottom { -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent); mask-image: linear-gradient(to bottom, #000 70%, transparent); }
 
-.cal-head { margin-bottom: 10px; gap: 6px; justify-content: flex-start; }
+.cal-head { margin-bottom: 10px; gap: 6px; justify-content: center; }
 .cal-title { min-width: 130px; text-align: center; text-transform: capitalize; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .cal-wd { color: var(--subtle); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; padding: 4px 6px; }
