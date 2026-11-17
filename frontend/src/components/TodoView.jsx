@@ -72,7 +72,14 @@ function occurrences(r, from, to) {
   return out;
 }
 
-function Calendar({ list, now, selected, onSelect, renderItem }) {
+const PALETTE = ["var(--foam)", "var(--gold)", "var(--rose)", "var(--pine)", "var(--text)"];
+
+function Calendar({ list, projects, now, selected, onSelect, renderItem }) {
+  const colorOf = (r) => {
+    const i = projects.findIndex((p) => p.id === r.project_id);
+    return i < 0 ? "var(--iris)" : PALETTE[i % PALETTE.length];
+  };
+  const chipColor = (o) => (!o.projected && o.at <= now ? "var(--love)" : colorOf(o.r));
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const lead = (month.getDay() + 6) % 7; // Monday first
   const start = new Date(month.getFullYear(), month.getMonth(), 1 - lead);
@@ -94,7 +101,7 @@ function Calendar({ list, now, selected, onSelect, renderItem }) {
         <button className="btn small" onClick={() => shift(-1)} aria-label="Previous month">‹</button>
         <b className="cal-title">{month.toLocaleString([], { month: "long", year: "numeric" })}</b>
         <button className="btn small" onClick={() => shift(1)} aria-label="Next month">›</button>
-        <button className="btn small" style={{ marginLeft: "auto" }}
+        <button className="btn small"
           onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); onSelect(dayKey(d)); }}>Today</button>
       </div>
       <div className="cal-grid">
@@ -109,21 +116,29 @@ function Calendar({ list, now, selected, onSelect, renderItem }) {
               <span className="cal-num">{d.getDate()}</span>
               {items.length > 0 && <span className={`cal-count ${overdue ? "over" : real.length ? "" : "proj"}`}>{items.length}</span>}
               {items.slice(0, 2).map((o, i) => (
-                <span key={i} className={`cal-chip ${o.projected ? "proj" : o.at <= now ? "over" : ""}`}>{o.r.title}</span>
+                <span key={i} className={`cal-chip ${o.projected ? "proj" : ""}`} style={{ "--c": chipColor(o) }}>{o.r.title}</span>
               ))}
               {items.length > 2 && <span className="cal-more">+{items.length - 2}</span>}
             </button>
           );
         })}
       </div>
+      <div className="cal-legend">
+        {projects.filter((p) => list.some((r) => !r.done && r.project_id === p.id)).map((p) => (
+          <span key={p.id}><i style={{ background: PALETTE[projects.indexOf(p) % PALETTE.length] }} />{p.name}</span>
+        ))}
+        <span><i style={{ background: "var(--iris)" }} />No project</span>
+        <span><i style={{ background: "var(--love)" }} />Overdue</span>
+        <span><i className="proj" />Projected</span>
+      </div>
       {selDate && (
         <div className="todo-section" style={{ marginTop: 18 }}>
           <h4>{selDate.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })} <span className="muted">{sel.length}</span></h4>
           {!sel.length && <p className="muted">Nothing due. Use “New reminder” to add one on this day.</p>}
           {sel.map((o, i) => o.projected
-            ? <div key={`${o.r.id}-${i}`} className="todo-item proj"><span className="muted">↻</span><span className="todo-title">{o.r.title}</span>
+            ? <div key={`${o.r.id}-${i}`} className="todo-item proj" style={{ "--c": colorOf(o.r) }}><span className="muted">↻</span><span className="todo-title">{o.r.title}</span>
                 <span className="muted">{o.at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · {o.r.repeat} (projected)</span></div>
-            : renderItem(o.r, o.at <= now))}
+            : <div key={o.r.id} className="cal-row" style={{ "--c": chipColor(o) }}>{renderItem(o.r, o.at <= now)}</div>)}
         </div>
       )}
     </div>
@@ -238,7 +253,7 @@ export default function TodoView({ projects, version, onError, onChange }) {
       <div className="todo-layout">
         <div className="todo-list">
           {!loaded && [0, 1, 2].map((i) => <span key={i} className="skeleton" style={{ height: 52, display: "block", marginBottom: 8 }} />)}
-          {view === "calendar" && <Calendar list={list} now={now} selected={selected} onSelect={setSelected} renderItem={(r, over) => item(r, over)} />}
+          {view === "calendar" && <Calendar list={list} projects={projects} now={now} selected={selected} onSelect={setSelected} renderItem={(r, over) => item(r, over)} />}
           {view === "list" && <>
           {section("Overdue", groups.overdue, true)}
           {section("Today", groups.today)}
