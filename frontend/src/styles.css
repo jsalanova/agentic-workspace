@@ -528,7 +528,7 @@ body::before {
 
 /* Todo */
 .todo-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; margin-top: 18px; }
-.todo-stats { display: flex; gap: 6px; }
+.todo-stats { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .todo-new h4 { margin: 0 0 12px; color: var(--subtle); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
 .todo-new { position: sticky; top: 0; order: 2; padding: 16px; background: var(--surface); border: 1px solid var(--hl-med); border-radius: 10px; }
 .todo-form { display: flex; flex-direction: column; gap: 12px; }
@@ -600,16 +600,13 @@ body::before {
 .diff-add { background: rgba(156, 207, 216, .16); }
 .diff-del { background: rgba(235, 111, 146, .16); text-decoration: line-through; opacity: .8; }
 .draft-preview { max-height: 420px; overflow: auto; padding: 4px 8px; }
-.seg { display: inline-flex; gap: 2px; }
-.seg button { background: none; border: 1px solid var(--hl-med); color: var(--subtle); padding: 3px 10px; font-size: 12px; cursor: pointer; border-radius: 6px; }
-.seg button.on { background: var(--hl-med); color: var(--text); }
 .sec-history { margin-top: 12px; }
 .sec-history summary { cursor: pointer; color: var(--subtle); font-size: 12px; }
 .sec-version { border-top: 1px solid var(--hl-low); padding: 8px 0; }
 .sec-version-text { max-height: 160px; overflow: auto; white-space: pre-wrap; font-size: 12px; margin: 6px 0 0; color: var(--subtle); }
 
 .gap-row { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--hl-low); font-size: 13px; }
-.export-box { width: 100%; min-height: 420px; font: 12px/1.5 ui-monospace, monospace; resize: vertical; }
+textarea.input.export-box { width: 100%; min-height: 520px; font: 12px/1.5 ui-monospace, monospace; resize: vertical; }
 .mermaid-box { overflow-x: auto; padding: 8px 0; }
 .mermaid-box svg { max-width: 100%; height: auto; }
 .mermaid-err { color: var(--love); white-space: pre-wrap; }
@@ -650,3 +647,5 @@ body::before {
 .cal-more { font-size: 11px; color: var(--subtle); }
 .todo-item.proj { opacity: .65; border-style: dashed; }
 @media (max-width: 700px) { .cal-chip { display: none; } .cal-day { min-height: 56px; } }
+.preview-page thead:not(:has(th:not(:empty))) { display: none; }
+.cal-day { font: inherit; }
