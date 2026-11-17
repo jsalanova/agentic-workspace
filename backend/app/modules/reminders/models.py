@@ -19,5 +19,6 @@ class Reminder(Base):
     repeat: Mapped[str] = mapped_column(String(10), default="none")  # none | daily | weekly | monthly
     done: Mapped[bool] = mapped_column(Boolean, default=False)
     notified_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_done_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)  # last time a recurring one was ticked
     project_id: Mapped[Optional[int]] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

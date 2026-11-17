@@ -27,7 +27,8 @@ def test_done_and_recurring(client):
 
     rec = client.post("/api/reminders", json={"title": "daily", "repeat": "daily", "due_at": _iso(timedelta(days=-3))}).json()
     out = client.post(f"/api/reminders/{rec['id']}/done").json()
-    assert out["done"] is False and out["notified_at"] is None
+    assert out["done"] is False and out["notified_at"] is None and out["last_done_at"]
+    assert one["last_done_at"] is None
     assert datetime.fromisoformat(out["due_at"].replace("Z", "+00:00")) > datetime.now(timezone.utc)
 
 

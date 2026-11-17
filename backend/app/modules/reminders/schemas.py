@@ -35,9 +35,10 @@ class ReminderOut(BaseModel):
     repeat: str
     done: bool
     notified_at: Optional[datetime]
+    last_done_at: Optional[datetime] = None
     project_id: Optional[int]
     created_at: datetime
 
-    @field_serializer("due_at", "notified_at", "created_at")
+    @field_serializer("due_at", "notified_at", "created_at", "last_done_at")
     def _z(self, v):
         return v.isoformat() + "Z" if v else None

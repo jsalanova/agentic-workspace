@@ -77,6 +77,7 @@ def set_done(db: Session, rid: int, done: bool) -> Reminder:
     r = get_reminder(db, rid)
     if done and r.repeat != "none" and r.due_at:
         r.due_at, r.notified_at = _next_due(r), None  # recurring: it comes back at the next occurrence
+        r.last_done_at = datetime.now(timezone.utc).replace(tzinfo=None)
     else:
         r.done = done
     db.commit()

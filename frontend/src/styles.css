@@ -626,3 +626,7 @@ body::before {
 .cov-no { color: var(--love); }
 
 .preview-page { max-width: 900px; margin: 0 auto; padding: 24px 32px; background: var(--surface); border: 1px solid var(--hl-med); border-radius: 10px; }
+
+.due-ok { color: var(--foam); }
+
+.fade-bottom { -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent); mask-image: linear-gradient(to bottom, #000 70%, transparent); }
