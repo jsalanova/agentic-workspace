@@ -774,6 +774,11 @@ async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(
             cli_session = cli_session or str(uuid.uuid4())
             for p in extra:
                 argv += ["--add-dir", p]
+            if mode in ("executor", "reviewer"):
+                # screenshots from `aw shot` live here; the agent must be able to open them
+                shots = Path(HOST_DIR) / ".ui-shots"
+                shots.mkdir(exist_ok=True)
+                argv += ["--add-dir", str(shots)]
             if model:
                 argv += [f"--model={model}"]
             if cli == "copilot":

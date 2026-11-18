@@ -8,7 +8,10 @@ import argparse
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -16,10 +19,11 @@ import urllib.request
 API = os.environ.get("WORKSPACE_API", "http://127.0.0.1:8000").rstrip("/")
 PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
 READ = {"context", "board", "next", "show", "skills", "skill", "doc", "search", "guide", "kb", "status", "diff"}
+UI = {"shot", "ui-check", "doctor-ui"}
 # Commands allowed per mode (WORKSPACE_MODE); executor and unknown modes: all of them.
 MODE_COMMANDS = {
     "planner": READ | {"add", "edit", "note", "describe"},
-    "reviewer": READ | {"add", "edit", "note", "verify"},
+    "reviewer": READ | UI | {"add", "edit", "note", "verify"},
     "researcher": READ | {"note"},
     "initiative": {"initiative", "feature", "search", "guide", "kb"},
 }
@@ -125,6 +129,73 @@ def cmd_context(_):
     print(call("GET", f"/api/tasks/{task_id()}/context")["combined"])
     print(COMMIT_RULE)
     skills_hint(f"/api/tasks/{task_id()}/skills")
+
+
+UI_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "ui")
+
+
+def ui_env():
+    return {**os.environ, "IMPECCABLE_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1"}
+
+
+def need_ui_deps():
+    if not shutil.which("node"):
+        die("node is not installed on the host (aw doctor-ui).")
+    if not os.path.isdir(os.path.join(UI_DIR, "node_modules")):
+        die(f"UI tooling not installed: run `npm install` in {UI_DIR} (aw doctor-ui).")
+
+
+def cmd_shot(a):
+    need_ui_deps()
+    tid = os.environ.get("WORKSPACE_TASK_ID", "x")
+    out = a.out or os.path.join(UI_DIR, "..", ".ui-shots", tid, f"shot-{time.strftime('%H%M%S')}.png")
+    cmd = ["node", os.path.join(UI_DIR, "ui_shot.js"), a.url, "--viewport", a.viewport, "--wait", str(a.wait),
+           "--out", os.path.abspath(out)]
+    if a.full:
+        cmd.append("--full")
+    if a.dark:
+        cmd.append("--dark")
+    if a.selector:
+        cmd += ["--selector", a.selector]
+    r = subprocess.run(cmd, capture_output=True, text=True, env=ui_env())
+    if r.returncode:
+        die((r.stderr or r.stdout).strip() or "screenshot failed")
+    print(r.stdout.strip())
+    print("\nOpen the PNG with your image/file viewer to look at it; then edit, and shoot again to compare.")
+
+
+def cmd_ui_check(a):
+    need_ui_deps()
+    cmd = [os.path.join(UI_DIR, "node_modules", ".bin", "impeccable"), "detect", a.target]
+    if a.viewport:
+        cmd += ["--viewport", a.viewport]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, env=ui_env(), timeout=60)
+    except subprocess.TimeoutExpired:
+        die("the scan timed out (pages with open connections/polling never go idle). Scan the source folder instead: "
+            "`aw ui-check <path to the frontend src>`.")
+    print((r.stdout + r.stderr).strip() or "No anti-patterns found.")
+    if r.returncode == 1:
+        sys.exit(1)
+
+
+def cmd_doctor_ui(_):
+    ok = True
+    for name, good, hint in [
+        ("node", bool(shutil.which("node")), "install node"),
+        ("deps (host/ui/node_modules)", os.path.isdir(os.path.join(UI_DIR, "node_modules")), f"npm install in {UI_DIR}"),
+        ("Chrome/Edge", any(os.path.exists(p) for p in (
+            os.environ.get("CHROME_PATH", ""), "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")) , "install Chrome or set CHROME_PATH"),
+    ]:
+        print(f"{'OK  ' if good else 'FAIL'} {name}" + ("" if good else f"  -> {hint}"))
+        ok &= good
+    if ok:
+        r = subprocess.run(["node", os.path.join(UI_DIR, "ui_shot.js"), "data:text/html,x"], capture_output=True, text=True)
+        selftest = "local URLs" in r.stderr  # data: URLs are rejected by design, which proves the script loads
+        print(f"{'OK  ' if selftest else 'FAIL'} ui_shot.js loads")
+        ok &= selftest
+    sys.exit(0 if ok else 1)
 
 
 def cmd_skills(_):
@@ -500,6 +571,16 @@ def main():
     sp.add_argument("-c", "--criteria", default="", help="acceptance criteria / success measure")
     sp.add_argument("-q", "--questions", default="", help="open questions")
     sp.add_argument("--source", type=int, help="id of the source document it comes from")
+    sp = add("shot", cmd_shot, "screenshot of a local page (PNG) to review its UI", ("url", {}))
+    sp.add_argument("--viewport", default="desktop", help="desktop | tablet | mobile | WxH")
+    sp.add_argument("--full", action="store_true", help="full page")
+    sp.add_argument("--dark", action="store_true", help="prefers-color-scheme: dark")
+    sp.add_argument("--selector", help="screenshot only this CSS selector")
+    sp.add_argument("--wait", type=int, default=800, help="ms to wait after load")
+    sp.add_argument("--out", help="output PNG path")
+    sp = add("ui-check", cmd_ui_check, "Impeccable detector: UI anti-patterns of a folder/file/local URL", ("target", {}))
+    sp.add_argument("--viewport", help="WxH for URL scans")
+    add("doctor-ui", cmd_doctor_ui, "check the UI tooling (node, Chrome, deps)")
     add("note", cmd_note, "add a note to the subtask", tid, ("text", {}))
     add("status", cmd_status, "git status of the task's repos")
     add("branch", cmd_branch, "create/activate the task branch (before editing)")

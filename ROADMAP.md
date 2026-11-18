@@ -105,3 +105,8 @@ Ideas de futuro: ver «Backlog de ideas» al final.
 - Tests E2E (Playwright) y job de CLS/regresión visual.
 
 Orden recomendado: 1) validación real, 2) tarea↔sesión↔coste + drawer con verify/notas/diff, 3) worktrees + PR automática, 4) indexar ADRs/convenciones, 5) `⌘K`.
+
+### Visión de UI para agentes — hecho
+- `aw shot <url>` (puppeteer-core + Chrome del Mac, solo URLs locales; viewport, `--full`, `--dark`, `--selector`) guarda un PNG en `host/.ui-shots/<tarea>/` (gitignored) y el agente lo abre por ruta; el bridge añade ese directorio con `--add-dir` en Executor y Reviewer.
+- `aw ui-check <carpeta|url>` envuelve `impeccable detect` (62 reglas deterministas, sin LLM, telemetría desactivada); en URLs con polling puede dar timeout: escanear la carpeta fuente. `aw doctor-ui` comprueba node, Chrome y dependencias. Dependencias en `host/ui` (`npm install`).
+- Skills en la BD: `aw-ui-review` (bucle antes/después, máx. 3 iteraciones, nota con `aw note`) e `impeccable` (importada de `plugin/skills/impeccable`, Apache-2.0). No usar su modo `live` ni `impeccable install/update`.
