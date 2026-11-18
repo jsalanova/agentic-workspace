@@ -654,3 +654,21 @@ textarea.input.export-box { width: 100%; min-height: 520px; font: 12px/1.5 ui-mo
 .cal-legend i.proj { border: 1px dashed var(--subtle); }
 .cal-row .todo-item { border-left: 3px solid var(--c); }
 .todo-item.proj { border-left: 3px dashed var(--c, var(--hl-med)); }
+
+/* Review fixes: small screens, badges, contrast */
+@media (max-width: 768px) {
+  .app { grid-template-columns: 64px 1fr !important; }
+  .app > .sidebar { grid-column: 1; grid-row: 1; }
+  .app > .main { grid-column: 2; grid-row: 1; min-width: 0; }
+  .sidebar:not(.collapsed) { position: fixed; inset: 0 auto 0 0; width: 260px; z-index: 60; box-shadow: 8px 0 32px rgba(0, 0, 0, .5); }
+}
+.main { min-width: 0; }
+.badge { white-space: nowrap; }
+.service-card .badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.continue-row { mask-image: linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 28px), transparent 100%); }
+.nav-section, .nav-label { color: var(--subtle); }
+select.input, input[type="date"].input, input[type="datetime-local"].input { color-scheme: dark; background: var(--base); border: 1px solid var(--hl-med); border-radius: 8px; }
+:root[data-theme="dawn"] select.input, :root[data-theme="dawn"] input[type="date"].input { color-scheme: light; }
+.todo-item .btn.danger { opacity: .5; }
+.todo-item:hover .btn.danger, .todo-item .btn.danger:focus-visible { opacity: 1; }
+@media (max-width: 768px) { .todo-item { flex-wrap: wrap; } .todo-item > :nth-child(2) { flex: 1 1 140px; min-width: 0; } }

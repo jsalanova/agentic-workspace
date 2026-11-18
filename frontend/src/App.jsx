@@ -179,7 +179,10 @@ export default function App() {
     if (activeTerm === id) setActiveTerm(rest.length ? rest[rest.length - 1].id : null);
   };
   const setHeight = (h) => { setDockHeight(h); localStorage.setItem("dockHeight", String(h)); };
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("sidebar") === "collapsed");
+  const [collapsed, setCollapsed] = useState(() => {
+    const saved = localStorage.getItem("sidebar");
+    return saved ? saved === "collapsed" : window.innerWidth < 768;
+  });
   useEffect(() => { localStorage.setItem("sidebar", collapsed ? "collapsed" : "expanded"); }, [collapsed]);
 
   // Circular reveal from the toggle via the View Transitions API; plain switch as fallback.
