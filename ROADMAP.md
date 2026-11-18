@@ -110,3 +110,7 @@ Orden recomendado: 1) validación real, 2) tarea↔sesión↔coste + drawer con 
 - `aw shot <url>` (puppeteer-core + Chrome del Mac, solo URLs locales; viewport, `--full`, `--dark`, `--selector`) guarda un PNG en `host/.ui-shots/<tarea>/` (gitignored) y el agente lo abre por ruta; el bridge añade ese directorio con `--add-dir` en Executor y Reviewer.
 - `aw ui-check <carpeta|url>` envuelve `impeccable detect` (62 reglas deterministas, sin LLM, telemetría desactivada); en URLs con polling puede dar timeout: escanear la carpeta fuente. `aw doctor-ui` comprueba node, Chrome y dependencias. Dependencias en `host/ui` (`npm install`).
 - Skills en la BD: `aw-ui-review` (bucle antes/después, máx. 3 iteraciones, nota con `aw note`) e `impeccable` (importada de `plugin/skills/impeccable`, Apache-2.0). No usar su modo `live` ni `impeccable install/update`.
+
+### Code review con revisores «goldfish» — hecho
+- Patrón tomado de google/elephant-goldfish-model (Apache-2.0; ese repo revisa documentos de diseño, no diffs): skill `aw-code-review-goldfish` (en la BD) con revisores de contexto limpio por lente (correctness, security, tests, spec, design; máx. 5, una instancia cada uno), síntesis con severidad (Blocker/Major/Nit), evidencia `file:line` obligatoria, verificación del Elephant antes de reportar, tope de 10 hallazgos e informe vía `aw doc write review-<tema>`.
+- Cada subagente gasta créditos. Pendiente: probarla con una tarea real y ajustar lentes según el output.
