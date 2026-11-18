@@ -35,7 +35,7 @@ def _git_call(fn, *args, **kwargs):
 
 def _ensure_dir(repo: Repo) -> None:
     if not os.path.isdir(repo.path) or not git.is_repo(repo.path):
-        raise Conflict("Repo '{}' is not available at {} (is it mounted in docker-compose.yml?)".format(
+        raise Conflict("Repo '{}' is not available at {} (is it inside WORKSPACE_REPOS_HOST (.env)?)".format(
             repo.name, repo.path))
 
 

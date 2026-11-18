@@ -114,3 +114,7 @@ Orden recomendado: 1) validación real, 2) tarea↔sesión↔coste + drawer con 
 ### Code review con revisores «goldfish» — hecho
 - Patrón tomado de google/elephant-goldfish-model (Apache-2.0; ese repo revisa documentos de diseño, no diffs): skill `aw-code-review-goldfish` (en la BD) con revisores de contexto limpio por lente (correctness, security, tests, spec, design; máx. 5, una instancia cada uno), síntesis con severidad (Blocker/Major/Nit), evidencia `file:line` obligatoria, verificación del Elephant antes de reportar, tope de 10 hallazgos e informe vía `aw doc write review-<tema>`.
 - Cada subagente gasta créditos. Pendiente: probarla con una tarea real y ajustar lentes según el output.
+
+### Repos sin tocar docker-compose — hecho
+- `docker-compose.yml` monta `${WORKSPACE_REPOS_HOST}` (en `.env`, ver `.env.example`) en `/repos`; el bridge traduce rutas con esa variable. Los repos se añaden desde `#/repos` (Discover/ruta/clone). Las rutas registradas antes se migraron (`/repos/<alias>` → `/repos/<carpeta>/...`); tras cambiar `.env`, `docker compose up -d` y `host/launchagent.sh restart`.
+- Siguiente fase posible: que git y `aw verify` corran en el host (vía bridge) y desaparezca el montaje.

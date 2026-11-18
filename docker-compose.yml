@@ -9,9 +9,8 @@ services:
       WORKSPACE_QDRANT_URL: http://qdrant:6333
     volumes:
       - workspace-data:/data
-      # Monorepo: mounted whole (needs its .git) and its folders are registered as repos.
-      - ~/Dev/my-org/monorepo:/repos/monorepo
-      # Standalone repo: - ~/Dev/otro-repo:/repos/otro-repo
+      # Folder with all your repos (WORKSPACE_REPOS_HOST in .env). Add repos from the Repositories page.
+      - ${WORKSPACE_REPOS_HOST:?Set WORKSPACE_REPOS_HOST in .env (see .env.example)}:/repos
     depends_on:
       - qdrant
     restart: unless-stopped

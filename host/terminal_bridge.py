@@ -51,14 +51,28 @@ SESSIONS: Dict[int, dict] = {}
 SESSION_IDS = itertools.count(1)
 
 
+def read_env_file() -> Dict[str, str]:
+    env = {}
+    f = ROOT / ".env"
+    if f.exists():
+        for line in f.read_text().splitlines():
+            k, sep, v = line.partition("=")
+            if sep and not k.strip().startswith("#"):
+                env[k.strip()] = v.strip().strip("\"'")
+    return env
+
+
 def load_mounts() -> List[Tuple[str, str]]:
-    """(container path, host path) pairs read from docker-compose.yml."""
+    """(container path, host path) pairs: the repos root from WORKSPACE_REPOS_HOST (.env) plus any extra
+    /repos/... mount still listed in docker-compose.yml (the most specific one wins)."""
     mounts = []
-    text = (ROOT / "docker-compose.yml").read_text()
-    for line in text.splitlines():
+    for line in (ROOT / "docker-compose.yml").read_text().splitlines():
         m = re.match(r"\s*-\s*(\S+):(/repos\S*?)(?::\w+)?\s*$", line)
-        if m and not line.lstrip().startswith("#"):
+        if m and not line.lstrip().startswith("#") and "${" not in m.group(1):
             mounts.append((m.group(2).rstrip("/"), os.path.expanduser(m.group(1))))
+    root = os.environ.get("WORKSPACE_REPOS_HOST") or read_env_file().get("WORKSPACE_REPOS_HOST")
+    if root:
+        mounts.append(("/repos", os.path.expanduser(root).rstrip("/")))
     return sorted(mounts, key=lambda p: -len(p[0]))
 
 
@@ -764,7 +778,7 @@ async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(
             host_paths = [to_host_path(r["path"]) for r in data["repos"]]
             missing = [r["name"] for r, p in zip(data["repos"], host_paths) if not p or not os.path.isdir(p)]
             if missing:
-                return await fail(f"Repos with no mount in docker-compose.yml or missing on the host: {', '.join(missing)}")
+                return await fail(f"Repos outside WORKSPACE_REPOS_HOST (.env) or missing on the host: {', '.join(missing)}")
             cwd, extra = host_paths[0], host_paths[1:]
         argv = [binary]
         if cli in ("copilot", "claude"):

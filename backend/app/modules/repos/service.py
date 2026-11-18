@@ -24,7 +24,7 @@ def resolve_path(raw: str) -> str:
     p = Path(raw)
     p = (p if p.is_absolute() else r / p).resolve()
     if p == r or r not in p.parents:
-        raise Conflict("Path must be a folder inside the repos root ({}). Mount it in docker-compose.yml.".format(r))
+        raise Conflict("Path must be a folder inside the repos root ({}). It must be inside WORKSPACE_REPOS_HOST (.env).".format(r))
     return str(p)
 
 

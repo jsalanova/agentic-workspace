@@ -42,15 +42,15 @@ export default function ReposView({ version, onError }) {
     <div className="page wide">
       <h2>Repositories</h2>
       <p className="muted">
-        Access is controlled from <code>docker-compose.yml</code>: each repo is mounted under <code>{data.root || "/repos"}</code>.
-        The path is relative to that folder; for a monorepo use <code>monorepo/my-service</code>.
+        Repos must live inside the folder set as <code>WORKSPACE_REPOS_HOST</code> in <code>.env</code> (mounted at <code>{data.root || "/repos"}</code>).
+        The path is relative to it, e.g. <code>my-org/monorepo/my-service</code>; the buttons below add the git repos found there.
       </p>
 
       <form className="panel" onSubmit={add}>
         <h4>Register repo</h4>
         <div className="row">
           <label className="field grow">Path (relative to {data.root || "/repos"})
-            <input className="input" value={form.path} onChange={set("path")} placeholder="monorepo/service-search" required />
+            <input className="input" value={form.path} onChange={set("path")} placeholder="my-org/monorepo/service-search" required />
           </label>
           <label className="field grow">Name
             <input className="input" value={form.name} onChange={set("name")} placeholder="service-search" />
