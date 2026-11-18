@@ -118,3 +118,6 @@ Orden recomendado: 1) validación real, 2) tarea↔sesión↔coste + drawer con 
 ### Repos sin tocar docker-compose — hecho
 - `docker-compose.yml` monta `${WORKSPACE_REPOS_HOST}` (en `.env`, ver `.env.example`) en `/repos`; el bridge traduce rutas con esa variable. Los repos se añaden desde `#/repos` (Discover/ruta/clone). Las rutas registradas antes se migraron (`/repos/<alias>` → `/repos/<carpeta>/...`); tras cambiar `.env`, `docker compose up -d` y `host/launchagent.sh restart`.
 - Siguiente fase posible: que git y `aw verify` corran en el host (vía bridge) y desaparezca el montaje.
+
+### Auto-archivado de tareas Done — hecho
+- `Task.done_at` se marca al pasar a DONE; al cargar el tablero de un proyecto, las tareas DONE de más de `WORKSPACE_AUTO_ARCHIVE_DONE_DAYS` (7; 0 lo desactiva) pasan a archivadas. Restaurar una tarea le da otra semana. El progreso de iniciativas sigue contando las archivadas que están DONE.

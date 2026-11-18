@@ -15,7 +15,7 @@ _NOT_NULLABLE = {"name", "summary", "stage", "ticket", "description"}
 
 
 def _progress(tasks: List[Task]) -> schemas.Progress:
-    live = [t for t in tasks if not t.archived]
+    live = [t for t in tasks if not t.archived or t.status == TaskStatus.DONE]  # auto-archived DONE tasks still count
     done = sum(1 for t in live if t.status == TaskStatus.DONE)
     return schemas.Progress(total=len(live), done=done, percent=round(100 * done / len(live)) if live else 0)
 
@@ -72,7 +72,7 @@ def initiative_detail(db: Session, i: Initiative) -> schemas.InitiativeDetail:
     projects: Dict[int, dict] = {}
     for tasks in by_epic.values():
         for t in tasks:
-            if t.archived:
+            if t.archived and t.status != TaskStatus.DONE:
                 continue
             p = projects.setdefault(t.project_id, {"id": t.project_id, "name": db.get(Project, t.project_id).name,
                                                    "tasks": 0, "done": 0})

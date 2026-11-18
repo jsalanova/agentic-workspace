@@ -29,3 +29,21 @@ def test_archive_task(client):
     assert [e["id"] for v in arch["columns"].values() for e in v] == [eid]
     client.patch("/api/tasks/{}/archive".format(eid), json={"archived": False})
     assert sum(len(v) for v in board()["columns"].values()) == 1 and board()["archived_count"] == 0
+
+
+def test_done_tasks_auto_archive_after_a_week(client):
+    from datetime import datetime, timedelta
+    from app.core.database import SessionLocal
+    from app.modules.kanban.models import Task
+    pid = mk_project(client, repo=mk_repo(client))
+    old, fresh = mk_task(client, pid, title="old"), mk_task(client, pid, title="fresh")
+    for t in (old, fresh):
+        assert client.patch("/api/tasks/{}/status".format(t), json={"status": "DONE"}).status_code == 200
+    with SessionLocal() as db:
+        db.get(Task, old).done_at = datetime.utcnow() - timedelta(days=8)
+        db.commit()
+    board = client.get("/api/projects/{}/board".format(pid)).json()
+    assert [t["id"] for t in board["columns"]["DONE"]] == [fresh] and board["archived_count"] == 1
+    # restoring an auto-archived task gives it a new week instead of archiving it again
+    client.patch("/api/tasks/{}/archive".format(old), json={"archived": False})
+    assert {t["id"] for t in client.get("/api/projects/{}/board".format(pid)).json()["columns"]["DONE"]} == {old, fresh}

@@ -1,11 +1,13 @@
 """Kanban business rules. Independent from FastAPI so it can be reused/tested alone."""
 import re
+from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.modules.kanban import schemas
 from app.modules.kanban.models import (
     Task,
@@ -207,6 +209,10 @@ def change_task_status(db: Session, task: Task, status: TaskStatus) -> Task:
         pending = [t.id for t in task.subtasks if t.status != SubtaskStatus.DONE]
         if pending:
             raise Conflict("Cannot close the task: subtasks not DONE: {}".format(pending))
+    if status == TaskStatus.DONE and task.status != TaskStatus.DONE:
+        task.done_at = datetime.utcnow()
+    elif status != TaskStatus.DONE:
+        task.done_at = None
     task.status = status
     db.commit()
     return task
@@ -214,8 +220,26 @@ def change_task_status(db: Session, task: Task, status: TaskStatus) -> Task:
 
 def set_task_archived(db: Session, task: Task, archived: bool) -> Task:
     task.archived = archived
+    if not archived and task.status == TaskStatus.DONE:
+        task.done_at = datetime.utcnow()  # restored: gets a fresh grace period instead of being archived again
     db.commit()
     return task
+
+
+def auto_archive_done(db: Session, project: Project) -> int:
+    """Archive the project's tasks that have been DONE for more than `auto_archive_done_days`."""
+    days = settings.auto_archive_done_days
+    if days <= 0:
+        return 0
+    limit = datetime.utcnow() - timedelta(days=days)
+    n = 0
+    for t in project.tasks:
+        if t.status == TaskStatus.DONE and not t.archived and (t.done_at or t.updated_at) < limit:
+            t.archived = True
+            n += 1
+    if n:
+        db.commit()
+    return n
 
 
 def build_task_board(project: Project, archived: bool = False) -> schemas.TaskBoard:

@@ -179,12 +179,13 @@ export default function ProjectView({ projectId, repos, version, onOpenTask, onO
         <ContextView kind="project" projectId={project.id} version={version} onError={onError} />
       ) : (
         <>
-          {showArchived && <div className="archived-banner">📦 Archived tasks — open one to restore it.</div>}
+          {showArchived && <div className="archived-banner">📦 Archived tasks (Done tasks arrive here after 7 days) — open one to restore it.</div>}
           <KanbanBoard emptyText={showArchived ? "No archived tasks" : "No tasks"} key={showArchived ? "archived" : "active"} columns={COLUMNS} data={board.columns}
             actions={<>
               <span className="segmented" role="tablist">
                 <button role="tab" aria-selected={!showArchived} className={!showArchived ? "on" : ""} onClick={() => setShowArchived(false)}>Active</button>
-                <button role="tab" aria-selected={showArchived} className={showArchived ? "on" : ""} onClick={() => setShowArchived(true)}>
+                <button role="tab" aria-selected={showArchived} className={showArchived ? "on" : ""} onClick={() => setShowArchived(true)}
+                  title="Tasks are archived automatically 7 days after reaching Done">
                   Archived{board.archived_count ? <span className="count">{board.archived_count}</span> : null}
                 </button>
               </span>{" "}

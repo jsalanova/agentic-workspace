@@ -116,7 +116,9 @@ def get_task_board(project_id: int, archived: bool = Query(False, description="S
                    db: Session = Depends(get_db)):
     """Tasks of the project grouped by status (TODO, IN_PROGRESS, DONE), highest priority first.
     Archived tasks are hidden unless `archived=true`."""
-    return service.build_task_board(_call(service.get_project, db, project_id), archived)
+    project = _call(service.get_project, db, project_id)
+    service.auto_archive_done(db, project)
+    return service.build_task_board(project, archived)
 
 
 @router.get("/projects/{project_id}/tasks", response_model=List[schemas.TaskOut], tags=["tasks"], summary="List tasks")

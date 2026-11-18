@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./data/workspace.db"
     repos_root: str = "./repos"
     command_timeout: int = 300
+    auto_archive_done_days: int = 7  # DONE tasks are archived after this many days; 0 disables
     qdrant_url: str = "http://localhost:6333"  # ":memory:" for tests
     embedder: str = "fastembed"  # or "hash" (tests/offline)
     embedding_model: str = "Qwen/Qwen3-Embedding-0.6B-Q"  # multilingual; English-only bge models fail on Spanish queries
