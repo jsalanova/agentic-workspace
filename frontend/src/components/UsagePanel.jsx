@@ -44,7 +44,15 @@ function Quota({ q }) {
   );
 }
 
-function AccountCard({ a, active }) {
+function ReadState({ st }) {
+  if (!st) return null;
+  if (st.state === "waiting") return <span className="muted">queued…</span>;
+  if (st.state === "reading") return <span className="muted">reading the plan…</span>;
+  if (st.state === "error") return <span className="due-over" title={st.error}>could not read: {st.error}</span>;
+  return <span className="due-ok">✓ updated</span>;
+}
+
+function AccountCard({ a, active, st, onActivate, canActivate }) {
   const top = (obj, n = 6) => Object.entries(obj).sort((x, y) => y[1] - x[1]).slice(0, n);
   return (
     <div className={`account-card ${a.sessions ? "" : "dim"}`}>
@@ -52,6 +60,8 @@ function AccountCard({ a, active }) {
         <span className="avatar">{a.account.slice(0, 1).toUpperCase()}</span>
         <strong>{a.account}</strong>
         {active && <span className="badge-active">active</span>}
+        {!active && canActivate && <button className="btn small" onClick={onActivate} title="New terminals will use this GitHub account (same as /user switch)">Make active</button>}
+        <ReadState st={st} />
         <span className="grow" />
         <span className="muted">{a.sessions} sessions · {a.requests} requests · {fmt(a.tokens)} tokens</span>
       </div>
@@ -75,20 +85,48 @@ export default function UsagePanel({ onError }) {
   const [busy, setBusy] = useState("");
   const [signedIn, setSignedIn] = useState(null); // accounts of the CLI (/user list); null until the bridge answers
 
+  const [job, setJob] = useState(null); // progress of the plan-credit reading per account (bridge, runs in the background)
   const load = () => api.usage().then(setData).catch((e) => onError(e.message));
+  const loadAccounts = () => fetch(`${BRIDGE_HTTP}/accounts`).then((r) => r.json()).then(setSignedIn).catch(() => setSignedIn({ accounts: [], active: null }));
+  const bridgeError = (e) => onError(e.message === "Failed to fetch" ? "The terminal bridge is not reachable" : e.message);
+  useEffect(() => { load(); loadAccounts(); }, []);
+
+  // While the bridge reads the accounts, poll its status and reload the figures as each one finishes.
+  const running = !!(job && job.running);
   useEffect(() => {
-    load();
-    fetch(`${BRIDGE_HTTP}/accounts`).then((r) => r.json()).then(setSignedIn).catch(() => setSignedIn({ accounts: [], active: null }));
-  }, []);
+    if (!running) return;
+    const t = setInterval(async () => {
+      try {
+        const j = await (await fetch(`${BRIDGE_HTTP}/usage/sync/status`)).json();
+        setJob((old) => {
+          const doneNow = (o) => Object.values(o?.accounts || {}).filter((a) => a.state === "ok" || a.state === "error").length;
+          if (doneNow(j) !== doneNow(old) || !j.running) load();
+          return j;
+        });
+        if (!j.running) { setBusy(""); loadAccounts(); }
+      } catch (e) { setBusy(""); setJob(null); bridgeError(e); }
+    }, 1500);
+    return () => clearInterval(t);
+  }, [running]);
 
   const refresh = async (others) => {
     setBusy(others ? "all" : "active"); onError("");
     try {
       const r = await fetch(`${BRIDGE_HTTP}/usage/sync${others ? "?others=true" : ""}`, { method: "POST" });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `Sync failed (${r.status})`);
-      await load();
-    } catch (e) { onError(e.message === "Failed to fetch" ? "The terminal bridge is not reachable" : e.message); }
-    setBusy("");
+      const j = await r.json();
+      await load(); // the session figures (read from the logs) are already stored: show them right away
+      if (j.job && j.job.running) setJob(j.job); else setBusy("");
+    } catch (e) { bridgeError(e); setBusy(""); }
+  };
+
+  const activate = async (login) => {
+    onError("");
+    try {
+      const r = await fetch(`${BRIDGE_HTTP}/accounts/active`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ login }) });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `Could not switch (${r.status})`);
+      setSignedIn(await r.json());
+    } catch (e) { bridgeError(e); }
   };
 
   if (!data || !signedIn) { // placeholders with the loaded layout's dimensions, so nothing shifts when data arrives
@@ -121,7 +159,7 @@ export default function UsagePanel({ onError }) {
           <Stat label="sessions" value={total.sessions} />
         </div>
         <span className="grow" />
-        <button className="btn small" onClick={() => refresh(false)} disabled={!!busy}>{busy === "active" ? "Reading…" : "↻ Refresh usage"}</button>
+        <button className="btn small" onClick={() => refresh(false)} disabled={!!busy}>{busy === "active" ? "Reading the plan…" : "↻ Refresh usage"}</button>
         {signedIn.accounts.length > 1 && (
           <button className="btn small" onClick={() => refresh(true)} disabled={!!busy}
             title="Briefly switches the Copilot CLI to each account (like /user) to read its plan, then switches back. New terminals opened meanwhile would use the other account.">
@@ -131,10 +169,12 @@ export default function UsagePanel({ onError }) {
       </div>
       <p className="muted" style={{ marginTop: 0 }}>
         Accounts are detected from the Copilot CLI (/user list). The plan quota comes from /usage; "Refresh" reads the active account,
-        "Read all" the others too. Per-session figures come from the CLI's logs (Claude sessions are not measured).
+        "Read all" the others too (about 10 s per account, in the background; each one updates as soon as it is read). "Make active" sets the
+        account new terminals use. Per-session figures come from the CLI's logs (Claude sessions are not measured).
       </p>
       {data && !rows.length && <p className="muted">No agent sessions yet.</p>}
-      {rows.map((a) => <AccountCard key={a.account} a={a} active={a.account === signedIn.active} />)}
+      {rows.map((a) => <AccountCard key={a.account} a={a} active={a.account === signedIn.active} st={job?.accounts?.[a.account]}
+        canActivate={signedIn.accounts.includes(a.account) && !running} onActivate={() => activate(a.account)} />)}
     </div>
   );
 }

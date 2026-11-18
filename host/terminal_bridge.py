@@ -375,16 +375,25 @@ def parse_copilot_models(screen: str) -> List[dict]:
     return out
 
 
-USER_ROW = re.compile(r"^\s*(❯)?\s*\d+\.\s+(\S+)\s+—")
+USER_ROW = re.compile(r"^\s*(❯)?\s*\d+\.\s+(\S+)\s+(?:—|\()")
 
 
-async def copilot_screen(binary: str, command: str, ready: str, account: Optional[str] = None) -> str:
-    """Runs a slash command in a throwaway Copilot session (no LLM call) and returns the screen once `ready` shows up.
+async def copilot_screen(binary: str, command: str, ready: str) -> str:
+    """Runs a slash command in a throwaway Copilot session (no LLM call) and returns the screen once `ready` shows up."""
+    out = await copilot_screens(binary, command, ready, [None])
+    if isinstance(out[None], Exception):
+        raise out[None]
+    return out[None]
 
-    With `account`, the CLI is switched to that GitHub account first and back afterwards. The switch is global
-    (it rewrites the CLI's active account), so the original account is verified and repaired at the end."""
+
+async def copilot_screens(binary: str, command: str, ready: str, logins: List[Optional[str]], on_done=None) -> dict:
+    """Like copilot_screen for several GitHub accounts using ONE throwaway session: the CLI is switched to each
+    account in turn (None = the active one) and back to the original at the end. The switch is global (it rewrites
+    the CLI's active account), so the original account is verified and repaired at the end.
+    Returns {login: screen | Exception}; `on_done(login, result)` is awaited as soon as each one is ready."""
     name, target = "probe-models", "=probe-models:"
     original = copilot_account()
+    results: dict = {}
     tmux_kill(name)
     create = ["start-server"]
     for opt in TMUX_SETUP:
@@ -411,6 +420,9 @@ async def copilot_screen(binary: str, command: str, ready: str, account: Optiona
         tmux_run("send-keys", "-t", target, "Enter")
 
     async def switch_to(login: str) -> None:
+        if ran:  # the previous command's screen (e.g. /usage) must be closed first
+            tmux_run("send-keys", "-t", target, "Escape")
+            await asyncio.sleep(0.6)
         await run("/user switch")
         if not await wait_for("Switch User:", 10):
             raise RuntimeError("Could not open the account picker")
@@ -429,22 +441,39 @@ async def copilot_screen(binary: str, command: str, ready: str, account: Optiona
             raise RuntimeError(f"Could not switch to {login}")
         await asyncio.sleep(1)
 
-    switched = False
+    switched, current, ran = False, original, False
     try:
         if not await wait_for("❯", 25):
             raise RuntimeError("Copilot did not start in time")
-        await asyncio.sleep(1.5)
+        await asyncio.sleep(1)
         if "remember this folder" in await screen():
             tmux_run("send-keys", "-t", target, "Enter")  # trust this folder for the probe only
             await asyncio.sleep(3)
-        if account and account != original:
-            switched = True
-            await switch_to(account)
-        await run(command)
-        if not await wait_for(ready, 15):
-            raise RuntimeError(f"Could not read the output of {command}")
-        await asyncio.sleep(0.7)
-        return await screen()
+        for login in logins:
+            try:
+                if login and login != current:
+                    switched = True
+                    await switch_to(login)
+                    current = login
+                if ran:  # wipe the previous account's output, or its numbers would be mistaken for this one's
+                    await run("/clear")
+                    await asyncio.sleep(1.5)
+                for attempt in range(2):  # the CLI sometimes swallows input right after a switch: retry once
+                    await run(command)
+                    if await wait_for(ready, 12):
+                        break
+                    tmux_run("send-keys", "-t", target, "Escape")
+                    await asyncio.sleep(1)
+                else:
+                    raise RuntimeError(f"Could not read the output of {command}")
+                ran = True
+                await asyncio.sleep(0.7)
+                results[login] = await screen()
+            except Exception as e:
+                results[login] = e
+            if on_done:
+                await on_done(login, results[login])
+        return results
     finally:
         if switched and original:
             try:
@@ -498,10 +527,11 @@ PLAN_RE = re.compile(r"([\d,]+)\s*/\s*([\d,]+)\s*AIC")
 
 def parse_copilot_plan(screen: str) -> Optional[dict]:
     """`5,700 / 20,000 AIC` on the /usage screen: credits used and the plan's limit for the active account."""
-    m = PLAN_RE.search(screen)
-    if not m:
+    found = PLAN_RE.findall(screen)  # the last one: older output may still be on screen above
+    if not found:
         return None
-    used, limit = int(m.group(1).replace(",", "")), int(m.group(2).replace(",", ""))
+    m = found[-1]
+    used, limit = int(m[0].replace(",", "")), int(m[1].replace(",", ""))
     return {"used": used, "limit": limit} if limit > 0 else None
 
 
@@ -531,16 +561,58 @@ def accounts():
     return copilot_accounts()
 
 
+QUOTA_JOB: dict = {"running": False, "accounts": {}, "started_at": None}
+
+
+async def store_quota(login: str, q: dict) -> dict:
+    live = (await asyncio.to_thread(live_quotas)).get(q["limit"])
+    if live and live["used"] > q["used"]:  # /usage can be stale; usage only grows within a month
+        q = {**q, "used": live["used"]}
+    async with httpx.AsyncClient(timeout=10) as client:
+        (await client.put(f"{API}/api/account-quota/{login}", json=q)).raise_for_status()
+    return q
+
+
+async def run_quota_job(binary: str, logins: List[str]) -> None:
+    """Reads /usage of each account in one probe session; each result is stored the moment it is ready."""
+    async def done(login, result):
+        st = QUOTA_JOB["accounts"][login]
+        try:
+            if isinstance(result, Exception):
+                raise result
+            q = parse_copilot_plan(result)
+            if not q:
+                raise RuntimeError("The plan credits were not on the /usage screen")
+            st.update(state="ok", used=(await store_quota(login, q))["used"], limit=q["limit"], error=None)
+        except Exception as e:
+            st.update(state="error", error=str(e) or type(e).__name__)
+        st["at"] = time.time()
+        st["current"] = False
+        nxt = next((l for l in logins if QUOTA_JOB["accounts"][l]["state"] == "waiting"), None)
+        if nxt:
+            QUOTA_JOB["accounts"][nxt].update(state="reading", current=True)
+    try:
+        QUOTA_JOB["accounts"][logins[0]].update(state="reading", current=True)
+        await copilot_screens(binary, "/usage", "AI Credits", logins, on_done=done)
+    except Exception as e:  # the probe itself failed: mark whatever is still pending
+        for l in logins:
+            st = QUOTA_JOB["accounts"][l]
+            if st["state"] in ("waiting", "reading"):
+                st.update(state="error", error=str(e) or type(e).__name__, current=False)
+    finally:
+        QUOTA_JOB["running"] = False
+
+
 @app.post("/usage/sync", dependencies=[Depends(check_origin)])
 async def sync_usage(others: bool = False):
-    """Reads the usage of every registered Copilot session from its log and stores it in the workspace."""
+    """Stores the usage of every registered Copilot session (read from its log, fast) and starts reading the plan
+    credits of the account(s) in the background: poll GET /usage/sync/status for the progress."""
     try:
         async with httpx.AsyncClient(timeout=10) as client:
             r = await client.get(f"{API}/api/terminal-sessions", params={"cli": "copilot"})
             r.raise_for_status()
-            records = r.json()
             usage = []
-            for rec in records:
+            for rec in r.json():
                 if UUID_RE.match(rec["cli_session"]):
                     u = await asyncio.to_thread(read_copilot_usage, rec["cli_session"])
                     if u:
@@ -549,23 +621,32 @@ async def sync_usage(others: bool = False):
             r.raise_for_status()
     except Exception as e:
         raise HTTPException(502, f"Could not sync the usage: {e}")
-    quotas, info = {}, copilot_accounts()
+    info = copilot_accounts()
     binary = shutil.which(CLIS["copilot"])
     wanted = sorted((a for a in info["accounts"] if a == info["active"] or others), key=lambda a: a != info["active"]) if info["active"] else []
-    if wanted and binary and TMUX:
-        async with httpx.AsyncClient(timeout=10) as client:
-            for login in wanted:  # the active account first: it needs no switching
-                try:
-                    q = parse_copilot_plan(await copilot_screen(binary, "/usage", "AI Credits", account=login))
-                    if q:
-                        live = (await asyncio.to_thread(live_quotas)).get(q["limit"])
-                        if live and live["used"] > q["used"]:  # /usage can be stale; usage only grows within a month
-                            q = {**q, "used": live["used"]}
-                        (await client.put(f"{API}/api/account-quota/{login}", json=q)).raise_for_status()
-                        quotas[login] = q
-                except Exception:
-                    pass  # the quota is a bonus; the per-session usage above is already stored
-    return {"sessions": len(usage), "active": info["active"], "quotas": quotas}
+    if wanted and binary and TMUX and not QUOTA_JOB["running"]:
+        QUOTA_JOB.update(running=True, started_at=time.time(),
+                         accounts={l: {"state": "waiting", "current": False, "error": None} for l in wanted})
+        asyncio.create_task(run_quota_job(binary, wanted))
+    return {"sessions": len(usage), "active": info["active"], "job": QUOTA_JOB}
+
+
+@app.get("/usage/sync/status", dependencies=[Depends(check_origin)])
+def sync_usage_status():
+    return QUOTA_JOB
+
+
+@app.post("/accounts/active", dependencies=[Depends(check_origin)])
+def set_active_account(body: dict):
+    """Makes an account the active one of the Copilot CLI for the terminals opened from now on (same as /user switch)."""
+    login = str(body.get("login") or "")
+    info = copilot_accounts()
+    if login not in info["accounts"]:
+        raise HTTPException(404, "That account is not signed in to the Copilot CLI")
+    if QUOTA_JOB["running"]:
+        raise HTTPException(409, "The usage is being read (it switches accounts); try again in a moment")
+    force_active_account(login)
+    return copilot_accounts()
 
 
 def notify_mac(title: str, message: str) -> None:
