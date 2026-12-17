@@ -5,7 +5,7 @@ import MarkdownEditor from "./MarkdownEditor.jsx";
 import { dialog } from "./Dialog.jsx";
 
 // Task documents (research, proposal, spec, design...) written by agents or humans.
-export default function DocsView({ task, projectId, version, onOpenTask, onPlan, onError }) {
+export default function DocsView({ task, initialDoc, projectId, version, onOpenTask, onPlan, onError }) {
   const taskId = task.id;
   const [docs, setDocs] = useState([]);
   const [current, setCurrent] = useState(null); // { name, content, saved, isNew, editing }
@@ -27,7 +27,9 @@ export default function DocsView({ task, projectId, version, onOpenTask, onPlan,
 
   const DOC_ORDER = ["proposal", "spec", "design"];
   const sorted = [...docs].sort((a, b) => (DOC_ORDER.indexOf(a.name) + 1 || 99) - (DOC_ORDER.indexOf(b.name) + 1 || 99));
-  useEffect(() => { if (!current && sorted.length) open(sorted[0].name); }, [docs]); // open the first document by default
+  useEffect(() => {
+    if (!current && sorted.length) open((sorted.find((d) => d.name === initialDoc) || sorted[0]).name);
+  }, [docs]);
 
   const create = async () => {
     const name = await dialog.prompt("Document name (lowercase letters, digits, - or _):", "research-", { title: "New document", confirmText: "Create" });

@@ -36,7 +36,7 @@ function SkillCard({ skill, onOpen, onDelete }) {
   );
 }
 
-export default function SkillsView({ version, onError }) {
+export default function SkillsView({ skillId, version, onError }) {
   const [skills, setSkills] = useState([]);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
@@ -50,6 +50,12 @@ export default function SkillsView({ version, onError }) {
 
   const load = () => api.skills().then(setSkills).catch((e) => onError(e.message)).finally(() => setLoaded(true));
   useEffect(() => { load(); }, [version]);
+  useEffect(() => {
+    if (!loaded || !skillId) return;
+    const skill = skills.find((s) => s.id === skillId);
+    if (skill) open(skill, true);
+    else onError("Skill not found.");
+  }, [loaded, skillId]);
 
   const sources = useMemo(() => [...new Set(skills.map((s) => s.source).filter((x) => x && x !== "manual"))].sort(), [skills]);
   const shown = useMemo(() => {

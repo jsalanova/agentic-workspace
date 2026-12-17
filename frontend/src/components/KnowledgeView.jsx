@@ -6,7 +6,7 @@ import { dialog } from "./Dialog.jsx";
 
 const EMPTY = { id: null, title: "", content: "", project_id: "", editing: true };
 
-export default function KnowledgeView({ projects, version, onError }) {
+export default function KnowledgeView({ guideId, projects, version, onError }) {
   const [guides, setGuides] = useState([]);
   const [status, setStatus] = useState(null);
   const [form, setForm] = useState(null);
@@ -40,6 +40,8 @@ export default function KnowledgeView({ projects, version, onError }) {
       setForm({ id: d.id, title: d.title, content: d.content, project_id: d.project_id ?? "", editing: false, saved: d.content, savedTitle: d.title });
     } catch (e) { onError(e.message); }
   };
+
+  useEffect(() => { if (guideId) open({ id: guideId }); }, [guideId]);
 
   const save = async (e) => {
     e.preventDefault();

@@ -8,10 +8,13 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.modules.docs.models import TaskDoc
 from app.modules.initiatives.models import Initiative, InitiativeSection
 from app.modules.kanban.models import Task, Project, ProjectStatus, Subtask, SubtaskNote, SubtaskStatus, TaskStatus
 from app.modules.kanban.service import Conflict, NotFound, task_repos
+from app.modules.knowledge.models import KnowledgeDoc
 from app.modules.repos.models import Repo
+from app.modules.skills.models import Skill
 from app.modules.workspace import git, schemas
 from app.modules.workspace.models import AccountQuota, CommandRun, TaskBranch, ModeSetting, ModelOption, TerminalSession
 from app.modules.workspace.runner import run
@@ -304,6 +307,33 @@ def put_account_quota(db: Session, account: str, data: schemas.AccountQuotaIn) -
     rec.used, rec.limit, rec.synced_at = data.used, data.limit, func.now()
     db.add(rec)
     db.commit()
+
+
+def search_workspace(db: Session, q: str) -> list:
+    """Return navigation metadata only. Keep a few matches per type so documents don't crowd out tasks."""
+    results = []
+
+    def collect(kind, query, title, *fields):
+        matches = [field.icontains(q, autoescape=True) for field in (title, *fields)]
+        query = query.where(or_(*matches)).order_by(
+            (func.lower(title) == func.lower(q)).desc(), matches[0].desc(), title, query.selected_columns.id
+        ).limit(6)
+        results.extend(dict(row, kind=kind) for row in db.execute(query).mappings())
+
+    collect("Project", select(Project.id, Project.name.label("title")), Project.name)
+    collect("Initiative", select(Initiative.id, Initiative.name.label("title"), Initiative.ticket.label("context")),
+            Initiative.name, Initiative.ticket)
+    scope = (Task.project_id, Project.name.label("context"))
+    collect("Task", select(Task.id, Task.title, *scope).join(Project), Task.title)
+    parent = (Task.id.label("task_id"), Task.project_id, (Project.name + " / " + Task.title).label("context"))
+    collect("Subtask", select(Subtask.id, Subtask.title, *parent).select_from(Subtask).join(Task).join(Project),
+            Subtask.title)
+    collect("Document", select(TaskDoc.id, TaskDoc.name.label("title"), *parent).select_from(TaskDoc).join(Task).join(Project),
+            TaskDoc.name, TaskDoc.content)
+    collect("Skill", select(Skill.id, Skill.name.label("title")), Skill.name, Skill.description)
+    collect("Guide", select(KnowledgeDoc.id, KnowledgeDoc.title, Project.name.label("context")).outerjoin(Project),
+            KnowledgeDoc.title, KnowledgeDoc.content)
+    return sorted(results, key=lambda r: q.casefold() not in r["title"].casefold())
 
 
 def inbox(db: Session) -> list:

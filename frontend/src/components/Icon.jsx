@@ -2,6 +2,7 @@ import React from "react";
 
 const ICONS = {
   plus: "M12 5v14M5 12h14",
+  search: "M17 10a7 7 0 11-14 0 7 7 0 0114 0zM15 15l6 6",
   collapse: "M15 6l-6 6 6 6",
   expand: "M9 6l6 6-6 6",
   home: "M3 11l9-8 9 8M5 9.5V20h5v-6h4v6h5V9.5",

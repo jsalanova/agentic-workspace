@@ -193,6 +193,23 @@ def test_inbox_blocked_subtask_hidden_when_archived(client):
     assert client.get("/api/overview").json()["inbox"] == []
 
 
+def test_workspace_search(client):
+    p = mk_project(client, "Demo")
+    t = mk_task(client, p, "Demo task")
+    s = mk_subtask(client, t)
+    client.patch(f"/api/subtasks/{s}", json={"title": "Demo subtask"})
+    client.put(f"/api/tasks/{t}/docs/design", json={"content": "Demo 100%_private"})
+    client.post("/api/initiatives", json={"name": "Delivery", "ticket": "DEMO-42"})
+    client.post("/api/skills", json={"name": "demo-skill", "body": "# Skill"})
+    client.post("/api/knowledge/guides", json={"title": "Demo guide", "content": "# Guide"})
+    hits = {h["kind"]: h for h in client.get("/api/search", params={"q": " dEmO "}).json()}
+    assert set(hits) == {"Project", "Task", "Subtask", "Document", "Initiative", "Skill", "Guide"}
+    assert hits["Subtask"]["task_id"] == t and hits["Subtask"]["project_id"] == p
+    assert hits["Document"]["title"] == "design" and "content" not in hits["Document"]
+    assert client.get("/api/search", params={"q": "%_"}).json() == [hits["Document"]]
+    assert client.get("/api/search", params={"q": " "}).status_code == 422
+
+
 def test_mode_settings(client):
     rows = {r["mode"]: r for r in client.get("/api/mode-settings").json()}
     assert set(rows) == {"executor", "planner", "reviewer", "researcher", "initiative"} and rows["planner"]["model"] is None

@@ -127,6 +127,11 @@ def put_account_quota(account: str, body: schemas.AccountQuotaIn, db: Session = 
     service.put_account_quota(db, account, body)
 
 
+@router.get("/search", tags=["workspace"], summary="Find workspace items for the command palette")
+def search_workspace(q: str = Query(..., min_length=1, max_length=120, pattern=r"\S"), db: Session = Depends(get_db)):
+    return service.search_workspace(db, q.strip())
+
+
 @router.get("/overview", tags=["terminals"], response_model=dict,
             summary="Home page data: subtask progress per project and the most recent agent sessions")
 def get_overview(live: Optional[List[str]] = Query(None), db: Session = Depends(get_db)):

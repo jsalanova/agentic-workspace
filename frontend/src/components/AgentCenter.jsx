@@ -106,7 +106,7 @@ function Decision({ item, onOpen, onError, refresh }) {
   );
 }
 
-export default function AgentCenter({ center, inbox, projects, onStart, onOpen, onTerminal, onStop, onError }) {
+export default function AgentCenter({ center, notifications, inbox, projects, onStart, onOpen, onTerminal, onStop, onError }) {
   const { agents, waiting, overview, activeCount, pendingCount, error, bridgeError, refresh } = center;
   const [filter, setFilter] = useState("");
   const [launch, setLaunch] = useState(false);
@@ -127,6 +127,10 @@ export default function AgentCenter({ center, inbox, projects, onStart, onOpen, 
         <h1>{inbox ? "Inbox" : "Agents"}</h1>
         <div className="agent-actions">
           <button className="btn" onClick={refresh}>Refresh</button>
+          {inbox && <button className="btn" aria-pressed={notifications.enabled} disabled={!notifications.supported}
+            title="Notify me of new inbox items while the workspace is open in the background" onClick={notifications.toggle}>
+            Notifications: {notifications.enabled ? "On" : "Off"}
+          </button>}
           {!inbox && <button className="btn primary" aria-expanded={launch} onClick={() => setLaunch(!launch)}>{launch ? "Cancel" : "+ New agent"}</button>}
         </div>
       </div>
@@ -138,6 +142,7 @@ export default function AgentCenter({ center, inbox, projects, onStart, onOpen, 
         <input className="input" type="search" aria-label="Filter items" placeholder="Filter by project, task or status" value={filter} onChange={(e) => setFilter(e.target.value)} />
       </div>
       {error && <p role="alert">{error}</p>}
+      {inbox && notifications.message && <p role="status">{notifications.message}</p>}
       {bridgeError && <p role="status">{bridgeError}</p>}
       {!overview && !error && <p>Loading…</p>}
       {groups.map(([title, rows]) => rows.length > 0 && (

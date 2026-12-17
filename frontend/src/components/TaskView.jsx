@@ -104,10 +104,10 @@ function AgentContext({ taskId, version, onError }) {
   );
 }
 
-export default function TaskView({ taskId, initialSubtask, showGit, project, repos, version, onBack, onDeleted, onOpenTask, onOpenTerminal, onReopenTerminal, onError }) {
+export default function TaskView({ taskId, initialDoc, initialSubtask, showGit, project, repos, version, onBack, onDeleted, onOpenTask, onOpenTerminal, onReopenTerminal, onError }) {
   const [task, setTask] = useState(null);
   const [board, setBoard] = useState(null);
-  const [tab, setTab] = useState(showGit ? "git" : "subtasks");
+  const [tab, setTab] = useState(initialDoc ? "docs" : showGit ? "git" : "subtasks");
   const [subtaskId, setSubtaskId] = useState(initialSubtask);
   const [menu, setMenu] = useState(false);
   useEffect(() => {
@@ -215,7 +215,7 @@ export default function TaskView({ taskId, initialSubtask, showGit, project, rep
             </>
           )} />
       )}
-      {tab === "docs" && <DocsView task={task} projectId={project.id} version={version} onOpenTask={onOpenTask}
+      {tab === "docs" && <DocsView task={task} initialDoc={initialDoc} projectId={project.id} version={version} onOpenTask={onOpenTask}
         onPlan={(name) => onOpenTerminal(task, "planner", true, name)} onError={onError} />}
       {tab === "notes" && <NotesView taskId={task.id} version={version} onError={onError} />}
       {tab === "sessions" && <SessionsView taskId={task.id} version={version} onReopen={onReopenTerminal} onError={onError} />}

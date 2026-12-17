@@ -17,6 +17,8 @@ import Icon from "./components/Icon.jsx";
 import SidebarTip from "./components/SidebarTip.jsx";
 import { dialog, DialogHost } from "./components/Dialog.jsx";
 import AgentCenter from "./components/AgentCenter.jsx";
+import CommandPalette from "./components/CommandPalette.jsx";
+import useInboxNotifications from "./useInboxNotifications.js";
 import useAgentCenter from "./useAgentCenter.js";
 import SkillsView from "./components/SkillsView.jsx";
 import TemplatesView from "./components/TemplatesView.jsx";
@@ -29,16 +31,17 @@ function parseRoute(hash) {
   if (parts[0] === "agents" || parts[0] === "inbox") return { page: parts[0] };
   if (parts[0] === "repos") return { page: "repos" };
   if (parts[0] === "context") return { page: "context" };
-  if (parts[0] === "skills") return { page: "skills" };
+  if (parts[0] === "skills") return { page: "skills", skillId: Number(parts[1]) || null };
   if (parts[0] === "templates") return { page: "templates" };
   if (parts[0] === "initiatives") return { page: "initiatives", initiativeId: parts[1] ? Number(parts[1]) : null, document: parts[2] === "document" };
   if (parts[0] === "todo") return { page: "todo" };
-  if (parts[0] === "knowledge") return { page: "knowledge" };
+  if (parts[0] === "knowledge") return { page: "knowledge", guideId: Number(parts[1]) || null };
   if (parts[0] === "tools") return { page: "tools" };
   if (parts[0] === "project" && parts[1]) {
     const projectId = Number(parts[1]);
     if ((parts[2] === "task" || parts[2] === "epic") && parts[3]) return { page: "task", projectId, taskId: Number(parts[3]),
-      git: parts[4] === "git", subtaskId: parts[4] === "subtask" ? Number(parts[5]) : null };
+      git: parts[4] === "git", subtaskId: parts[4] === "subtask" ? Number(parts[5]) : null,
+      doc: parts[4] === "docs" ? parts[5] : null };
     return { page: "project", projectId };
   }
   return { page: "home" };
@@ -136,6 +139,7 @@ export default function App() {
   const [status, setStatus] = useState({});
   const [activity, setActivity] = useState({});
   const center = useAgentCenter(version, terms, status, activity);
+  const notifications = useInboxNotifications(center);
   const { running } = center;
   const [planPct, setPlanPct] = useState(null);
   useEffect(() => {
@@ -209,6 +213,10 @@ export default function App() {
     if (narrowScreen.matches) setCollapsed(true);
     window.location.hash = path;
   };
+  const createProject = () => {
+    if (narrowScreen.matches) setCollapsed(true);
+    setCreating(true);
+  };
 
   // Circular reveal from the toggle via the View Transitions API; plain switch as fallback.
   const toggleTheme = (el) => {
@@ -246,11 +254,11 @@ export default function App() {
 
   const project = projects.find((p) => p.id === route.projectId);
   const goProject = () => go(`/project/${route.projectId}`);
-  const pageKey = `${route.page}-${route.projectId || ""}-${route.taskId || ""}-${route.initiativeId || ""}-${route.subtaskId || ""}-${route.git || route.document || ""}`;
+  const pageKey = JSON.stringify(route);
 
   let content;
   if (route.page === "agents" || route.page === "inbox") {
-    content = <AgentCenter center={center} inbox={route.page === "inbox"} projects={projects} onStart={openTerminal} onOpen={go} onStop={closeTerm}
+    content = <AgentCenter center={center} notifications={notifications} inbox={route.page === "inbox"} projects={projects} onStart={openTerminal} onOpen={go} onStop={closeTerm}
       onTerminal={(a) => {
         if (a.tab) { setActiveTerm(a.key); setDockOpen(true); }
         else reopenTerminal(a.rec, a.connected);
@@ -258,11 +266,11 @@ export default function App() {
   } else if (route.page === "repos") {
     content = <ReposView version={version} onError={setError} />;
   } else if (route.page === "knowledge") {
-    content = <KnowledgeView projects={projects} version={version} onError={setError} />;
+    content = <KnowledgeView guideId={route.guideId} projects={projects} version={version} onError={setError} />;
   } else if (route.page === "tools") {
     content = <ToolsView version={version} onError={setError} />;
   } else if (route.page === "skills") {
-    content = <SkillsView version={version} onError={setError} />;
+    content = <SkillsView skillId={route.skillId} version={version} onError={setError} />;
   } else if (route.page === "initiatives") {
     content = <InitiativesView initiativeId={route.initiativeId} showDocument={route.document} projects={projects} version={version} onOpen={(id) => go(id ? `/initiatives/${id}` : "/initiatives")} onOpenTerminal={openInitiativeTerminal}
       onOpenTask={(t) => go(`/project/${t.project_id}/task/${t.id}`)} onError={setError} />;
@@ -276,10 +284,10 @@ export default function App() {
     content = <ProjectView key={route.projectId} projectId={route.projectId} center={center} repos={repos} version={version}
       onOpenTask={(id) => go(`/project/${route.projectId}/task/${id}`)} onOpenTerminal={openTerminal} onDeleted={() => go("/")} onError={setError} />;
   } else if (route.page === "task" && project) {
-    content = <TaskView key={route.taskId} taskId={route.taskId} initialSubtask={route.subtaskId} showGit={route.git} project={project} repos={repos} version={version}
+    content = <TaskView key={route.taskId} taskId={route.taskId} initialDoc={route.doc} initialSubtask={route.subtaskId} showGit={route.git} project={project} repos={repos} version={version}
       onBack={goProject} onDeleted={goProject} onOpenTask={(id) => go(`/project/${project.id}/task/${id}`)} onOpenTerminal={openTerminal} onReopenTerminal={reopenTerminal} onError={setError} />;
   } else if (route.page === "home") {
-    content = <LandingView center={center} loaded={loaded} repos={repos} projects={projects} version={version} onOpen={(path) => go(path)} onCreate={() => setCreating(true)} onReopen={reopenTerminal} onError={setError} />;
+    content = <LandingView center={center} loaded={loaded} repos={repos} projects={projects} version={version} onOpen={go} onCreate={createProject} onReopen={reopenTerminal} onError={setError} />;
   } else {
     content = <div className="empty">Select or create a project to get started.</div>;
   }
@@ -302,6 +310,10 @@ export default function App() {
             </button>
           </div>
         </div>
+        <CommandPalette collapsed={collapsed} onOpen={(path) => {
+          if (window.location.hash === `#${path}`) setRoute((r) => ({ ...r, reopen: (r.reopen || 0) + 1 }));
+          go(path);
+        }} onCreate={createProject} onTheme={() => toggleTheme(toggleRef.current)} />
         <NavItem collapsed={collapsed} active={route.page === "home"} icon="home" label="Home" onClick={() => go("/")} />
         <NavItem collapsed={collapsed} active={route.page === "inbox"} icon="inbox" label="Inbox" onClick={() => go("/inbox")}
           tipSub={`${center.pendingCount} pending`} trailing={center.pendingCount > 0 && <span className="badge plan warm">{center.pendingCount}</span>} />
@@ -310,7 +322,7 @@ export default function App() {
         <NavItem collapsed={collapsed} active={route.page === "initiatives"} icon="initiatives" label="Initiatives" onClick={() => go("/initiatives")} />
         <div className="nav-section">
           {!collapsed && <span>Projects</span>}
-          <button className="icon-btn" aria-label="New project" onClick={() => { if (narrowScreen.matches) setCollapsed(true); setCreating(true); }} title={collapsed ? undefined : "New project"} data-tip={collapsed ? "New project" : undefined}><Icon name="plus" size={16} /></button>
+          <button className="icon-btn" aria-label="New project" onClick={createProject} title={collapsed ? undefined : "New project"} data-tip={collapsed ? "New project" : undefined}><Icon name="plus" size={16} /></button>
         </div>
         <div className="project-list">
           <AnimatePresence initial={false}>

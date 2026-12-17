@@ -1,6 +1,7 @@
-async function request(method, url, body) {
+async function request(method, url, body, signal) {
   const res = await fetch(url, {
     method,
+    signal,
     headers: body ? { "Content-Type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -19,6 +20,7 @@ const qs = (params) => {
 };
 
 export const api = {
+  search: (q, signal) => request("GET", `/api/search${qs({ q })}`, undefined, signal),
   // repos registry
   repos: () => request("GET", "/api/repos"),
   discoverRepos: () => request("GET", "/api/repos/discover"),
