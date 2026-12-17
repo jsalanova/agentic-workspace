@@ -23,7 +23,7 @@ UI = {"shot", "ui-check", "doctor-ui"}
 # Commands allowed per mode (WORKSPACE_MODE); executor and unknown modes: all of them.
 MODE_COMMANDS = {
     "planner": READ | {"add", "edit", "note", "describe"},
-    "reviewer": READ | UI | {"add", "edit", "note", "verify"},
+    "reviewer": READ | UI | {"add", "edit", "note", "verify", "review-diff", "findings"},
     "researcher": READ | {"note"},
     "initiative": {"initiative", "feature", "search", "guide", "kb"},
 }
@@ -519,6 +519,30 @@ def cmd_diff(_):
         print(d["diff"] + ("\n[diff truncated]" if d["truncated"] else ""))
 
 
+def cmd_review_diff(_):
+    data = call("GET", f"/api/tasks/{task_id()}/ai-review/input")
+    print("Snapshot:", data["snapshot"])
+    if data["partial"]:
+        print("PARTIAL DIFF: some changes are unavailable. Report only what you can verify.")
+    print("Line numbers are new-side numbers, or negative old-side numbers for deleted lines.")
+    for number, file in enumerate(data["files"], 1):
+        print(f"\nFile {number}: {file['repo']}/{file['path']}")
+        for row in file["rows"]:
+            line = row["new"] if row["new"] is not None else -row["old"] if row["old"] else ""
+            print(f"{line:>6} {row['text']}")
+
+
+def cmd_findings(a):
+    try:
+        findings = json.loads(sys.stdin.read() if a.json == "-" else a.json)
+    except json.JSONDecodeError as e:
+        die(f"Expected a JSON array of findings: {e}")
+    if not isinstance(findings, list):
+        die("Expected a JSON array of findings.")
+    report = call("POST", f"/api/tasks/{task_id()}/ai-review", {"snapshot": a.snapshot, "findings": findings})
+    print(f"Published {len(report['findings'])} findings to Review. No subtasks created.")
+
+
 def main():
     p = argparse.ArgumentParser(prog="aw", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True, metavar="command")
@@ -588,9 +612,14 @@ def main():
     sp = add("commit", cmd_commit, "commit all changes of a repo", ("repo", {"type": int}), ("message", {}))
     sp.add_argument("--subtask", type=int, help="subtask the commit belongs to")
     add("diff", cmd_diff, "commits and diff of the task branch")
+    add("review-diff", cmd_review_diff, "numbered task diff including local changes (Reviewer only)")
+    add("findings", cmd_findings, "publish a complete report (JSON array or - for stdin)",
+        ("snapshot", {}), ("json", {}))
 
     a = p.parse_args()
     mode = os.environ.get("WORKSPACE_MODE", "executor")
+    if a.cmd in ("review-diff", "findings") and mode != "reviewer":
+        die(f"`aw {a.cmd}` requires reviewer mode.")
     allowed = MODE_COMMANDS.get(mode)
     if allowed is not None and a.cmd not in allowed:
         die(f"`aw {a.cmd}` is not allowed in {mode} mode. Allowed: {', '.join(sorted(allowed))}.")

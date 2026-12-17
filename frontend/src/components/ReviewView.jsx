@@ -17,7 +17,55 @@ function Check({ repo }) {
   );
 }
 
-function FileDiff({ file, notes, onComment }) {
+function Findings({ report, files, onView, onDecide, busy }) {
+  const [showHandled, setShowHandled] = useState(false);
+  if (!report) return <p className="meta">No AI report yet. Run AI Review to open a Reviewer session.</p>;
+  const open = report.findings.filter((f) => f.state === "open");
+  return (
+    <section className="panel ai-report">
+      <div className="review-bar">
+        <strong>AI review · {open.length} open</strong>
+        {["CRITICAL", "HIGH", "MEDIUM", "LOW"].map((level) => {
+          const count = open.filter((f) => f.severity === level).length;
+          return count > 0 && <span key={level} className={`badge prio-${level}`}>{count} {level}</span>;
+        })}
+        {open.length !== report.findings.length && <button className="btn small" onClick={() => setShowHandled(!showHandled)}>
+          {showHandled ? "Hide handled" : `Show handled (${report.findings.length - open.length})`}
+        </button>}
+      </div>
+      <div className="meta">Last report · {new Date(`${report.created_at}Z`).toLocaleString()}
+        {report.partial && <span className="badge warn">Partial diff</span>}
+      </div>
+      {!report.findings.length && <p>No findings reported for the reviewed changes.</p>}
+      {report.findings.map((item, index) => {
+        if (!showHandled && item.state !== "open") return null;
+        const a = item.anchor;
+        const file = files.find((f) => f.repo_id === a.repo_id && f.path === a.path && f.revision === a.revision);
+        return (
+          <article key={index}>
+            <div className="meta">
+              <span className={`badge prio-${item.severity}`}>{item.severity}</span>
+              {item.repo}/{a.path}:{a.line} ({a.side})
+              {!file && <span className="badge warn">Diff changed or unavailable</span>}
+            </div>
+            <strong>{item.title}</strong>
+            <p>{item.detail}</p>
+            <p><b>Acceptance criterion:</b> {item.criterion}</p>
+            <div className="agent-actions">
+              {file && item.state === "open" && <button className="btn" onClick={() => onView(file, index)}>View code</button>}
+              {item.state === "open" ? <>
+                <button className="btn primary" disabled={busy || !file} onClick={() => onDecide(index, "create")}>Create subtask</button>
+                <button className="btn" disabled={busy} onClick={() => onDecide(index, "dismiss")}>Dismiss</button>
+              </> : <span className="badge">{item.state === "created" ? `Subtask #${item.subtask_id}` : "Dismissed"}</span>}
+            </div>
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
+function FileDiff({ file, notes, report, onComment }) {
   const comments = new Map();
   for (const note of notes) {
     const anchor = note.review_anchor;
@@ -26,6 +74,14 @@ function FileDiff({ file, notes, onComment }) {
     if (!comments.has(key)) comments.set(key, []);
     comments.get(key).push(note);
   }
+  const findings = new Map();
+  report?.findings.forEach((finding, index) => {
+    const a = finding.anchor;
+    if (finding.state !== "open" || a.repo_id !== file.repo_id || a.revision !== file.revision || a.path !== file.path) return;
+    const key = `${a.side}:${a.line}`;
+    if (!findings.has(key)) findings.set(key, []);
+    findings.get(key).push({ ...finding, index });
+  });
   return (
     <section className="review-patch">
       <header><strong>{file.path}</strong><span className="meta">{file.name} · {file.branch} ← {file.base}</span></header>
@@ -45,6 +101,12 @@ function FileDiff({ file, notes, onComment }) {
                 <code>{row.text}</code>
               </div>
               {comments.get(`${side}:${line}`)?.map((n) => <div className="review-comment" key={n.id}>{n.content}</div>)}
+              {findings.get(`${side}:${line}`)?.map((f) => (
+                <div key={f.index} className="review-comment" id={`finding-${f.index}`} tabIndex={-1}>
+                  <span className={`badge prio-${f.severity}`}>AI · {f.severity}</span> <strong>{f.title}</strong>
+                  <div>{f.detail}</div>
+                </div>
+              ))}
             </React.Fragment>
           );
         })}
@@ -53,7 +115,7 @@ function FileDiff({ file, notes, onComment }) {
   );
 }
 
-export default function ReviewView({ task, subtasks, target, onSelect, version, onError, onDecision }) {
+export default function ReviewView({ task, subtasks, target, onSelect, version, onError, onDecision, onReview }) {
   const [repos, setRepos] = useState(null);
   const [fileKey, setFileKey] = useState("");
   const [detail, setDetail] = useState(null);
@@ -61,6 +123,8 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
   const [draft, setDraft] = useState(null);
+  const [report, setReport] = useState(null);
+  const [jump, setJump] = useState(null);
   const subtask = target ? subtasks.find((s) => s.id === target)
     : subtasks.find((s) => s.status === "IN_REVIEW") || subtasks[0];
   const id = subtask?.id;
@@ -71,10 +135,25 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
 
   useEffect(() => {
     let disposed = false;
+    api.aiReview(task.id).then((data) => { if (!disposed) setReport(data); })
+      .catch((e) => { if (!disposed) onError(e.message); });
+    return () => { disposed = true; };
+  }, [task.id, version, refresh]);
+
+  useEffect(() => {
+    if (jump == null) return;
+    const node = document.getElementById(`finding-${jump}`);
+    node?.focus({ preventScroll: true });
+    node?.scrollIntoView({ block: "center" });
+    setJump(null);
+  }, [jump]);
+
+  useEffect(() => {
+    let disposed = false;
     api.review(task.id).then((rows) => { if (!disposed) setRepos(rows); })
       .catch((e) => { if (!disposed) { setRepos([]); onError(e.message); } });
     return () => { disposed = true; };
-  }, [task.id, refresh]);
+  }, [task.id, refresh, report?.report_id]);
 
   useEffect(() => {
     if (!id) return;
@@ -107,6 +186,28 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
       await onDecision();
     });
   };
+  const startReview = async () => {
+    if (localStorage.getItem("cli") === "shell") {
+      onError("Choose Copilot or Claude in the terminal before starting an AI review.");
+      return;
+    }
+    if (report && !(await dialog.confirm("The next published report will replace this one. Created subtasks will remain.", { confirmText: "Run AI Review" }))) return;
+    onError("");
+    onReview();
+  };
+  const decideFinding = async (index, action) => {
+    const item = report.findings[index];
+    const label = action === "create" ? "Create subtask" : "Dismiss";
+    if (!(await dialog.confirm(`${label}: "${item.title}"?`, { confirmText: label }))) return;
+    await run(async () => {
+      const data = await api.decideFinding(task.id, index, report.report_id, action);
+      setReport(data);
+      if (action === "create") {
+        setResult(`Created subtask #${data.findings[index].subtask_id}.`);
+        await onDecision();
+      } else setResult("Finding dismissed.");
+    });
+  };
   const submit = (e) => {
     e.preventDefault();
     const { anchor, content, subtaskId } = draft;
@@ -128,8 +229,11 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
     <div className="page wide review">
       <div className="review-bar">
         <h2>Code review</h2>
+        <button className="btn primary" disabled={busy || !files.length} onClick={startReview}>Run AI Review</button>
         <button className="btn" disabled={busy} onClick={() => { onError(""); setRefresh((n) => n + 1); }}>Refresh diff</button>
       </div>
+      <Findings key={report?.report_id} report={report} files={files} busy={busy}
+        onView={(f, index) => { setFileKey(f.key); setJump(index); }} onDecide={decideFinding} />
       <div className="panel">
         <div className="review-bar">
           <select className="input" aria-label="Review subtask" value={id || ""} disabled={busy || !!draft}
@@ -170,7 +274,7 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
             <small>{f.name}</small>{f.path}
           </button>)}
         </nav>
-        <FileDiff key={file.key} file={file} notes={notes}
+        <FileDiff key={file.key} file={file} notes={notes} report={report}
           onComment={id && !busy ? (anchor) => setDraft({ subtaskId: id, anchor, content: "" }) : null} />
       </div>}
       {draft && <div className="modal-bg">

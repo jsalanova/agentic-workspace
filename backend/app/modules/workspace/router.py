@@ -8,6 +8,7 @@ from app.core.database import get_db
 from app.core.events import bus
 from app.modules.kanban import service as kanban
 from app.modules.workspace import schemas, service
+from app.modules.workspace import ai_review
 
 router = APIRouter(prefix="/api")
 
@@ -62,6 +63,35 @@ def task_diff(task_id: int, db: Session = Depends(get_db)):
 @router.get("/tasks/{task_id}/review", tags=["git"], summary="Task changes by file and last verification per repo")
 def task_review(task_id: int, db: Session = Depends(get_db)):
     return _call(service.review, db, _call(kanban.get_task, db, task_id))
+
+
+@router.get("/tasks/{task_id}/ai-review/input", tags=["git"], summary="Numbered files for the Reviewer")
+def review_input(task_id: int, db: Session = Depends(get_db)):
+    return _call(ai_review.review_input, db, _call(kanban.get_task, db, task_id))
+
+
+@router.get("/tasks/{task_id}/ai-review", tags=["git"], summary="Latest AI review and human decisions")
+def latest_review(task_id: int, db: Session = Depends(get_db)):
+    return ai_review.latest(db, _call(kanban.get_task, db, task_id))
+
+
+@router.post("/tasks/{task_id}/ai-review", tags=["git"], summary="Publish a complete Reviewer report")
+def publish_review(task_id: int, body: schemas.ReviewReportIn, db: Session = Depends(get_db)):
+    task = _call(kanban.get_task, db, task_id)
+    report = _call(ai_review.publish, db, task, body)
+    bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
+    return report
+
+
+@router.post("/tasks/{task_id}/ai-review/findings/{index}", tags=["git"], summary="Dismiss or convert a finding")
+def decide_finding(task_id: int, index: int, body: schemas.FindingDecision, db: Session = Depends(get_db)):
+    task = _call(kanban.get_task, db, task_id)
+    report = _call(ai_review.decide, db, task, index, body)
+    if body.action == "create":
+        bus.publish("subtask.created", task.project_id, {"task_id": task.id, "id": report["findings"][index]["subtask_id"]})
+    else:
+        bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
+    return report
 
 
 @router.post("/tasks/{task_id}/verify", response_model=List[schemas.CommandRunOut], tags=["verification"],

@@ -110,6 +110,8 @@ export const api = {
   commit: (eid, repoId, message) => request("POST", `/api/tasks/${eid}/repos/${repoId}/commit`, { message }),
   diff: (eid) => request("GET", `/api/tasks/${eid}/diff`),
   review: (id) => request("GET", `/api/tasks/${id}/review`),
+  aiReview: (id) => request("GET", `/api/tasks/${id}/ai-review`),
+  decideFinding: (id, index, report_id, action) => request("POST", `/api/tasks/${id}/ai-review/findings/${index}`, { report_id, action }),
   verify: (eid) => request("POST", `/api/tasks/${eid}/verify`),
   commands: (pid, taskId) => request("GET", `/api/projects/${pid}/commands${qs({ task_id: taskId })}`),
   // context

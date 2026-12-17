@@ -68,6 +68,49 @@ def test_review_worktree_and_comments(client):
     assert not data["working"] and [f["path"] for f in data["files"]] == ["new file.txt"]
 
 
+def test_ai_review_manual_decisions(client):
+    task = mk_task(client, mk_project(client, "Demo"))
+    url = f"/api/tasks/{task}/ai-review"
+    assert client.get(url).json() is None
+    assert client.get(url + "/input").status_code == 409
+    client.post(f"/api/tasks/{task}/branch")
+    write("demo-repo", "feature.txt", "first\nsecond\n")
+    source = client.get(url + "/input").json()
+    low = dict(file=1, line=1, severity="LOW", title="First", detail="One", criterion="Check one")
+    high = dict(low, line=2, severity="HIGH", title="Second", detail="Two", criterion="Check two")
+    body = dict(snapshot=source["snapshot"], findings=[low, high])
+    assert client.post(url, json=dict(body, findings=[dict(low, line=-1)])).status_code == 409
+    assert client.post(url, json=dict(body, findings=[dict(low, file=2)])).status_code == 409
+    assert client.post(url, json=dict(body, findings=[dict(low, severity="INVALID")])).status_code == 422
+    report = client.post(url, json=body).json()
+    assert [f["severity"] for f in report["findings"]] == ["HIGH", "LOW"]
+    assert report["findings"][0]["anchor"]["path"] == "feature.txt"
+    assert client.get(f"/api/tasks/{task}/subtasks").json() == []
+    decision = dict(report_id=report["report_id"], action="create")
+    assert client.post(url + "/findings/0", json=decision).status_code == 200
+    assert client.post(url + "/findings/0", json=decision).status_code == 409
+    assert client.post(url + "/findings/1", json=dict(decision, action="dismiss")).status_code == 200
+    assert [f["state"] for f in client.get(url).json()["findings"]] == ["created", "dismissed"]
+    subtask, = client.get(f"/api/tasks/{task}/subtasks").json()
+    assert subtask["priority"] == "HIGH" and subtask["acceptance_criteria"] == ["Check two"]
+    assert "feature.txt:2" in subtask["description"] and subtask["status"] == "TODO"
+    assert client.post(url, json=body).status_code == 409
+    snapshot = client.get(url + "/input").json()["snapshot"]
+    assert client.post(url, json=dict(snapshot=snapshot, findings=[])).json()["findings"] == []
+    assert client.post(url + "/findings/0", json=decision).status_code == 409
+
+
+def test_ai_review_rejects_changed_diff(client):
+    task = mk_task(client, mk_project(client, "Demo"))
+    client.post(f"/api/tasks/{task}/branch")
+    write("demo-repo", "file", "first")
+    url = f"/api/tasks/{task}/ai-review"
+    source = client.get(url + "/input").json()
+    write("demo-repo", "file", "second")
+    assert client.post(url, json=dict(snapshot=source["snapshot"], findings=[])).status_code == 409
+    assert client.get(url).json() is None
+
+
 def test_review_line_numbers():
     from app.modules.workspace.git import review_files
 

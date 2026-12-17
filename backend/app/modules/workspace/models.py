@@ -18,6 +18,20 @@ class TaskBranch(Base):
     base_branch: Mapped[str] = mapped_column(String(200))
 
 
+class AIReview(Base):
+    """Latest published report per task. Decisions and subtask creation share a transaction."""
+
+    __tablename__ = "ai_reviews"
+
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
+    report_id: Mapped[str] = mapped_column(String(32))
+    findings: Mapped[list] = mapped_column(JSON)
+    partial: Mapped[bool]
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    version: Mapped[int] = mapped_column(Integer)
+    __mapper_args__ = {"version_id_col": version}
+
+
 class TerminalSession(Base):
     """An agent terminal opened for a task; `cli_session` is the id of the CLI's own conversation, so it can be reopened."""
 

@@ -290,6 +290,12 @@ def _set_dependencies(db: Session, subtask: Subtask, deps: List[int]) -> None:
 
 
 def create_subtask(db: Session, task: Task, data: schemas.SubtaskCreate) -> Subtask:
+    subtask = prepare_subtask(db, task, data)
+    db.commit()
+    return subtask
+
+
+def prepare_subtask(db: Session, task: Task, data: schemas.SubtaskCreate) -> Subtask:
     subtask = Subtask(task_id=task.id, **data.model_dump(exclude={"depends_on"}))
     db.add(subtask)
     db.flush()
@@ -298,7 +304,6 @@ def create_subtask(db: Session, task: Task, data: schemas.SubtaskCreate) -> Subt
     except Conflict:
         db.rollback()
         raise
-    db.commit()
     return subtask
 
 

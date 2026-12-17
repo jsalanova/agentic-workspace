@@ -225,6 +225,7 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
       {tab === "sessions" && <SessionsView taskId={task.id} version={version} onReopen={onReopenTerminal} onError={onError} />}
       {tab === "git" && <GitView task={task} version={version} onError={onError} />}
       {tab === "review" && <ReviewView task={task} subtasks={allSubtasks} target={reviewTarget} onSelect={setReviewTarget}
+        onReview={() => onOpenTerminal(task, "reviewer", true)}
         version={version} onError={onError} onDecision={() => api.taskBoard(taskId).then(setBoard)} />}
       {tab === "details" && <Details key={task.updated_at} task={task} project={project} repos={repos} version={version} onError={onError} />}
       {tab === "agent" && <AgentContext taskId={task.id} version={version} onError={onError} />}

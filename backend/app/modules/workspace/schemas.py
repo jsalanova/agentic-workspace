@@ -1,7 +1,28 @@
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.modules.kanban.models import Priority
+
+
+class FindingIn(BaseModel):
+    file: int = Field(ge=1)
+    line: int = Field(description="New line number, or negative old number for a deletion.")
+    severity: Priority
+    title: str = Field(max_length=280, pattern=r"\S")
+    detail: str = Field(max_length=5000, pattern=r"\S")
+    criterion: str = Field(max_length=1000, pattern=r"\S")
+
+
+class ReviewReportIn(BaseModel):
+    snapshot: str = Field(pattern=r"^[0-9a-f]{64}$")
+    findings: List[FindingIn] = Field(max_length=100)
+
+
+class FindingDecision(BaseModel):
+    report_id: str
+    action: Literal["dismiss", "create"]
 
 
 class RepoWorkspace(BaseModel):
