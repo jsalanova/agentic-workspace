@@ -111,7 +111,8 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
   const [board, setBoard] = useState(null);
   const [tab, setTab] = useState(reviewId != null ? "review" : initialDoc ? "docs" : showGit ? "git" : "subtasks");
   const [reviewTarget, setReviewTarget] = useState(reviewId);
-  const [subtaskId, setSubtaskId] = useState(initialSubtask);
+  const taskPath = `#/project/${project.id}/task/${taskId}`;
+  const openSubtask = (id) => { window.location.hash = `${taskPath}/subtask/${id}`; };
   const [menu, setMenu] = useState(false);
   useEffect(() => {
     if (!menu) return;
@@ -201,7 +202,7 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
         <KanbanBoard columns={COLUMNS} data={board.columns} readyIds={new Set(board.ready_subtask_ids)}
           addPlaceholder="New subtask…"
           onAdd={(title) => run(() => api.createSubtask(task.id, { title }))}
-          onOpen={(t) => setSubtaskId(t.id)} onMove={move}
+          onOpen={(t) => openSubtask(t.id)} onMove={move}
           renderCard={(t) => (
             <>
               <div className="title">{t.title}</div>
@@ -233,8 +234,10 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
       {tab === "details" && <Details key={task.updated_at} task={task} project={project} repos={repos} version={version} onError={onError} />}
       {tab === "agent" && <AgentContext taskId={task.id} version={version} onError={onError} />}
 
-      <AnimatePresence>
-        {allSubtasks.some((s) => s.id === subtaskId) && <SubtaskDrawer key="drawer" subtaskId={subtaskId} subtasks={allSubtasks} version={version} onClose={() => setSubtaskId(null)} onError={onError} />}
+      <AnimatePresence mode="wait">
+        {allSubtasks.some((s) => s.id === initialSubtask) && <SubtaskDrawer key={initialSubtask} subtaskId={initialSubtask}
+          subtasks={allSubtasks} version={version} onOpen={openSubtask} onClose={() => { window.location.hash = taskPath; }}
+          onReview={() => { window.location.hash = `${taskPath}/review/${initialSubtask}`; }} onError={onError} />}
       </AnimatePresence>
     </>
   );

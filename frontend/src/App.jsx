@@ -255,7 +255,8 @@ export default function App() {
 
   const project = projects.find((p) => p.id === route.projectId);
   const goProject = () => go(`/project/${route.projectId}`);
-  const pageKey = JSON.stringify(route);
+  // Keep the board and its filters mounted when navigating between subtask drawers.
+  const pageKey = JSON.stringify(route, (key, value) => key === "subtaskId" ? undefined : value);
 
   let content;
   if (route.page === "agents" || route.page === "inbox") {

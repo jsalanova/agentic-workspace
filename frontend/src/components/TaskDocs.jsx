@@ -20,7 +20,7 @@ export default function TaskDocs({ taskId, version }) {
   if (names.length === 0) return <p className="muted">The task has no documents yet.</p>;
   return (
     <>
-      <div className="row">
+      <div className="row task-doc-links">
         {names.map((n) => (
           <button key={n} className={`btn small ${open === n ? "primary" : ""}`}
             onClick={() => setOpen(open === n ? null : n)}>{n}</button>

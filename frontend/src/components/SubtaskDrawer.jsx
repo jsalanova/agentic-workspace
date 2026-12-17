@@ -1,117 +1,258 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { api } from "../api.js";
 import AutoTextarea from "./AutoTextarea.jsx";
+import Icon from "./Icon.jsx";
+import Markdown from "./Markdown.jsx";
 import SkillSelect from "./SkillSelect.jsx";
 import TaskDocs from "./TaskDocs.jsx";
 import { dialog } from "./Dialog.jsx";
 
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
+const STATUS = { TODO: "To do", IN_PROGRESS: "In progress", BLOCKED: "Blocked", IN_REVIEW: "In review", DONE: "Done" };
 
-export default function SubtaskDrawer({ subtaskId, subtasks, version, onClose, onError }) {
-  const [subtask, setSubtask] = useState(null);
+function Status({ value }) {
+  return <span className={`badge state-${value}`}>{STATUS[value]}</span>;
+}
+
+function Activity({ notes }) {
+  if (!notes.length) return <p className="muted">No execution notes yet.</p>;
+  return (
+    <ol className="execution-log">
+      {notes.map((n) => (
+        <li key={n.id} className={n.author}>
+          <div className="row">
+            <strong>{n.author}</strong>
+            <time dateTime={`${n.created_at}Z`}>{new Date(`${n.created_at}Z`).toLocaleString()}</time>
+          </div>
+          <Markdown>{n.content}</Markdown>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function editValues(t) {
+  return { title: t.title, description: t.description, priority: t.priority,
+    criteria: t.acceptance_criteria.join("\n"), deps: t.depends_on.join(", ") };
+}
+
+export default function SubtaskDrawer({ subtaskId, subtasks, version, onClose, onOpen, onReview, onError }) {
+  const [task, setTask] = useState(null);
   const [form, setForm] = useState(null);
+  const [tab, setTab] = useState("Overview");
+  const [expanded, setExpanded] = useState(false);
   const [note, setNote] = useState("");
   const [reload, setReload] = useState(0);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const drawer = useRef(null);
+  const body = useRef(null);
 
   useEffect(() => {
-    api.subtask(subtaskId).then((t) => {
-      setSubtask(t);
-      // Don't clobber unsaved edits when a live update arrives.
-      setForm((f) => f && f.id === t.id ? f : {
-        id: t.id, title: t.title, description: t.description, priority: t.priority,
-        criteria: t.acceptance_criteria.join("\n"), deps: t.depends_on.join(", "),
+    let active = true;
+    api.subtask(subtaskId).then((data) => { if (active) setTask(data); })
+      .catch((e) => {
+        if (!active) return;
+        if (task) setError(e.message);
+        else { onClose(); onError(e.message); }
       });
-    }).catch(() => onClose());
+    return () => { active = false; };
   }, [subtaskId, version, reload]);
 
-  if (!subtask || !form) return null;
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
-  const run = async (fn) => { try { onError(""); await fn(); } catch (e) { onError(e.message); } };
+  useEffect(() => {
+    if (!drawer.current) return;
+    const previous = document.activeElement;
+    drawer.current.focus();
+    return () => previous?.focus();
+  }, [!!task]);
 
+  useEffect(() => {
+    if (!body.current) return;
+    body.current.scrollTop = 0;
+    if (form) body.current.querySelector("textarea")?.focus();
+    else if (document.activeElement === document.body) drawer.current.focus();
+  }, [tab, !!form]);
+
+  if (!task) return null;
+  const dirty = form && JSON.stringify(form) !== JSON.stringify(editValues(task));
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    try { await fn(); }
+    catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  };
+  const leave = async (go) => {
+    if (busy) return;
+    if ((dirty || note.trim()) && !await dialog.confirm("Discard unsaved changes or comments?", { danger: true, confirmText: "Discard" })) return;
+    go();
+  };
+  const cancel = async () => {
+    if (dirty && !await dialog.confirm("Discard your edits?", { danger: true, confirmText: "Discard" })) return;
+    setForm(null);
+    setError("");
+  };
+  const handleKey = (event) => {
+    if (event.defaultPrevented) return;
+    if (event.key === "Escape" && !busy) {
+      event.preventDefault();
+      if (form) cancel();
+      else leave(onClose);
+    }
+    if (event.key !== "Tab") return;
+    const focusable = [...drawer.current.querySelectorAll("button, input, select, textarea, a[href]")]
+      .filter((el) => !el.disabled && el.getClientRects().length);
+    const first = focusable[0], last = focusable.at(-1);
+    if (event.shiftKey ? [drawer.current, first].includes(event.target) : event.target === last) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+  };
+  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
   const save = () => run(async () => {
     const depends_on = form.deps.split(/[,\s]+/).filter(Boolean).map(Number);
     if (depends_on.some(Number.isNaN)) throw new Error("Dependencies: use numeric IDs separated by commas.");
-    await api.updateSubtask(subtask.id, {
+    const updated = await api.updateSubtask(task.id, {
       title: form.title, description: form.description, priority: form.priority,
-      acceptance_criteria: form.criteria.split("\n").map((s) => s.trim()).filter(Boolean),
-      depends_on,
+      acceptance_criteria: form.criteria.split("\n").map((s) => s.trim()).filter(Boolean), depends_on,
     });
+    setTask((t) => ({ ...t, ...updated }));
     setForm(null);
-    setReload((r) => r + 1);
+    setTab("Overview");
   });
-
   const remove = () => run(async () => {
-    if (!(await dialog.confirm("Delete this subtask?", { danger: true, confirmText: "Delete" }))) return;
-    await api.deleteSubtask(subtask.id);
+    if (!await dialog.confirm(`Delete subtask #${task.id} and all its notes?`, { danger: true, confirmText: "Delete" })) return;
+    await api.deleteSubtask(task.id);
     onClose();
   });
-
   const send = (e) => {
     e.preventDefault();
-    if (!note.trim()) return;
-    run(async () => { await api.addNote(subtask.id, note.trim()); setNote(""); });
+    if (!note.trim() || busy) return;
+    run(async () => {
+      await api.addNote(task.id, note.trim());
+      setNote("");
+      setTab("Activity");
+      setReload((n) => n + 1);
+    });
   };
-
-  const others = subtasks.filter((t) => t.id !== subtask.id);
+  const changeStatus = (target, message, label) => run(async () => {
+    if (!await dialog.confirm(message, { confirmText: label })) return;
+    const updated = target === "DONE" ? await api.approve(task.id) : await api.setStatus(task.id, target);
+    setTask((t) => ({ ...t, ...updated }));
+  });
+  const dependencies = task.depends_on.map((id) => subtasks.find((s) => s.id === id));
+  const notes = [...task.notes].reverse();
+  const latest = notes[0];
+  const latestActivity = latest && (
+    <section>
+      <h3>Latest activity</h3>
+      {latest.content.length > 400 ? <>
+        <Activity notes={[{ ...latest, content: latest.content.slice(0, 400) + "…" }]} />
+        <button className="btn small" onClick={() => setTab("Activity")}>Read full note</button>
+      </> : <Activity notes={[latest]} />}
+    </section>
+  );
+  const expandLabel = expanded ? "Exit full screen" : "Full screen";
 
   return (
-    <motion.div className="overlay" onClick={onClose}
+    <motion.div className="overlay" onClick={() => leave(onClose)}
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      <motion.div className="drawer" onClick={(e) => e.stopPropagation()}
+      <motion.div className={`drawer${expanded ? " expanded" : ""}`} onClick={(e) => e.stopPropagation()}
+        ref={drawer} role="dialog" aria-modal="true" aria-labelledby="subtask-title" tabIndex={-1} onKeyDown={handleKey}
         initial={{ x: 80, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 80, opacity: 0 }}
         transition={{ type: "spring", stiffness: 380, damping: 36 }}>
         <div className="drawer-head">
-          <h2>#{subtask.id} · {subtask.status}</h2>
-          <button className="btn small" onClick={onClose}>✕</button>
+          <span>Task #{task.task_id} / <b>Subtask #{task.id}</b></span>
+          {!form && <button className="btn small" onClick={() => setForm(editValues(task))} disabled={busy}>Edit</button>}
+          <button className="icon-btn drawer-expand" title={expandLabel} aria-label={expandLabel} onClick={() => setExpanded(!expanded)}>
+            <Icon name={expanded ? "minimize" : "maximize"} />
+          </button>
+          <button className="icon-btn" aria-label="Close subtask" title="Close (Esc)" onClick={() => leave(onClose)}><Icon name="close" /></button>
         </div>
-        <div className="drawer-body">
-        {subtask.blocked_reason && <p className="blocked-reason">Blocked: {subtask.blocked_reason}</p>}
-
-        <label className="field">Title<input className="input" value={form.title} onChange={set("title")} /></label>
-        <label className="field">Description<AutoTextarea value={form.description} onChange={set("description")} minHeight={180} /></label>
-        <label className="field">Acceptance criteria (one per line)
-          <AutoTextarea value={form.criteria} onChange={set("criteria")} minHeight={140} />
-        </label>
-        <div className="row">
-          <label className="field">Priority
-            <select className="input" value={form.priority} onChange={set("priority")}>
-              {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
-            </select>
-          </label>
-          <label className="field grow">Depends on (IDs)
-            <input className="input" value={form.deps} onChange={set("deps")}
-              placeholder={others.slice(0, 3).map((t) => t.id).join(", ")} />
-          </label>
+        {error && <div className="error" role="alert">{error}</div>}
+        <div className="drawer-body" ref={body}>
+          {form ? <>
+            <h2 id="subtask-title">Edit subtask</h2>
+            <label className="field">Title<AutoTextarea rows={1} minHeight={42} value={form.title} onChange={set("title")} /></label>
+            <label className="field">Description (Markdown)<AutoTextarea minHeight={140} value={form.description} onChange={set("description")} /></label>
+            <label className="field">Acceptance criteria (one per line)<AutoTextarea minHeight={100} value={form.criteria} onChange={set("criteria")} /></label>
+            <div className="row">
+              <label className="field">Priority
+                <select className="input" value={form.priority} onChange={set("priority")}>
+                  {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
+                </select>
+              </label>
+              <label className="field grow">Depends on (IDs)
+                <input className="input" value={form.deps} onChange={set("deps")} placeholder="Comma-separated IDs" />
+              </label>
+            </div>
+          </> : <>
+            <h2 id="subtask-title">{task.title}</h2>
+            <div className="row subtask-meta">
+              <Status value={task.status} />
+              <span className={`prio-${task.priority}`}>{task.priority.toLowerCase()} priority</span>
+              {dependencies.length > 0 && <span>Dependencies: {dependencies.filter((dep) => dep?.status === "DONE").length}/{dependencies.length} done</span>}
+              {task.status === "TODO" && dependencies.every((dep) => dep?.status === "DONE") &&
+                <button className="btn small" disabled={busy} onClick={() => changeStatus("IN_PROGRESS", "Move this subtask to In progress?", "Start")}>Start</button>}
+              {task.status === "IN_PROGRESS" &&
+                <button className="btn small" disabled={busy} onClick={() => changeStatus("IN_REVIEW", "Run configured checks and move to In review?", "Submit")}>Submit for review</button>}
+              {task.status === "IN_REVIEW" && <>
+                <button className="btn small" onClick={() => leave(onReview)}>Review code</button>
+                <button className="btn good small" disabled={busy} onClick={() => changeStatus("DONE", "Approve this subtask and mark it done?", "Approve")}>Approve</button>
+              </>}
+            </div>
+            {task.status === "BLOCKED" && <div className="subtask-block">
+              <Icon name="alert" />
+              <div>{task.blocked_reason}</div>
+              <button className="btn small" disabled={busy} onClick={() => changeStatus("TODO", "Clear the block reason and move this subtask back to To do?", "Unblock")}>Unblock</button>
+            </div>}
+            <div className="tabs" role="group" aria-label="Subtask sections">
+              {["Overview", "Activity", "Resources"].map((name) => (
+                <button key={name} className={`tab ${tab === name ? "active" : ""}`} aria-pressed={tab === name} onClick={() => setTab(name)}>
+                  {name}{name === "Activity" && ` (${notes.length})`}
+                </button>
+              ))}
+            </div>
+            {tab === "Overview" && <>
+              {task.status === "BLOCKED" && latestActivity}
+              <section><h3>Description</h3>
+                {task.description ? <Markdown>{task.description}</Markdown> : <span className="muted">No description yet.</span>}
+              </section>
+              <section><h3>Acceptance criteria</h3>
+                {task.acceptance_criteria.length ? <ul className="criteria-list">
+                  {task.acceptance_criteria.map((text, i) => <li key={i}><Markdown>{text}</Markdown></li>)}
+                </ul> : <span className="muted">No criteria defined.</span>}
+              </section>
+              {dependencies.length > 0 && <section><h3>Dependencies</h3>
+                {dependencies.map((dep, i) => dep ? (
+                  <button key={dep.id} className="btn subtask-link" onClick={() => leave(() => onOpen(dep.id))}>
+                    <span>#{dep.id}</span><b>{dep.title}</b><Status value={dep.status} /><Icon name="expand" size={15} />
+                  </button>
+                ) : <p key={task.depends_on[i]}>#{task.depends_on[i]} unavailable</p>)}
+              </section>}
+              {task.status !== "BLOCKED" && latestActivity}
+            </>}
+            {tab === "Activity" && <Activity notes={notes} />}
+            {tab === "Resources" && <>
+              <section><h3>Task documents</h3><TaskDocs taskId={task.task_id} version={version} /></section>
+              <section><h3>Subtask skills</h3>
+                <SkillSelect version={version} onError={setError} inheritHint
+                  load={() => api.subtaskSkills(task.id)} save={(ids) => api.setSubtaskSkills(task.id, ids)} />
+              </section>
+            </>}
+          </>}
         </div>
-        <h4>Subtask skills</h4>
-        <SkillSelect version={version} onError={onError} inheritHint
-          load={() => api.subtaskSkills(subtask.id)} save={(ids) => api.setSubtaskSkills(subtask.id, ids)} />
-
-        <h4>Task documents</h4>
-        <TaskDocs taskId={subtask.task_id} version={version} />
-
-        <h4>Execution notes</h4>
-        {subtask.notes.length === 0 && <p className="muted">No notes yet.</p>}
-        {subtask.notes.map((n) => (
-          <div key={n.id} className={`note ${n.author}`}>
-            <small>{n.author} · {new Date(n.created_at + "Z").toLocaleString()}</small>
-            <div>{n.content}</div>
-          </div>
-        ))}
-        <form onSubmit={send} className="row">
-          <input className="input" placeholder="Add a note…" value={note} onChange={(e) => setNote(e.target.value)} />
-          <button className="btn">Send</button>
-        </form>
-        </div>
-        <div className="drawer-footer">
-          <button className="btn primary" onClick={save}>Save</button>
-          {subtask.status === "IN_REVIEW" && (
-            <button className="btn good" onClick={() => run(() => api.approve(subtask.id))}>Approve</button>
-          )}
-          <button className="btn danger" onClick={remove}>Delete</button>
-        </div>
-
+        {form ? <div className="drawer-footer">
+          <button className="btn danger" disabled={busy} onClick={remove}>Delete</button>
+          <button className="btn" disabled={busy} onClick={cancel}>Cancel</button>
+          <button className="btn primary" disabled={busy || !dirty || !form.title.trim()} onClick={save}>Save</button>
+        </div> : <form onSubmit={send} className="drawer-footer">
+          <AutoTextarea rows={1} aria-label="Add a comment" placeholder="Add a comment…" minHeight={38} maxHeight={112} value={note}
+            disabled={busy} onChange={(e) => setNote(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(e); }} />
+          <button className="btn primary" disabled={busy || !note.trim()}>Send</button>
+        </form>}
       </motion.div>
     </motion.div>
   );

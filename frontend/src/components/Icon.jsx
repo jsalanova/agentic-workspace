@@ -1,6 +1,10 @@
 import React from "react";
 
 const ICONS = {
+  maximize: "M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5",
+  minimize: "M4 9h5V4M20 9h-5V4M9 20v-5H4M15 20v-5h5",
+  close: "M6 6l12 12M18 6L6 18",
+  alert: "M12 3L2 20h20L12 3zM12 9v4m0 3v.2",
   plus: "M12 5v14M5 12h14",
   search: "M17 10a7 7 0 11-14 0 7 7 0 0114 0zM15 15l6 6",
   collapse: "M15 6l-6 6 6 6",
