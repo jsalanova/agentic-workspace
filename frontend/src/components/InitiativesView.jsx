@@ -160,11 +160,11 @@ function Epic({ epic, projects, onChange, onError, onOpenTask }) {
   );
 }
 
-function Detail({ id, projects, version, onOpen, onOpenTask, onOpenTerminal, onError }) {
+function Detail({ id, showDocument, projects, version, onOpen, onOpenTask, onOpenTerminal, onError }) {
   const [d, setD] = useState(null);
   const [editing, setEditing] = useState(false);
   const [newEpic, setNewEpic] = useState(null);
-  const [tab, setTab] = useState("overview");
+  const [tab, setTab] = useState(showDocument ? "doc" : "overview");
   const load = () => api.initiative(id).then(setD).catch((e) => onError(e.message));
   useEffect(() => { load(); }, [id, version]);
   if (!d) return <div className="page wide"><span className="skeleton" style={{ height: 120 }} /></div>;
@@ -257,9 +257,9 @@ function Detail({ id, projects, version, onOpen, onOpenTask, onOpenTerminal, onE
   );
 }
 
-export default function InitiativesView({ initiativeId, projects, version, onOpen, onOpenTask, onOpenTerminal, onError }) {
+export default function InitiativesView({ initiativeId, showDocument, projects, version, onOpen, onOpenTask, onOpenTerminal, onError }) {
   const [items, setItems] = useState(null);
   useEffect(() => { if (!initiativeId) api.initiatives().then(setItems).catch((e) => onError(e.message)); }, [initiativeId, version]);
-  if (initiativeId) return <Detail id={initiativeId} projects={projects} version={version} onOpen={onOpen} onOpenTask={onOpenTask} onOpenTerminal={onOpenTerminal} onError={onError} />;
+  if (initiativeId) return <Detail id={initiativeId} showDocument={showDocument} projects={projects} version={version} onOpen={onOpen} onOpenTask={onOpenTask} onOpenTerminal={onOpenTerminal} onError={onError} />;
   return <List items={items} onOpen={onOpen} onCreate={onOpen} onError={onError} />;
 }

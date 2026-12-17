@@ -12,8 +12,8 @@ const SERVICES = [
   { id: "repos", icon: "repo", color: "--foam", title: "Repositories", text: "Registry of the repos agents can work on, with their verify command." },
   { id: "skills", icon: "skills", color: "--iris", title: "Skills", text: "Reusable instructions for agents: the aw-* workflow, SOLID, TDD." },
   { id: "knowledge", icon: "knowledge", color: "--rose", title: "Knowledge", text: "Engineering guides indexed for semantic search (RAG)." },
-  { id: "context", icon: "book", color: "--gold", title: "Global context", text: "Rules and background every agent receives in every project." },
-  { id: "tools", icon: "tools", color: "--love", title: "Tools", text: "Backup and restore of skills and guides." },
+  { id: "context", icon: "book", color: "--gold", title: "Global context", detail: "Shared rules", text: "Rules and background every agent receives in every project." },
+  { id: "tools", icon: "tools", color: "--love", title: "Tools", detail: "Usage & backups", text: "Backup and restore of skills and guides." },
 ];
 
 function Card({ color, index, onClick, className = "", children }) {
@@ -24,7 +24,7 @@ function Card({ color, index, onClick, className = "", children }) {
   };
   return (
     <motion.button className={`service-card ${className}`} style={{ "--c": `var(${color})` }}
-      initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.04, duration: 0.25 }}
+      initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(index, 6) * 0.04, duration: 0.25 }}
       onMouseMove={track} onClick={onClick}>
       {children}
     </motion.button>
@@ -55,22 +55,19 @@ function Progress({ info }) {
   );
 }
 
-export default function LandingView({ loaded, repos, projects, version, onOpen, onCreate, onReopen, onError }) {
+export default function LandingView({ center, loaded, repos, projects, version, onOpen, onCreate, onReopen, onError }) {
   const [counts, setCounts] = useState({});
-  const [overview, setOverview] = useState(null);
-  const [live, setLive] = useState(null); // keys of the running tmux sessions; null until the bridge answers
+  const { overview, live, running } = center;
   const [quota, setQuota] = useState(null);
 
   useEffect(() => {
-    api.overview().then(setOverview).catch((e) => { setOverview({ projects: [], sessions: [] }); onError(e.message); });
-    fetch(`${BRIDGE_HTTP}/sessions`).then((r) => r.json()).then((l) => setLive(new Set(l.map((s) => s.key)))).catch(() => setLive(new Set()));
     Promise.all([api.usage(), fetch(`${BRIDGE_HTTP}/accounts`).then((r) => r.json()).catch(() => ({}))]).then(([u, acc]) => {
       const a = u.accounts.find((x) => x.account === acc.active && x.quota) || u.accounts.find((x) => x.quota);
       setQuota(a ? { account: a.account, pct: Math.round((a.quota.used / a.quota.limit) * 100) } : false);
     }).catch(() => setQuota(false));
   }, [version]);
   const byProject = Object.fromEntries((overview?.projects || []).map((p) => [p.project_id, p]));
-  const liveCount = (pid) => (overview?.sessions || []).filter((s) => s.project_id === pid && live?.has(s.key)).length;
+  const liveCount = (pid) => running[pid] || 0;
 
   useEffect(() => {
     Promise.all([api.skills(), api.guides()])
@@ -87,60 +84,58 @@ export default function LandingView({ loaded, repos, projects, version, onOpen, 
 
   return (
     <div className="page wide landing">
-      <section className="landing-main">
-      {(
-        <div className="continue">
-          <h3 className="landing-title sub">Continue</h3>
+      <section className="continue">
+          <h2 className="landing-title">Continue</h2>
           <div className="continue-row">
-            {!overview || !live
+            {center.error ? <span role="alert">{center.error}</span> : !overview
               ? [0, 1, 2].map((i) => <span key={i} className="skeleton" style={{ height: 56, width: 240, flex: "none" }} />)
               : !overview.sessions.length
                 ? <span className="muted continue-empty">No agent sessions yet. Start one from a task and it will show up here.</span>
-                : overview.sessions.map((s) => (
-                <button key={s.id} className="continue-chip" onClick={() => onReopen({ id: s.id, key: s.key, task_id: s.task_id, mode: s.mode, focus: s.focus, title: s.title }, live.has(s.key))}
+                : overview.sessions.slice(0, 8).map((s) => (
+                <button key={s.id} className="continue-chip" onClick={() => onReopen(s, !!live?.has(s.key))}
                   title={`${s.task_title} — ${modeOf(s.mode).label}${s.model ? ` (${s.model})` : ""}`}>
-                  <span className={`live-dot ${live.has(s.key) ? "on" : ""}`} />
+                  <span className={`live-dot ${live?.has(s.key) ? "on" : ""}`} />
                   <span className="continue-main">
                     <span className="continue-title">{modeOf(s.mode).icon} {s.task_title}</span>
-                    <span className="muted continue-sub">{s.project_name} · {live.has(s.key) ? "running" : ago(s.last_opened_at)}</span>
+                    <span className="muted continue-sub">{s.project_name} · {live?.has(s.key) ? "running" : ago(s.last_opened_at)}</span>
                   </span>
                 </button>
               ))}
           </div>
-        </div>
-      )}
-      <h2 className="landing-title">Projects</h2>
-      <div className="service-grid centered">
+      </section>
+      <section>
+      <div className="landing-heading">
+        <h2 className="landing-title">Projects {loaded.projects && <span className="badge">{projects.length}</span>}</h2>
+        <button className="btn primary row" onClick={onCreate}><Icon name="plus" size={16} />New project</button>
+      </div>
+      <div className="service-grid">
         {!loaded.projects && [0, 1, 2].map((i) => <span key={i} className="service-card project-card skeleton" style={{ height: 181 }} />)}
         {loaded.projects && projects.map((p, i) => (
           <Card key={p.id} color={PALETTE[p.id % PALETTE.length]} index={i} className={`project-card ${p.status === "ARCHIVED" ? "archived" : ""}`}
             onClick={() => onOpen(`/project/${p.id}`)}>
-            <span className="service-title">{p.name}</span>
-            <span className="service-text clamp">{p.description || "No description."}</span>
+            <span className="row"><span className="service-icon"><Icon name="folder" size={20} /></span><span className="service-title">{p.name}</span></span>
+            <span className="service-text clamp">{p.description}</span>
             <Progress info={overview ? byProject[p.id] || { subtasks: {}, tasks: {} } : null} />
-            <span className="row" style={{ gap: 6 }}>
-              <span className="badge">{p.repo.name}</span>
+            <span className="project-meta">
+              <span className="badge"><Icon name="repo" size={12} />{p.repo.name}</span>
               {liveCount(p.id) > 0 && <span className="badge live-badge"><span className="live-dot on" />{liveCount(p.id)} {liveCount(p.id) === 1 ? "agent" : "agents"}</span>}
               {p.status === "ARCHIVED" && <span className="badge">archived</span>}
             </span>
           </Card>
         ))}
-        {loaded.projects && <Card color="--muted" index={projects.length} className="project-card new-card" onClick={onCreate}>
-          <span className="service-icon"><Icon name="plus" size={26} /></span>
-          <span className="service-title">New project</span>
-        </Card>}
+        {loaded.projects && !projects.length && <span className="muted">Create your first project to organize tasks and start an agent session.</span>}
       </div>
       </section>
 
-      <section className="landing-bottom">
-      <h3 className="landing-title sub">Workspace</h3>
+      <section>
+      <h2 className="landing-title">Workspace</h2>
       <div className="service-grid compact">
         {SERVICES.map((s, i) => (
           <Card key={s.id} color={s.color} index={projects.length + 1 + i} onClick={() => onOpen(`/${s.id}`)}>
-            <span className="service-icon"><Icon name={s.icon} size={26} /></span>
+            <span className="service-icon"><Icon name={s.icon} size={20} /></span>
             <span className="service-title">{s.title}</span>
             <span className="service-text">{s.text}</span>
-            <span className="badge" style={badge(s.id) ? undefined : { visibility: "hidden" }}>{badge(s.id) || "…"}</span>
+            <span className="service-detail">{badge(s.id) || s.detail}</span>
           </Card>
         ))}
       </div>

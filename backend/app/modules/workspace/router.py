@@ -129,8 +129,8 @@ def put_account_quota(account: str, body: schemas.AccountQuotaIn, db: Session = 
 
 @router.get("/overview", tags=["terminals"], response_model=dict,
             summary="Home page data: subtask progress per project and the most recent agent sessions")
-def get_overview(db: Session = Depends(get_db)):
-    return service.overview(db)
+def get_overview(live: Optional[List[str]] = Query(None), db: Session = Depends(get_db)):
+    return service.overview(db, live=live)
 
 
 @router.get("/usage", tags=["terminals"], response_model=dict,

@@ -102,8 +102,10 @@ def test_draft_approve_reject_and_history(client):
 
     d = client.put("/api/sections/{}/draft".format(sid), json={"content": "v1"}).json()
     assert (d["draft"], d["draft_by"], d["content"]) == ("v1", "agent", "")
+    assert [(i["kind"], i["id"]) for i in client.get("/api/overview").json()["inbox"]] == [("DRAFT", sid)]
     r = client.post("/api/sections/{}/approve".format(sid), json={}).json()
     assert (r["content"], r["updated_by"], r["draft"]) == ("v1", "agent", None)
+    assert client.get("/api/overview").json()["inbox"] == []
     assert client.get("/api/sections/{}/versions".format(sid)).json() == []  # nothing replaced yet
 
     client.put("/api/sections/{}/draft".format(sid), json={"content": "v2"})

@@ -8,7 +8,6 @@ import EpicSelect from "./EpicSelect.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
 import { dialog } from "./Dialog.jsx";
 import SubtaskBar from "./SubtaskBar.jsx";
-import { BRIDGE_HTTP } from "./TerminalView.jsx";
 
 const COLUMNS = [["TODO", "To do"], ["IN_PROGRESS", "In progress"], ["DONE", "Done"]];
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
@@ -96,15 +95,18 @@ function NewTask({ project, repos, onClose, onCreated, onError }) {
   );
 }
 
-export default function ProjectView({ projectId, repos, version, onOpenTask, onOpenTerminal, onDeleted, onError }) {
+export default function ProjectView({ projectId, center, repos, version, onOpenTask, onOpenTerminal, onDeleted, onError }) {
   const [project, setProject] = useState(null);
   const [board, setBoard] = useState(null);
   const [tab, setTab] = useState("tasks");
   const [creating, setCreating] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [menu, setMenu] = useState(false);
-  const [stats, setStats] = useState(null); // subtask totals and the tasks with a live agent
-  const [liveTasks, setLiveTasks] = useState({});
+  const stats = center.overview && (center.overview.projects.find((x) => x.project_id === projectId) || { subtasks: {}, tasks: {} });
+  const liveTasks = {};
+  for (const { connected, rec } of center.agents) {
+    if (connected && rec?.project_id === projectId) liveTasks[rec.task_id] = (liveTasks[rec.task_id] || 0) + 1;
+  }
 
   useEffect(() => {
     if (!menu) return;
@@ -112,15 +114,6 @@ export default function ProjectView({ projectId, repos, version, onOpenTask, onO
     window.addEventListener("click", close);
     return () => window.removeEventListener("click", close);
   }, [menu]);
-
-  useEffect(() => {
-    Promise.all([api.overview(), fetch(`${BRIDGE_HTTP}/sessions`).then((r) => r.json()).catch(() => [])]).then(([o, l]) => {
-      const keys = new Set(l.map((x) => x.key)), by = {};
-      o.sessions.forEach((x) => { if (x.project_id === projectId && keys.has(x.key)) by[x.task_id] = (by[x.task_id] || 0) + 1; });
-      setLiveTasks(by);
-      setStats(o.projects.find((x) => x.project_id === projectId) || { subtasks: {}, tasks: {} });
-    }).catch(() => {});
-  }, [projectId, version]);
 
   useEffect(() => {
     Promise.all([api.project(projectId), api.projectBoard(projectId, showArchived)])

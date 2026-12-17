@@ -4,11 +4,12 @@ import re
 import threading
 from typing import Dict, List, Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.modules.kanban.models import Task, Project, Subtask, SubtaskNote
+from app.modules.initiatives.models import Initiative, InitiativeSection
+from app.modules.kanban.models import Task, Project, ProjectStatus, Subtask, SubtaskNote, SubtaskStatus, TaskStatus
 from app.modules.kanban.service import Conflict, NotFound, task_repos
 from app.modules.repos.models import Repo
 from app.modules.workspace import git, schemas
@@ -305,8 +306,33 @@ def put_account_quota(db: Session, account: str, data: schemas.AccountQuotaIn) -
     db.commit()
 
 
-def overview(db: Session, recent: int = 8) -> dict:
-    """What the home page shows: subtask progress per project and the most recent agent sessions."""
+def inbox(db: Session) -> list:
+    active = (Project.status == ProjectStatus.ACTIVE, Task.archived.isnot(True), Task.status != TaskStatus.DONE)
+    scope = (Project.id.label("project_id"), Project.name.label("project_name"),
+             Task.id.label("task_id"), Task.title.label("task_title"))
+    pending = (select(*scope, Subtask.id, Subtask.title, Subtask.status.label("kind"), Subtask.blocked_reason)
+               .select_from(Subtask).join(Task).join(Project)
+               .where(*active, Subtask.status.in_([SubtaskStatus.BLOCKED, SubtaskStatus.IN_REVIEW]))
+               .order_by(Subtask.updated_at.desc(), Subtask.id.desc()))
+    items = [dict(row) for row in db.execute(pending).mappings()]
+
+    # A successful retry clears only the failure for that task and repository.
+    latest = (select(func.max(CommandRun.id)).where(CommandRun.kind == "verify")
+              .group_by(CommandRun.task_id, CommandRun.repo_id))
+    failures = (select(*scope, CommandRun.id, Repo.name.label("repo_name"), CommandRun.exit_code)
+                .select_from(CommandRun).join(Task, Task.id == CommandRun.task_id).join(Project, Project.id == Task.project_id)
+                .join(Repo, Repo.id == CommandRun.repo_id)
+                .where(*active, CommandRun.id.in_(latest), CommandRun.exit_code != 0))
+    items.extend(dict(row, kind="VERIFY") for row in db.execute(failures).mappings())
+    drafts = (select(InitiativeSection.id, InitiativeSection.title, InitiativeSection.initiative_id,
+                     Initiative.name.label("initiative_name")).join(Initiative)
+              .where(InitiativeSection.draft.isnot(None)).order_by(InitiativeSection.draft_at.desc()))
+    items.extend(dict(row, kind="DRAFT") for row in db.execute(drafts).mappings())
+    return items
+
+
+def overview(db: Session, recent: int = 8, live: Optional[List[str]] = None) -> dict:
+    """Project progress, recent sessions plus any older live sessions, and pending decisions."""
     projects: Dict[int, dict] = {}
     rows = db.execute(select(Task.project_id, Task.status, func.count()).where(Task.archived.isnot(True))
                       .group_by(Task.project_id, Task.status)).all()
@@ -316,19 +342,19 @@ def overview(db: Session, recent: int = 8) -> dict:
                       .where(Task.archived.isnot(True)).group_by(Task.project_id, Subtask.status)).all()
     for pid, status, n in rows:
         projects.setdefault(pid, {"project_id": pid, "tasks": {}, "subtasks": {}})["subtasks"][status.value] = n
-    names = {p.id: p.name for p in db.scalars(select(Project))}
-    sessions, seen = [], set()
-    for rec in db.scalars(select(TerminalSession).order_by(TerminalSession.last_opened_at.desc(), TerminalSession.id.desc())):
-        task = db.get(Task, rec.task_id)
-        if rec.key in seen or task is None:  # a key reused by Restart counts once (its newest record)
-            continue
-        seen.add(rec.key)
-        sessions.append({"id": rec.id, "key": rec.key, "task_id": task.id, "task_title": task.title, "project_id": task.project_id,
-                         "project_name": names.get(task.project_id, ""), "mode": rec.mode, "focus": rec.focus, "title": rec.title,
-                         "model": rec.model, "usage_aic": rec.usage_aic or 0, "last_opened_at": rec.last_opened_at.isoformat()})
-        if len(sessions) >= recent:
-            break
-    return {"projects": list(projects.values()), "sessions": sessions}
+    s = TerminalSession
+    order = (s.last_opened_at.desc(), s.id.desc())
+    # Restart may reuse a key. Rank before applying the home page limit.
+    ranked = select(s.id, s.last_opened_at, func.row_number().over(partition_by=s.key, order_by=order).label("pos")).cte()
+    newest = (select(ranked.c.id).where(ranked.c.pos == 1)
+              .order_by(ranked.c.last_opened_at.desc(), ranked.c.id.desc()).limit(recent).correlate(None))
+    query = (select(s.id, s.key, s.task_id, Task.title.label("task_title"), Task.project_id,
+                    Project.name.label("project_name"), s.mode, s.focus, s.title, s.model,
+                    func.coalesce(s.usage_aic, 0).label("usage_aic"), s.last_opened_at)
+             .select_from(s).join(Task).join(Project).join(ranked, ranked.c.id == s.id)
+             .where(ranked.c.pos == 1, or_(s.id.in_(newest), s.key.in_(live or []))).order_by(*order))
+    return {"projects": list(projects.values()), "sessions": [dict(row) for row in db.execute(query).mappings()],
+            "inbox": inbox(db)}
 
 
 def usage_summary(db: Session) -> dict:

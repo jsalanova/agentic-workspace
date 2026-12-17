@@ -47,9 +47,15 @@ def test_review_gate_runs_per_repo_verification(client):
     r = st("IN_REVIEW")
     assert r.status_code == 409 and "Verification failed" in r.json()["detail"] and "[one]" in r.json()["detail"]
     assert client.get("/api/subtasks/{}".format(t)).json()["status"] == "IN_PROGRESS"
+    pending = client.get("/api/overview").json()["inbox"]
+    assert [(i["kind"], i["repo_name"]) for i in pending] == [("VERIFY", "one")]
 
     write("one", "ok.txt", "1")
     assert st("IN_REVIEW").status_code == 200
+    pending = client.get("/api/overview").json()["inbox"]
+    assert [(i["kind"], i["id"]) for i in pending] == [("IN_REVIEW", t)]
+    assert client.post("/api/subtasks/{}/approve".format(t)).status_code == 200
+    assert client.get("/api/overview").json()["inbox"] == []
     runs = client.get("/api/projects/{}/commands".format(p), params={"subtask_id": t}).json()
     assert sorted(r["exit_code"] for r in runs if r["kind"] == "verify") == [0, 0, 0, 1]
     assert len(client.post("/api/tasks/{}/verify".format(e)).json()) == 2
@@ -169,6 +175,22 @@ def test_overview(client):
     proj = {x["project_id"]: x for x in o["projects"]}[p]
     assert proj["subtasks"] == {"TODO": 1, "IN_PROGRESS": 1} and sum(proj["tasks"].values()) == 1
     assert len(o["sessions"]) == 1 and o["sessions"][0]["project_id"] == p and o["sessions"][0]["task_id"] == e
+    for i in range(8):
+        rec = dict(body, key=f"new{i}", cli_session=f"11111111-2222-3333-4444-{i:012d}")
+        assert client.post(f"/api/tasks/{e}/terminal-sessions", json=rec).status_code == 200
+    assert len(client.get("/api/overview").json()["sessions"]) == 8
+    sessions = client.get("/api/overview?live=k1").json()["sessions"]
+    assert len(sessions) == 9 and sessions[-1]["id"] == o["sessions"][0]["id"]
+
+
+def test_inbox_blocked_subtask_hidden_when_archived(client):
+    task = mk_task(client, mk_project(client))
+    subtask = mk_subtask(client, task)
+    client.patch(f"/api/subtasks/{subtask}/status", json={"status": "BLOCKED", "reason": "Waiting for feedback"})
+    item, = client.get("/api/overview").json()["inbox"]
+    assert item["kind"] == "BLOCKED" and item["blocked_reason"] == "Waiting for feedback"
+    client.patch(f"/api/tasks/{task}/archive", json={"archived": True})
+    assert client.get("/api/overview").json()["inbox"] == []
 
 
 def test_mode_settings(client):

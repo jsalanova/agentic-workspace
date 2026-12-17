@@ -77,7 +77,7 @@ export const api = {
   taskBoard: (id) => request("GET", `/api/tasks/${id}/board`),
   terminalSessions: (eid) => request("GET", `/api/tasks/${eid}/terminal-sessions`),
   deleteTerminalSession: (id) => request("DELETE", `/api/terminal-sessions/${id}`),
-  overview: () => request("GET", "/api/overview"),
+  overview: (keys = []) => request("GET", `/api/overview${keys.length ? `?${new URLSearchParams(keys.map((key) => ["live", key]))}` : ""}`),
   usage: () => request("GET", "/api/usage"),
   modelCatalog: () => request("GET", "/api/model-catalog"),
   modeSettings: () => request("GET", "/api/mode-settings"),

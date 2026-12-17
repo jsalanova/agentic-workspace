@@ -11,9 +11,8 @@ const BAR_H = 47;
 const FONT_MIN = 9, FONT_MAX = 24, FONT_DEFAULT = 13;
 const BASE_TITLE = document.title;
 
-export default function TerminalDock({ terms, activeId, open, height, onSelect, onClose, onCloseAll, onNew, onToggle, onHeight }) {
-  const [status, setStatus] = useState({}); // id -> idle | connecting | running
-  const [activity, setActivity] = useState({}); // id -> "working" | "waiting"
+export default function TerminalDock({ terms, activeId, open, height, onSelect, onClose, onCloseAll, onNew, onToggle, onHeight,
+  status, setStatus, activity, setActivity }) {
   const [fontSize, setFontSize] = useState(() => Math.min(FONT_MAX, Math.max(FONT_MIN, Number(localStorage.getItem("termFont")) || FONT_DEFAULT)));
   const senders = useRef({});
   const dragging = useRef(false);
@@ -41,14 +40,6 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
   const applySkill = (name) => {
     const ok = senders.current[activeId]?.(`Apply skill ${name}: read it with \`aw skill ${name}\` and follow it for this subtask.`);
     if (!ok) dialog.alert("The active terminal has no running session.", { title: "No session" });
-  };
-
-  const close = async (t) => {
-    if (status[t.id] && status[t.id] !== "idle" && !(await dialog.confirm(`Session "${t.title}" is still running. Kill it?`, { danger: true, confirmText: "Kill session" }))) return;
-    try { await fetch(`${BRIDGE_HTTP}/sessions/${t.id}`, { method: "DELETE" }); } catch { /* bridge is down */ }
-    setStatus((prev) => { const n = { ...prev }; delete n[t.id]; return n; });
-    setAct(t.id)(null);
-    onClose(t.id);
   };
 
   const closeAll = async () => {
@@ -94,7 +85,7 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
                 : <span className={`dot ${activity[t.id] === "working" ? "working" : status[t.id] || "idle"}`} />}
               <span title={modeOf(t.mode).label}>{modeOf(t.mode).icon}</span>
               <span className="dock-tab-title">{t.title}</span>
-              <button className="dock-x" title="Close and kill session" onClick={(e) => { e.stopPropagation(); close(t); }}>×</button>
+              <button className="dock-x" title="Close and kill session" onClick={(e) => { e.stopPropagation(); onClose(t.id); }}>×</button>
             </div>
           ))}
         </div>

@@ -15,7 +15,9 @@ import ToolsView from "./components/ToolsView.jsx";
 import LandingView from "./components/LandingView.jsx";
 import Icon from "./components/Icon.jsx";
 import SidebarTip from "./components/SidebarTip.jsx";
-import { DialogHost } from "./components/Dialog.jsx";
+import { dialog, DialogHost } from "./components/Dialog.jsx";
+import AgentCenter from "./components/AgentCenter.jsx";
+import useAgentCenter from "./useAgentCenter.js";
 import SkillsView from "./components/SkillsView.jsx";
 import TemplatesView from "./components/TemplatesView.jsx";
 import InitiativesView from "./components/InitiativesView.jsx";
@@ -24,23 +26,25 @@ import TodoView from "./components/TodoView.jsx";
 // Hash routes (so the browser back button works): #/repos, #/context, #/project/:pid, #/project/:pid/task/:eid
 function parseRoute(hash) {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  if (parts[0] === "agents" || parts[0] === "inbox") return { page: parts[0] };
   if (parts[0] === "repos") return { page: "repos" };
   if (parts[0] === "context") return { page: "context" };
   if (parts[0] === "skills") return { page: "skills" };
   if (parts[0] === "templates") return { page: "templates" };
-  if (parts[0] === "initiatives") return { page: "initiatives", initiativeId: parts[1] ? Number(parts[1]) : null };
+  if (parts[0] === "initiatives") return { page: "initiatives", initiativeId: parts[1] ? Number(parts[1]) : null, document: parts[2] === "document" };
   if (parts[0] === "todo") return { page: "todo" };
   if (parts[0] === "knowledge") return { page: "knowledge" };
   if (parts[0] === "tools") return { page: "tools" };
   if (parts[0] === "project" && parts[1]) {
     const projectId = Number(parts[1]);
-    if ((parts[2] === "task" || parts[2] === "epic") && parts[3]) return { page: "task", projectId, taskId: Number(parts[3]) };
+    if ((parts[2] === "task" || parts[2] === "epic") && parts[3]) return { page: "task", projectId, taskId: Number(parts[3]),
+      git: parts[4] === "git", subtaskId: parts[4] === "subtask" ? Number(parts[5]) : null };
     return { page: "project", projectId };
   }
   return { page: "home" };
 }
 
-const go = (path) => { window.location.hash = path; };
+const narrowScreen = window.matchMedia("(max-width: 768px)");
 
 function NewProject({ repos, onClose, onCreated, onError }) {
   const [form, setForm] = useState({ name: "", description: "", repo_id: repos[0] ? repos[0].id : "" });
@@ -90,7 +94,7 @@ function NewProject({ repos, onClose, onCreated, onError }) {
 function NavItem({ collapsed, active, icon, label, onClick, trailing, tipSub }) {
   return (
     <button className={`btn nav-item ${collapsed ? "icon-only" : ""} ${active ? "active" : ""}`} onClick={onClick}
-      title={collapsed ? undefined : label} data-tip={label} data-tip-sub={tipSub || undefined} aria-label={label}>
+      title={collapsed ? undefined : label} data-tip={label} data-tip-sub={tipSub || undefined} aria-label={label} aria-current={active ? "page" : undefined}>
       <Icon name={icon} />
       {!collapsed && <span className="nav-text">{label}</span>}
       {!collapsed && trailing}
@@ -125,18 +129,16 @@ export default function App() {
   useEffect(() => { // drop tabs whose tmux session no longer exists (if the bridge responds)
     fetch(`${BRIDGE_HTTP}/sessions`).then((r) => r.json()).then((live) => {
       const keys = new Set(live.map((x) => x.key));
-      setTerms((ts) => ts.filter((t) => keys.has(t.id)));
+      setTerms((ts) => ts.filter((t) => !t.resume || keys.has(t.id)));
     }).catch(() => {});
   }, []);
   const [version, setVersion] = useState(0); // bumped on every SSE event so views refetch
-  const [running, setRunning] = useState({}); // project id -> live agent sessions
+  const [status, setStatus] = useState({});
+  const [activity, setActivity] = useState({});
+  const center = useAgentCenter(version, terms, status, activity);
+  const { running } = center;
   const [planPct, setPlanPct] = useState(null);
   useEffect(() => {
-    Promise.all([api.overview(), fetch(`${BRIDGE_HTTP}/sessions`).then((r) => r.json()).catch(() => [])]).then(([o, l]) => {
-      const keys = new Set(l.map((x) => x.key)), by = {};
-      o.sessions.forEach((x) => { if (keys.has(x.key)) by[x.project_id] = (by[x.project_id] || 0) + 1; });
-      setRunning(by);
-    }).catch(() => {});
     Promise.all([api.usage(), fetch(`${BRIDGE_HTTP}/accounts`).then((r) => r.json()).catch(() => ({}))]).then(([u, acc]) => {
       const a = u.accounts.find((x) => x.account === acc.active && x.quota) || u.accounts.find((x) => x.quota);
       setPlanPct(a ? Math.round((a.quota.used / a.quota.limit) * 100) : null);
@@ -173,17 +175,40 @@ export default function App() {
     }
     setActiveTerm(rec.key);
   };
-  const closeTerm = (id) => {
-    const rest = terms.filter((t) => t.id !== id);
-    setTerms(rest);
-    if (activeTerm === id) setActiveTerm(rest.length ? rest[rest.length - 1].id : null);
+  const closeTerm = async (id) => {
+    const agent = center.agents.find((a) => a.key === id);
+    if (!agent) return;
+    const title = agent.tab?.title || agent.rec?.task_title || id;
+    if (agent.state !== "Ended" && !(await dialog.confirm(`Stop session "${title}"?`, { danger: true, confirmText: "Stop session" }))) return;
+    try {
+      const res = await fetch(`${BRIDGE_HTTP}/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch (e) {
+      setError(`Could not stop session: ${e.message}`);
+      return;
+    }
+    const remove = (prev) => { const next = { ...prev }; delete next[id]; return next; };
+    setStatus(remove);
+    setActivity(remove);
+    setTerms((ts) => ts.filter((t) => t.id !== id));
+    setActiveTerm((current) => current === id ? terms.findLast((t) => t.id !== id)?.id || null : current);
   };
   const setHeight = (h) => { setDockHeight(h); localStorage.setItem("dockHeight", String(h)); };
-  const [collapsed, setCollapsed] = useState(() => {
-    const saved = localStorage.getItem("sidebar");
-    return saved ? saved === "collapsed" : window.innerWidth < 768;
-  });
-  useEffect(() => { localStorage.setItem("sidebar", collapsed ? "collapsed" : "expanded"); }, [collapsed]);
+  const sidebarDefault = () => narrowScreen.matches || localStorage.getItem("sidebar") === "collapsed";
+  const [collapsed, setCollapsed] = useState(sidebarDefault);
+  useEffect(() => {
+    const resize = () => setCollapsed(sidebarDefault());
+    narrowScreen.addEventListener("change", resize);
+    return () => narrowScreen.removeEventListener("change", resize);
+  }, []);
+  const toggleSidebar = () => {
+    if (!narrowScreen.matches) localStorage.setItem("sidebar", collapsed ? "expanded" : "collapsed");
+    setCollapsed(!collapsed);
+  };
+  const go = (path) => {
+    if (narrowScreen.matches) setCollapsed(true);
+    window.location.hash = path;
+  };
 
   // Circular reveal from the toggle via the View Transitions API; plain switch as fallback.
   const toggleTheme = (el) => {
@@ -221,10 +246,16 @@ export default function App() {
 
   const project = projects.find((p) => p.id === route.projectId);
   const goProject = () => go(`/project/${route.projectId}`);
-  const pageKey = `${route.page}-${route.projectId || ""}-${route.taskId || ""}-${route.initiativeId || ""}`;
+  const pageKey = `${route.page}-${route.projectId || ""}-${route.taskId || ""}-${route.initiativeId || ""}-${route.subtaskId || ""}-${route.git || route.document || ""}`;
 
   let content;
-  if (route.page === "repos") {
+  if (route.page === "agents" || route.page === "inbox") {
+    content = <AgentCenter center={center} inbox={route.page === "inbox"} projects={projects} onStart={openTerminal} onOpen={go} onStop={closeTerm}
+      onTerminal={(a) => {
+        if (a.tab) { setActiveTerm(a.key); setDockOpen(true); }
+        else reopenTerminal(a.rec, a.connected);
+      }} onError={setError} />;
+  } else if (route.page === "repos") {
     content = <ReposView version={version} onError={setError} />;
   } else if (route.page === "knowledge") {
     content = <KnowledgeView projects={projects} version={version} onError={setError} />;
@@ -233,7 +264,7 @@ export default function App() {
   } else if (route.page === "skills") {
     content = <SkillsView version={version} onError={setError} />;
   } else if (route.page === "initiatives") {
-    content = <InitiativesView initiativeId={route.initiativeId} projects={projects} version={version} onOpen={(id) => go(id ? `/initiatives/${id}` : "/initiatives")} onOpenTerminal={openInitiativeTerminal}
+    content = <InitiativesView initiativeId={route.initiativeId} showDocument={route.document} projects={projects} version={version} onOpen={(id) => go(id ? `/initiatives/${id}` : "/initiatives")} onOpenTerminal={openInitiativeTerminal}
       onOpenTask={(t) => go(`/project/${t.project_id}/task/${t.id}`)} onError={setError} />;
   } else if (route.page === "todo") {
     content = <TodoView projects={projects} version={version} onError={setError} onChange={refreshTodos} />;
@@ -242,13 +273,13 @@ export default function App() {
   } else if (route.page === "context") {
     content = <ContextView kind="global" version={version} onError={setError} />;
   } else if (route.page === "project") {
-    content = <ProjectView key={route.projectId} projectId={route.projectId} repos={repos} version={version}
+    content = <ProjectView key={route.projectId} projectId={route.projectId} center={center} repos={repos} version={version}
       onOpenTask={(id) => go(`/project/${route.projectId}/task/${id}`)} onOpenTerminal={openTerminal} onDeleted={() => go("/")} onError={setError} />;
   } else if (route.page === "task" && project) {
-    content = <TaskView key={route.taskId} taskId={route.taskId} project={project} repos={repos} version={version}
+    content = <TaskView key={route.taskId} taskId={route.taskId} initialSubtask={route.subtaskId} showGit={route.git} project={project} repos={repos} version={version}
       onBack={goProject} onDeleted={goProject} onOpenTask={(id) => go(`/project/${project.id}/task/${id}`)} onOpenTerminal={openTerminal} onReopenTerminal={reopenTerminal} onError={setError} />;
   } else if (route.page === "home") {
-    content = <LandingView loaded={loaded} repos={repos} projects={projects} version={version} onOpen={(path) => go(path)} onCreate={() => setCreating(true)} onReopen={reopenTerminal} onError={setError} />;
+    content = <LandingView center={center} loaded={loaded} repos={repos} projects={projects} version={version} onOpen={(path) => go(path)} onCreate={() => setCreating(true)} onReopen={reopenTerminal} onError={setError} />;
   } else {
     content = <div className="empty">Select or create a project to get started.</div>;
   }
@@ -265,22 +296,26 @@ export default function App() {
               <Classic toggled={theme === "main"} toggle={() => toggleTheme(toggleRef.current)} duration={650}
                 className="theme-btn" title="Toggle theme" placeholder="" />
             </span>
-            <button className="icon-btn" onClick={() => setCollapsed(!collapsed)}
+            <button className="icon-btn" onClick={toggleSidebar} aria-expanded={!collapsed} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
               data-tip={collapsed ? "Expand sidebar" : undefined} title={collapsed ? undefined : "Collapse sidebar"}>
               <Icon name={collapsed ? "expand" : "collapse"} />
             </button>
           </div>
         </div>
         <NavItem collapsed={collapsed} active={route.page === "home"} icon="home" label="Home" onClick={() => go("/")} />
+        <NavItem collapsed={collapsed} active={route.page === "inbox"} icon="inbox" label="Inbox" onClick={() => go("/inbox")}
+          tipSub={`${center.pendingCount} pending`} trailing={center.pendingCount > 0 && <span className="badge plan warm">{center.pendingCount}</span>} />
+        <NavItem collapsed={collapsed} active={route.page === "agents"} icon="agents" label="Agents" onClick={() => go("/agents")}
+          tipSub={`${center.activeCount} active`} trailing={center.activeCount > 0 && <span className="badge">{center.activeCount}</span>} />
         <NavItem collapsed={collapsed} active={route.page === "initiatives"} icon="initiatives" label="Initiatives" onClick={() => go("/initiatives")} />
         <div className="nav-section">
           {!collapsed && <span>Projects</span>}
-          <button className="icon-btn" onClick={() => setCreating(true)} title={collapsed ? undefined : "New project"} data-tip={collapsed ? "New project" : undefined}><Icon name="plus" size={16} /></button>
+          <button className="icon-btn" aria-label="New project" onClick={() => { if (narrowScreen.matches) setCollapsed(true); setCreating(true); }} title={collapsed ? undefined : "New project"} data-tip={collapsed ? "New project" : undefined}><Icon name="plus" size={16} /></button>
         </div>
         <div className="project-list">
           <AnimatePresence initial={false}>
             {[...projects].sort((x, y) => (x.status === "ARCHIVED") - (y.status === "ARCHIVED")).map((p) => (
-              <motion.div key={p.id} title={collapsed ? undefined : `${p.name} · ${p.repo.name}`}
+              <motion.button key={p.id} aria-label={p.name} aria-current={p.id === route.projectId ? "location" : undefined} title={collapsed ? undefined : `${p.name} · ${p.repo.name}`}
                 data-tip={collapsed ? p.name : undefined}
                 data-tip-sub={collapsed ? `${p.repo.name}${running[p.id] > 0 ? ` · ${running[p.id]} agent(s) running` : ""}` : undefined}
                 className={`project-item ${p.id === route.projectId ? "active" : ""} ${p.status === "ARCHIVED" ? "archived" : ""}`}
@@ -295,7 +330,7 @@ export default function App() {
                     {running[p.id] > 0 ? <span className="live-dot on" title={`${running[p.id]} agent(s) running`} /> : null}
                   </>
                 )}
-              </motion.div>
+              </motion.button>
             ))}
           </AnimatePresence>
         </div>
@@ -325,6 +360,7 @@ export default function App() {
           </motion.div>
         </AnimatePresence>
         <TerminalDock terms={terms} activeId={activeTerm} open={dockOpen} height={dockHeight}
+          status={status} setStatus={setStatus} activity={activity} setActivity={setActivity}
           onSelect={setActiveTerm} onClose={closeTerm} onToggle={() => setDockOpen((o) => !o)} onHeight={setHeight}
           onCloseAll={() => { setTerms([]); setActiveTerm(null); }}
           onNew={(mode) => {

@@ -104,11 +104,11 @@ function AgentContext({ taskId, version, onError }) {
   );
 }
 
-export default function TaskView({ taskId, project, repos, version, onBack, onDeleted, onOpenTask, onOpenTerminal, onReopenTerminal, onError }) {
+export default function TaskView({ taskId, initialSubtask, showGit, project, repos, version, onBack, onDeleted, onOpenTask, onOpenTerminal, onReopenTerminal, onError }) {
   const [task, setTask] = useState(null);
   const [board, setBoard] = useState(null);
-  const [tab, setTab] = useState("subtasks");
-  const [subtaskId, setSubtaskId] = useState(null);
+  const [tab, setTab] = useState(showGit ? "git" : "subtasks");
+  const [subtaskId, setSubtaskId] = useState(initialSubtask);
   const [menu, setMenu] = useState(false);
   useEffect(() => {
     if (!menu) return;
@@ -224,7 +224,7 @@ export default function TaskView({ taskId, project, repos, version, onBack, onDe
       {tab === "agent" && <AgentContext taskId={task.id} version={version} onError={onError} />}
 
       <AnimatePresence>
-        {subtaskId && <SubtaskDrawer key="drawer" subtaskId={subtaskId} subtasks={allSubtasks} version={version} onClose={() => setSubtaskId(null)} onError={onError} />}
+        {allSubtasks.some((s) => s.id === subtaskId) && <SubtaskDrawer key="drawer" subtaskId={subtaskId} subtasks={allSubtasks} version={version} onClose={() => setSubtaskId(null)} onError={onError} />}
       </AnimatePresence>
     </>
   );
