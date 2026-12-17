@@ -494,6 +494,25 @@ def cmd_branch(_):
         print(f"{b['repo_name']}: {b['branch']} (base {b['base_branch']})")
 
 
+def cmd_checkpoint(args):
+    path = f"/api/tasks/{task_id()}/checkpoints"
+    if args.name:
+        rows = [call("POST", path, {"name": args.name, "description": args.description,
+                                    "source": "cli", "agent": os.environ.get("WORKSPACE_MODE", "executor")})]
+    else:
+        if args.description:
+            die("A description requires a checkpoint name.")
+        rows = call("GET", path)
+    for row in rows:
+        print(f"#{row['id']} {row['created_at']} [{row['source']}] {row['name']}")
+        if row["description"]:
+            print(f"  {row['description']}")
+        for repo in row["repos"]:
+            print(f"  {repo['name']} ({repo['branch']}): {len(repo['files'])} local changes")
+    if not rows:
+        print("No checkpoints yet.")
+
+
 def cmd_quality(_):
     data = call("GET", f"/api/tasks/{task_id()}/quality")
     for gate in data["gates"]:
@@ -623,6 +642,9 @@ def main():
     add("branch", cmd_branch, "create/activate the task branch (before editing)")
     add("verify", cmd_verify, "run the verification commands")
     add("quality", cmd_quality, "show project approval checks; exits 1 for unmet required rules")
+    sp = add("checkpoint", cmd_checkpoint, "list checkpoints or save local changes under NAME",
+             ("name", {"nargs": "?"}))
+    sp.add_argument("--description", default="")
     sp = add("commit", cmd_commit, "commit all changes of a repo", ("repo", {"type": int}), ("message", {}))
     sp.add_argument("--subtask", type=int, help="subtask the commit belongs to")
     add("diff", cmd_diff, "commits and diff of the task branch")

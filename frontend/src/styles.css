@@ -395,6 +395,12 @@ body::before {
 @media (prefers-reduced-motion: reduce) { .live-dot.on { animation: none; } .continue-chip, .continue-chip:hover { transition: none; transform: none; } }
 .continue-empty { font-size: 13px; }
 
+.checkpoints .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.checkpoints .review-bar { margin-bottom: 8px; }
+.checkpoints summary { cursor: pointer; padding: 4px 0; }
+.checkpoints pre { max-height: 350px; overflow: auto; background: var(--base); padding: 10px; }
+.checkpoints button { justify-self: start; }
+
 /* Definition of Done */
 .quality-rule { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .quality-rule > span:first-child { flex: 1 1 240px; }

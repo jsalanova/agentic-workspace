@@ -18,6 +18,20 @@ class TaskBranch(Base):
     base_branch: Mapped[str] = mapped_column(String(200))
 
 
+class Checkpoint(Base):
+    __tablename__ = "checkpoints"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(30))
+    agent: Mapped[Optional[str]] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    repos: Mapped[list] = mapped_column(JSON)
+    payload: Mapped[bytes] = mapped_column(deferred=True)
+
+
 class AIReview(Base):
     """Latest published report per task. Decisions and subtask creation share a transaction."""
 

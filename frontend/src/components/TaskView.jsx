@@ -8,6 +8,7 @@ import TaskDocs from "./TaskDocs.jsx";
 import SessionsView from "./SessionsView.jsx";
 import GitView from "./GitView.jsx";
 import ReviewView from "./ReviewView.jsx";
+import Checkpoints from "./Checkpoints.jsx";
 import ModeMenu from "./ModeMenu.jsx";
 import EpicSelect from "./EpicSelect.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
@@ -191,7 +192,8 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
           </div>
         </div>
         <div className="tabs">
-          {tabBtn("subtasks", "Subtasks", subtaskTotal)}{tabBtn("docs", "Documents")}{tabBtn("notes", "Notes")}{tabBtn("sessions", "Sessions")}{tabBtn("git", "Git")}{tabBtn("review", "Review", subtaskCounts.IN_REVIEW)}{tabBtn("details", "Details")}{tabBtn("agent", "Agent context")}
+          {tabBtn("subtasks", "Subtasks", subtaskTotal)}{tabBtn("docs", "Documents")}{tabBtn("notes", "Notes")}{tabBtn("sessions", "Sessions")}{tabBtn("git", "Git")}{tabBtn("review", "Review", subtaskCounts.IN_REVIEW)}
+          {tabBtn("checkpoints", "Checkpoints")}{tabBtn("details", "Details")}{tabBtn("agent", "Agent context")}
         </div>
       </div>
 
@@ -224,6 +226,7 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
       {tab === "notes" && <NotesView taskId={task.id} version={version} onError={onError} />}
       {tab === "sessions" && <SessionsView taskId={task.id} version={version} onReopen={onReopenTerminal} onError={onError} />}
       {tab === "git" && <GitView task={task} version={version} onError={onError} />}
+      {tab === "checkpoints" && <Checkpoints key={task.id} taskId={task.id} version={version} onError={onError} />}
       {tab === "review" && <ReviewView task={task} subtasks={allSubtasks} target={reviewTarget} onSelect={setReviewTarget}
         onReview={() => onOpenTerminal(task, "reviewer", true)}
         version={version} onError={onError} onDecision={() => api.taskBoard(taskId).then(setBoard)} />}

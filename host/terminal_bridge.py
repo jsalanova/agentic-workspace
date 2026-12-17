@@ -806,6 +806,17 @@ async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(
             else:
                 argv += ["--session-id", cli_session, prompt]
 
+        if not initiative and mode == "executor" and cli != "shell":
+            try:
+                async with httpx.AsyncClient(timeout=120) as client:
+                    response = await client.post(f"{API}/api/tasks/{task}/checkpoints", json={
+                        "name": "Before Executor", "source": "executor", "agent": f"{cli} · {cli_session}"})
+                    if response.status_code == 409:
+                        return await fail(f"Executor checkpoint failed: {response.json()['detail']}")
+                    response.raise_for_status()
+            except httpx.HTTPError as exc:
+                return await fail(f"Cannot start Executor without a checkpoint: {exc}")
+
         session_env = {"WORKSPACE_API": API, "WORKSPACE_MODE": mode,
                        **({"WORKSPACE_INITIATIVE_ID": str(initiative)} if initiative else {"WORKSPACE_TASK_ID": str(task)}),
                        "PATH": f"{HOST_DIR}{os.pathsep}{os.environ.get('PATH', '')}"}

@@ -6,6 +6,18 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.modules.kanban.models import Priority
 
 
+class CheckpointIn(BaseModel):
+    name: str = Field(max_length=160, pattern=r"\S")
+    description: str = Field(default="", max_length=2000)
+    source: Literal["manual", "executor", "cli"] = "manual"
+    agent: Optional[str] = Field(default=None, max_length=100)
+
+
+class RestoreIn(BaseModel):
+    preview: str = Field(pattern=r"^[0-9a-f]{64}$")
+    confirm: Literal[True]
+
+
 class FindingIn(BaseModel):
     file: int = Field(ge=1)
     line: int = Field(description="New line number, or negative old number for a deletion.")

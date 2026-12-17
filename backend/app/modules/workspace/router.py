@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.events import bus
 from app.modules.kanban import service as kanban
-from app.modules.workspace import ai_review, quality, schemas, service
+from app.modules.workspace import ai_review, checkpoints, quality, schemas, service
 
 router = APIRouter(prefix="/api")
 
@@ -57,6 +57,32 @@ def task_commit(task_id: int, repo_id: int, body: schemas.CommitIn, db: Session 
 def task_diff(task_id: int, db: Session = Depends(get_db)):
     """Commits and patch of the task branch relative to its base, per repo that has a task branch."""
     return _call(service.diff, db, _call(kanban.get_task, db, task_id))
+
+
+@router.get("/tasks/{task_id}/checkpoints", tags=["git"])
+def list_checkpoints(task_id: int, db: Session = Depends(get_db)):
+    return checkpoints.history(db, _call(kanban.get_task, db, task_id))
+
+
+@router.post("/tasks/{task_id}/checkpoints", tags=["git"], status_code=201)
+def create_checkpoint(task_id: int, body: schemas.CheckpointIn, db: Session = Depends(get_db)):
+    task = _call(kanban.get_task, db, task_id)
+    result = _call(checkpoints.create, db, task, body)
+    bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
+    return result
+
+
+@router.get("/tasks/{task_id}/checkpoints/{key}/compare", tags=["git"])
+def compare_checkpoint(task_id: int, key: int, other: Optional[int] = None, db: Session = Depends(get_db)):
+    return _call(checkpoints.compare, db, _call(kanban.get_task, db, task_id), key, other)
+
+
+@router.post("/tasks/{task_id}/checkpoints/{key}/restore", tags=["git"])
+def restore_checkpoint(task_id: int, key: int, body: schemas.RestoreIn, db: Session = Depends(get_db)):
+    task = _call(kanban.get_task, db, task_id)
+    backup = _call(checkpoints.restore, db, task, key, body)
+    bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
+    return backup
 
 
 @router.get("/tasks/{task_id}/review", tags=["git"], summary="Task changes by file and last verification per repo")
