@@ -150,6 +150,7 @@ class SubtaskNote(Base):
     subtask_id: Mapped[int] = mapped_column(ForeignKey("subtasks.id", ondelete="CASCADE"), index=True)
     author: Mapped[str] = mapped_column(String(100), default="agent")
     content: Mapped[str] = mapped_column(Text)
+    review_anchor: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     subtask: Mapped[Subtask] = relationship(back_populates="notes")

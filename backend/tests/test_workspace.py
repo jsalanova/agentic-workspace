@@ -36,6 +36,63 @@ def test_multi_repo_branch_commit_diff(client):
     assert len(hist) >= 3
 
 
+def test_review_worktree_and_comments(client):
+    import os
+    from app.core.config import settings
+    from app.modules.workspace import git
+
+    p = mk_project(client, "Demo")
+    task = mk_task(client, p)
+    subtask = mk_subtask(client, task)
+    url = f"/api/tasks/{task}"
+    repo = client.post(url + "/branch").json()[0]["repo_id"]
+    write("demo-repo", "new file.txt", "first\nsecond\n")
+    data, = client.get(url + "/review").json()
+    file, = data["files"]
+    assert data["working"] and file["path"] == "new file.txt"
+    assert file["rows"][-1] == {"text": "+second", "old": None, "new": 2}
+    assert client.get(url + "/diff").json()[0]["diff"] == ""
+    comments = f"/api/subtasks/{subtask}/review-comments"
+    anchor = dict(repo_id=repo, path=file["path"], revision=file["revision"], line=2, side="new")
+    body = dict(content="Use a clearer name", anchor=anchor)
+    assert client.post(comments, json=dict(body, anchor=dict(anchor, side="old"))).status_code == 409
+    assert client.post(comments, json=body).status_code == 200
+    write("demo-repo", "new file.txt", "changed\nsecond\n")
+    assert client.post(comments, json=body).status_code == 409
+    notes, = client.get(f"/api/subtasks/{subtask}/notes").json()
+    assert notes["review_anchor"] == anchor and "new file.txt:2" in notes["content"]
+    assert client.post(url + f"/repos/{repo}/commit", json={"message": "add file"}).status_code == 201
+    git.checkout(os.path.join(settings.repos_root, "demo-repo"), "main")
+    write("demo-repo", "unrelated.txt", "other task")
+    data, = client.get(url + "/review").json()
+    assert not data["working"] and [f["path"] for f in data["files"]] == ["new file.txt"]
+
+
+def test_review_line_numbers():
+    from app.modules.workspace.git import review_files
+
+    patch = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -3,2 +3 @@\n-old\n same\n@@ -21 +20,2 @@\n tail\n+end\n"
+    file, = review_files(patch)
+    assert [(r["old"], r["new"]) for r in file["rows"] if r["old"] or r["new"]] == [
+        (3, None), (4, 3), (21, 20), (None, 21)]
+
+
+def test_request_changes_returns_feedback_to_executor(client):
+    task = mk_task(client, mk_project(client, verify="true"))
+    subtask = mk_subtask(client, task)
+    url = f"/api/subtasks/{subtask}"
+    body = {"content": "Handle the empty case"}
+    assert client.post(url + "/request-changes", json=body).status_code == 409
+    assert client.patch(url + "/status", json={"status": "IN_REVIEW"}).status_code == 200
+    assert client.get(f"/api/tasks/{task}/review").json()[0]["check"]["exit_code"] == 0
+    assert client.post(url + "/request-changes", json={"content": " "}).status_code == 422
+    assert client.post(url + "/request-changes", json=body).json()["status"] == "TODO"
+    assert client.post(url + "/request-changes", json=body).status_code == 409
+    assert client.get(f"/api/tasks/{task}/board").json()["ready_subtask_ids"] == [subtask]
+    notes = client.get(url).json()["notes"]
+    assert [n["content"] for n in notes if n["author"] == "human"] == ["Changes requested: Handle the empty case"]
+
+
 def test_review_gate_runs_per_repo_verification(client):
     r1 = mk_repo(client, "one", verify="test -f ok.txt")
     r2 = mk_repo(client, "two", verify="true")
@@ -94,6 +151,8 @@ def test_monorepo_folders_are_scoped(client):
     by = {d["repo_name"]: d for d in client.get("/api/tasks/{}/diff".format(e)).json()}
     assert "a.txt" in by["svc-a"]["diff"] and "b.txt" not in by["svc-a"]["diff"]
     assert by["svc-b"]["commits"] == [] and by["svc-b"]["uncommitted_changes"]
+    review = client.get(f"/api/tasks/{e}/review").json()
+    assert [[f["path"] for f in r["files"]] for r in review] == [["a.txt"], ["b.txt"]]
 
 
 def test_custom_task_branch(client):

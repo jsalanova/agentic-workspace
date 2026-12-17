@@ -353,6 +353,14 @@ def approve_subtask(db: Session, subtask: Subtask) -> Subtask:
     return subtask
 
 
+def request_changes(db: Session, subtask: Subtask, data: schemas.ReviewFeedback) -> Subtask:
+    if subtask.status != SubtaskStatus.IN_REVIEW:
+        raise Conflict("Only subtasks in review can be returned for changes.")
+    db.add(SubtaskNote(subtask_id=subtask.id, author="human", content="Changes requested: " + data.content.strip()))
+    # The Executor picks ready work from TODO and reads the subtask's notes with `aw next`.
+    return change_status(db, subtask, schemas.StatusChange(status=SubtaskStatus.TODO))
+
+
 def add_note(db: Session, subtask: Subtask, data: schemas.NoteCreate) -> SubtaskNote:
     note = SubtaskNote(subtask_id=subtask.id, **data.model_dump())
     db.add(note)

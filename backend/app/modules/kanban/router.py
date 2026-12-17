@@ -265,6 +265,22 @@ def approve_subtask(subtask_id: int, db: Session = Depends(get_db)):
     return subtask
 
 
+@router.post("/subtasks/{subtask_id}/request-changes", response_model=schemas.SubtaskOut, tags=["subtasks"])
+def request_changes(subtask_id: int, body: schemas.ReviewFeedback, db: Session = Depends(get_db)):
+    """Return a subtask to the Executor's queue with human feedback."""
+    subtask = _call(service.request_changes, db, _call(service.get_subtask, db, subtask_id), body)
+    _emit("subtask.status_changed", subtask.task.project_id, id=subtask.id, task_id=subtask.task_id, status=subtask.status.value)
+    return subtask
+
+
+@router.post("/subtasks/{subtask_id}/review-comments", response_model=schemas.NoteOut, tags=["notes"])
+def review_comment(subtask_id: int, body: schemas.ReviewComment, db: Session = Depends(get_db)):
+    subtask = _call(service.get_subtask, db, subtask_id)
+    note = _call(workspace_service.review_comment, db, subtask, body)
+    _emit("subtask.note_added", subtask.task.project_id, id=subtask.id, task_id=subtask.task_id, note_id=note.id)
+    return note
+
+
 @router.get("/subtasks/{subtask_id}/notes", response_model=List[schemas.NoteOut], tags=["notes"], summary="List notes")
 def list_notes(subtask_id: int, db: Session = Depends(get_db)):
     """Execution log of a subtask, oldest first."""

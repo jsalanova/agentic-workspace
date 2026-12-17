@@ -59,6 +59,11 @@ def task_diff(task_id: int, db: Session = Depends(get_db)):
     return _call(service.diff, db, _call(kanban.get_task, db, task_id))
 
 
+@router.get("/tasks/{task_id}/review", tags=["git"], summary="Task changes by file and last verification per repo")
+def task_review(task_id: int, db: Session = Depends(get_db)):
+    return _call(service.review, db, _call(kanban.get_task, db, task_id))
+
+
 @router.post("/tasks/{task_id}/verify", response_model=List[schemas.CommandRunOut], tags=["verification"],
              summary="Run the verify commands of the task's repos")
 def task_verify(task_id: int, db: Session = Depends(get_db)):

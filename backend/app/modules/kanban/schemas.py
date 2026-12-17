@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -167,11 +167,28 @@ class NoteCreate(BaseModel):
     author: str = Field("agent", description="'agent' or 'human'.")
 
 
+class ReviewFeedback(BaseModel):
+    content: str = Field(min_length=1, max_length=5000, pattern=r"\S")
+
+
+class ReviewAnchor(BaseModel):
+    repo_id: int
+    path: str
+    revision: str
+    side: Literal["old", "new"]
+    line: int = Field(ge=1)
+
+
+class ReviewComment(ReviewFeedback):
+    anchor: ReviewAnchor
+
+
 class NoteOut(ORM):
     id: int
     subtask_id: int
     author: str
     content: str
+    review_anchor: Optional[ReviewAnchor] = None
     created_at: datetime
 
 

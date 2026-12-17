@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.modules.docs.models import TaskDoc
 from app.modules.initiatives.models import Initiative, InitiativeSection
+from app.modules.kanban.schemas import ReviewComment
 from app.modules.kanban.models import Task, Project, ProjectStatus, Subtask, SubtaskNote, SubtaskStatus, TaskStatus
 from app.modules.kanban.service import Conflict, NotFound, task_repos
 from app.modules.knowledge.models import KnowledgeDoc
@@ -197,6 +198,48 @@ def diff(db: Session, task: Task) -> List[schemas.RepoDiff]:
             truncated=truncated, uncommitted_changes=dirty,
             commits=[schemas.CommitInfo(sha=s, subject=m) for s, m in commits]))
     return out
+
+
+def _review_files(repo: Repo, branch: TaskBranch) -> dict:
+    _ensure_dir(repo)
+    with repo_lock(repo):
+        patch, working, truncated = _git_call(git.review_patch, repo.path, branch.base_branch, branch.branch)
+    return {"branch": branch.branch, "base": branch.base_branch, "working": working,
+            "truncated": truncated, "files": git.review_files(patch)}
+
+
+def review(db: Session, task: Task) -> list:
+    branches = _branches(db, task)
+    result = []
+    for repo in task_repos(db, task):
+        last = db.scalar(select(CommandRun).where(CommandRun.task_id == task.id, CommandRun.repo_id == repo.id,
+                                                  CommandRun.kind == "verify").order_by(CommandRun.id.desc()).limit(1))
+        entry = {"repo_id": repo.id, "name": repo.name, "files": [],
+                 "check": schemas.CommandRunOut.model_validate(last) if last else None}
+        if repo.id in branches:
+            try:
+                entry.update(_review_files(repo, branches[repo.id]))
+            except Conflict as e:
+                entry["error"] = str(e)
+        result.append(entry)
+    return result
+
+
+def review_comment(db: Session, subtask: Subtask, data: ReviewComment) -> SubtaskNote:
+    anchor = data.anchor
+    repo = _repo_of_task(db, subtask.task, anchor.repo_id)
+    branch = _branches(db, subtask.task).get(repo.id)
+    if not branch:
+        raise Conflict("No task branch for this repository.")
+    files = _review_files(repo, branch)["files"]
+    file = next((f for f in files if f["path"] == anchor.path and f["revision"] == anchor.revision), None)
+    if not file or not any(row[anchor.side] == anchor.line for row in file["rows"]):
+        raise Conflict("The selected line no longer matches the diff. Refresh and review the changes again.")
+    content = f"Review · {repo.name}/{anchor.path}:{anchor.line} ({anchor.side})\n{data.content.strip()}"
+    note = SubtaskNote(subtask_id=subtask.id, author="human", content=content, review_anchor=anchor.model_dump())
+    db.add(note)
+    db.commit()
+    return note
 
 
 # ---------- Verification ----------

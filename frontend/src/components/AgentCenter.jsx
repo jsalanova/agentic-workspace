@@ -100,6 +100,7 @@ function Decision({ item, onOpen, onError, refresh }) {
       </div>
       <div className="agent-actions">
         <button className="btn" onClick={() => onOpen(path)}>{draft ? "Review document" : failed ? "View checks" : "View subtask"}</button>
+        {review && <button className="btn primary" onClick={() => onOpen(`${taskPath(item)}/review/${id}`)}>Review code</button>}
         {review && <button className="btn good" disabled={busy} onClick={approve}>Approve</button>}
       </div>
     </article>

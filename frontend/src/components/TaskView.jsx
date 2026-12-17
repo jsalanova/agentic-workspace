@@ -7,6 +7,7 @@ import DocsView from "./DocsView.jsx";
 import TaskDocs from "./TaskDocs.jsx";
 import SessionsView from "./SessionsView.jsx";
 import GitView from "./GitView.jsx";
+import ReviewView from "./ReviewView.jsx";
 import ModeMenu from "./ModeMenu.jsx";
 import EpicSelect from "./EpicSelect.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
@@ -104,10 +105,11 @@ function AgentContext({ taskId, version, onError }) {
   );
 }
 
-export default function TaskView({ taskId, initialDoc, initialSubtask, showGit, project, repos, version, onBack, onDeleted, onOpenTask, onOpenTerminal, onReopenTerminal, onError }) {
+export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId, showGit, project, repos, version, onBack, onDeleted, onOpenTask, onOpenTerminal, onReopenTerminal, onError }) {
   const [task, setTask] = useState(null);
   const [board, setBoard] = useState(null);
-  const [tab, setTab] = useState(initialDoc ? "docs" : showGit ? "git" : "subtasks");
+  const [tab, setTab] = useState(reviewId != null ? "review" : initialDoc ? "docs" : showGit ? "git" : "subtasks");
+  const [reviewTarget, setReviewTarget] = useState(reviewId);
   const [subtaskId, setSubtaskId] = useState(initialSubtask);
   const [menu, setMenu] = useState(false);
   useEffect(() => {
@@ -189,7 +191,7 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, showGit, 
           </div>
         </div>
         <div className="tabs">
-          {tabBtn("subtasks", "Subtasks", subtaskTotal)}{tabBtn("docs", "Documents")}{tabBtn("notes", "Notes")}{tabBtn("sessions", "Sessions")}{tabBtn("git", "Git")}{tabBtn("details", "Details")}{tabBtn("agent", "Agent context")}
+          {tabBtn("subtasks", "Subtasks", subtaskTotal)}{tabBtn("docs", "Documents")}{tabBtn("notes", "Notes")}{tabBtn("sessions", "Sessions")}{tabBtn("git", "Git")}{tabBtn("review", "Review", subtaskCounts.IN_REVIEW)}{tabBtn("details", "Details")}{tabBtn("agent", "Agent context")}
         </div>
       </div>
 
@@ -209,8 +211,10 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, showGit, 
               </div>
               {t.status === "BLOCKED" && t.blocked_reason && <div className="blocked-reason">{t.blocked_reason}</div>}
               {t.status === "IN_REVIEW" && (
-                <button className="btn good small" style={{ marginTop: 8 }}
-                  onClick={(e) => { e.stopPropagation(); run(() => api.approve(t.id)); }}>Approve</button>
+                <div className="row" style={{ marginTop: 8 }}>
+                  <button className="btn small" onClick={(e) => { e.stopPropagation(); setReviewTarget(t.id); setTab("review"); }}>Review code</button>
+                  <button className="btn good small" onClick={(e) => { e.stopPropagation(); run(() => api.approve(t.id)); }}>Approve</button>
+                </div>
               )}
             </>
           )} />
@@ -220,6 +224,8 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, showGit, 
       {tab === "notes" && <NotesView taskId={task.id} version={version} onError={onError} />}
       {tab === "sessions" && <SessionsView taskId={task.id} version={version} onReopen={onReopenTerminal} onError={onError} />}
       {tab === "git" && <GitView task={task} version={version} onError={onError} />}
+      {tab === "review" && <ReviewView task={task} subtasks={allSubtasks} target={reviewTarget} onSelect={setReviewTarget}
+        version={version} onError={onError} onDecision={() => api.taskBoard(taskId).then(setBoard)} />}
       {tab === "details" && <Details key={task.updated_at} task={task} project={project} repos={repos} version={version} onError={onError} />}
       {tab === "agent" && <AgentContext taskId={task.id} version={version} onError={onError} />}
 

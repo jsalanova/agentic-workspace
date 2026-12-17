@@ -41,6 +41,7 @@ function parseRoute(hash) {
     const projectId = Number(parts[1]);
     if ((parts[2] === "task" || parts[2] === "epic") && parts[3]) return { page: "task", projectId, taskId: Number(parts[3]),
       git: parts[4] === "git", subtaskId: parts[4] === "subtask" ? Number(parts[5]) : null,
+      reviewId: parts[4] === "review" ? Number(parts[5]) || 0 : null,
       doc: parts[4] === "docs" ? parts[5] : null };
     return { page: "project", projectId };
   }
@@ -284,7 +285,7 @@ export default function App() {
     content = <ProjectView key={route.projectId} projectId={route.projectId} center={center} repos={repos} version={version}
       onOpenTask={(id) => go(`/project/${route.projectId}/task/${id}`)} onOpenTerminal={openTerminal} onDeleted={() => go("/")} onError={setError} />;
   } else if (route.page === "task" && project) {
-    content = <TaskView key={route.taskId} taskId={route.taskId} initialDoc={route.doc} initialSubtask={route.subtaskId} showGit={route.git} project={project} repos={repos} version={version}
+    content = <TaskView key={route.taskId} taskId={route.taskId} initialDoc={route.doc} initialSubtask={route.subtaskId} reviewId={route.reviewId} showGit={route.git} project={project} repos={repos} version={version}
       onBack={goProject} onDeleted={goProject} onOpenTask={(id) => go(`/project/${project.id}/task/${id}`)} onOpenTerminal={openTerminal} onReopenTerminal={reopenTerminal} onError={setError} />;
   } else if (route.page === "home") {
     content = <LandingView center={center} loaded={loaded} repos={repos} projects={projects} version={version} onOpen={go} onCreate={createProject} onReopen={reopenTerminal} onError={setError} />;

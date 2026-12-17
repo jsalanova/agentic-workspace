@@ -1,4 +1,5 @@
 """Thin wrapper over the git CLI (argv lists only, never a shell)."""
+import hashlib
 import os
 import re
 from typing import List, Optional, Tuple
@@ -14,13 +15,13 @@ class GitError(Exception):
     pass
 
 
-def _git(repo: str, *args: str, limit: int = 20000) -> RunResult:
+def _git(repo: str, *args: str, limit: int = 20000, allow_difference: bool = False) -> RunResult:
     # safe.directory=* avoids "dubious ownership" errors on bind-mounted volumes.
     # --no-optional-locks: read-only calls (status/diff) must not take .git/index.lock, which would block the
     # user's own git (or leave a stale lock if the call is killed on timeout). Writes still lock as required.
     result = run(["git", "--no-optional-locks", "-c", "safe.directory=*", *args], cwd=repo, timeout=settings.command_timeout,
                  max_output=limit)
-    if not result.ok:
+    if not result.ok and not (allow_difference and result.exit_code == 1):
         raise GitError(result.output.strip() or "git {} failed".format(args[0]))
     return result
 
@@ -100,3 +101,65 @@ def committed_diff(repo: str, base: str, branch: str) -> Tuple[List[Tuple[str, s
     patch = _git(repo, "diff", "{}...{}".format(base, branch), "--", ".", limit=MAX_DIFF * 10).output
     truncated = len(patch) > MAX_DIFF
     return commits, patch[:MAX_DIFF], truncated
+
+
+def review_patch(repo: str, base: str, branch: str) -> Tuple[str, bool, bool]:
+    """Compare the merge base to the task's worktree, or its commit when checked out elsewhere."""
+    working = current_branch(repo) == branch
+    start = _git(repo, "merge-base", base, branch).output.strip()
+    options = ("--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/")
+    end = () if working else (branch,)
+    patch = _git(repo, "-c", "core.quotePath=false", "diff", *options, "--relative", start, *end, "--", ".",
+                 limit=MAX_DIFF * 10).output
+    if patch.startswith("...[truncated]...\n"):
+        # The runner keeps the tail, which may begin in the middle of a file.
+        return "", working, True
+    truncated = len(patch) > MAX_DIFF
+    if working and not truncated:
+        # Git diff skips untracked files. Never stage them or include ignored files.
+        names = _git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", ".", limit=MAX_DIFF).output
+        if names.startswith("...[truncated]...\n"):
+            return patch, working, True
+        for index, name in enumerate(names.rstrip("\0").split("\0")):
+            if not name:
+                continue
+            if not os.path.isfile(os.path.join(repo, name)) and not os.path.islink(os.path.join(repo, name)):
+                truncated = True
+                continue
+            if index >= 100 or len(patch) >= MAX_DIFF:
+                truncated = True
+                break
+            extra = _git(repo, "-c", "core.quotePath=false", "diff", "--no-index", *options, "--", "/dev/null", name,
+                         limit=MAX_DIFF * 10, allow_difference=True).output
+            if extra.startswith("...[truncated]...\n"):
+                truncated = True
+                break
+            patch += extra
+        truncated = truncated or len(patch) > MAX_DIFF
+    return patch[:MAX_DIFF], working, truncated
+
+
+def review_files(patch: str) -> list:
+    files = []
+    for chunk in re.split(r"(?m)^diff --git ", patch)[1:]:
+        header, _, body = chunk.partition("\n")
+        # Renames are disabled, so even binary/mode-only patches have matching a/ and b/ names.
+        path = header.removeprefix("a/").partition(" b/")[0]
+        rows = []
+        old = new = None
+        for text in body.rstrip("\n").split("\n"):
+            left = right = None
+            hunk = re.match(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@", text)
+            if hunk:
+                old, new = map(int, hunk.groups())
+            elif old is None:
+                if text.startswith(("--- a/", "+++ b/")):
+                    path = text[6:].rstrip("\t")
+            elif text.startswith((" ", "-", "+")):
+                if text[0] != "+":
+                    left, old = old, old + 1
+                if text[0] != "-":
+                    right, new = new, new + 1
+            rows.append({"text": text, "old": left, "new": right})
+        files.append({"path": path, "revision": hashlib.sha256(chunk.encode()).hexdigest(), "rows": rows})
+    return files

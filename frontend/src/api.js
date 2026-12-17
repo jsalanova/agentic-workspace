@@ -92,6 +92,8 @@ export const api = {
   deleteSubtask: (id) => request("DELETE", `/api/subtasks/${id}`),
   setStatus: (id, status, reason) => request("PATCH", `/api/subtasks/${id}/status`, { status, reason }),
   approve: (id) => request("POST", `/api/subtasks/${id}/approve`),
+  requestChanges: (id, content) => request("POST", `/api/subtasks/${id}/request-changes`, { content }),
+  reviewComment: (id, anchor, content) => request("POST", `/api/subtasks/${id}/review-comments`, { anchor, content }),
   addNote: (id, content) => request("POST", `/api/subtasks/${id}/notes`, { content, author: "human" }),
   // task documents
   journal: (eid) => request("GET", `/api/tasks/${eid}/journal`),
@@ -107,6 +109,7 @@ export const api = {
   startBranches: (eid) => request("POST", `/api/tasks/${eid}/branch`),
   commit: (eid, repoId, message) => request("POST", `/api/tasks/${eid}/repos/${repoId}/commit`, { message }),
   diff: (eid) => request("GET", `/api/tasks/${eid}/diff`),
+  review: (id) => request("GET", `/api/tasks/${id}/review`),
   verify: (eid) => request("POST", `/api/tasks/${eid}/verify`),
   commands: (pid, taskId) => request("GET", `/api/projects/${pid}/commands${qs({ task_id: taskId })}`),
   // context
