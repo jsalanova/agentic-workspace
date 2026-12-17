@@ -7,8 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.events import bus
 from app.modules.kanban import service as kanban
-from app.modules.workspace import schemas, service
-from app.modules.workspace import ai_review
+from app.modules.workspace import ai_review, quality, schemas, service
 
 router = APIRouter(prefix="/api")
 
@@ -63,6 +62,16 @@ def task_diff(task_id: int, db: Session = Depends(get_db)):
 @router.get("/tasks/{task_id}/review", tags=["git"], summary="Task changes by file and last verification per repo")
 def task_review(task_id: int, db: Session = Depends(get_db)):
     return _call(service.review, db, _call(kanban.get_task, db, task_id))
+
+
+@router.get("/tasks/{task_id}/quality", tags=["verification"], summary="Current project approval checks for this task")
+def task_quality(task_id: int, include_review: bool = False, db: Session = Depends(get_db)):
+    task = _call(kanban.get_task, db, task_id)
+    repos = service.review(db, task) if include_review else None
+    result = quality.evaluate(db, task, repos)
+    if include_review:
+        result["repos"] = repos
+    return result
 
 
 @router.get("/tasks/{task_id}/ai-review/input", tags=["git"], summary="Numbered files for the Reviewer")

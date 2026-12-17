@@ -4,6 +4,7 @@ import { api } from "../api.js";
 import KanbanBoard from "./KanbanBoard.jsx";
 import ContextView from "./ContextView.jsx";
 import ProjectSkills from "./ProjectSkills.jsx";
+import { ProjectQuality } from "./QualityGates.jsx";
 import EpicSelect from "./EpicSelect.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
 import { dialog } from "./Dialog.jsx";
@@ -150,6 +151,7 @@ export default function ProjectView({ projectId, center, repos, version, onOpenT
             <button className={`tab ${tab === "tasks" ? "active" : ""}`} onClick={() => setTab("tasks")}>Tasks</button>
             <button className={`tab ${tab === "context" ? "active" : ""}`} onClick={() => setTab("context")}>Context</button>
             <button className={`tab ${tab === "skills" ? "active" : ""}`} onClick={() => setTab("skills")}>Skills</button>
+            <button className={`tab ${tab === "quality" ? "active" : ""}`} onClick={() => setTab("quality")}>Quality</button>
           </div>
           <div className="menu-wrap" onClick={(e) => e.stopPropagation()}>
             <button className="icon-btn" title="More" onClick={() => setMenu(!menu)}>⋯</button>
@@ -166,7 +168,9 @@ export default function ProjectView({ projectId, center, repos, version, onOpenT
         </div>
       </div>
 
-      {tab === "skills" ? (
+      {tab === "quality" ? (
+        <ProjectQuality key={project.id} project={project} onSaved={setProject} onError={onError} />
+      ) : tab === "skills" ? (
         <ProjectSkills projectId={project.id} version={version} onError={onError} />
       ) : tab === "context" ? (
         <ContextView kind="project" projectId={project.id} version={version} onError={onError} />

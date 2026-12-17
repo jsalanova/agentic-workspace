@@ -1,4 +1,5 @@
 """Workspace rules: one branch per (task, repo), commits tied to tasks, verification before review."""
+import logging
 import os
 import re
 import threading
@@ -45,10 +46,10 @@ def _ensure_dir(repo: Repo) -> None:
 
 
 def _log(db: Session, task: Task, subtask: Optional[Subtask], repo: Optional[Repo], kind: str, command: str,
-         exit_code: int, output: str = "", duration_ms: int = 0) -> CommandRun:
+         exit_code: int, output: str = "", duration_ms: int = 0, worktree_digest: Optional[str] = None) -> CommandRun:
     row = CommandRun(project_id=task.project_id, task_id=task.id, subtask_id=subtask.id if subtask else None,
                      repo_id=repo.id if repo else None, kind=kind, command=command, exit_code=exit_code,
-                     output=output, duration_ms=duration_ms)
+                     output=output, duration_ms=duration_ms, worktree_digest=worktree_digest)
     db.add(row)
     db.commit()
     return row
@@ -208,12 +209,16 @@ def _review_files(repo: Repo, branch: TaskBranch) -> dict:
             "truncated": truncated, "files": git.review_files(patch)}
 
 
+def last_verification(db: Session, task_id: int, repo_id: int) -> Optional[CommandRun]:
+    return db.scalar(select(CommandRun).where(CommandRun.task_id == task_id, CommandRun.repo_id == repo_id,
+                                             CommandRun.kind == "verify").order_by(CommandRun.id.desc()).limit(1))
+
+
 def review(db: Session, task: Task) -> list:
     branches = _branches(db, task)
     result = []
     for repo in task_repos(db, task):
-        last = db.scalar(select(CommandRun).where(CommandRun.task_id == task.id, CommandRun.repo_id == repo.id,
-                                                  CommandRun.kind == "verify").order_by(CommandRun.id.desc()).limit(1))
+        last = last_verification(db, task.id, repo.id)
         entry = {"repo_id": repo.id, "name": repo.name, "files": [],
                  "check": schemas.CommandRunOut.model_validate(last) if last else None}
         if repo.id in branches:
@@ -243,17 +248,31 @@ def review_comment(db: Session, subtask: Subtask, data: ReviewComment) -> Subtas
 
 
 # ---------- Verification ----------
+def verification_digest(repo: Repo, branch: Optional[TaskBranch]) -> Optional[str]:
+    try:
+        if branch and git.current_branch(repo.path) != branch.branch:
+            return None
+        return git.worktree_digest(repo.path)
+    except (git.GitError, OSError) as e:
+        logging.getLogger(__name__).warning("Cannot fingerprint repository %s: %s", repo.id, e)
+        return None
+
+
 def verify(db: Session, task: Task, subtask: Optional[Subtask] = None) -> List[CommandRun]:
     """Run each repo's verify_command in that repo. Repos without a command are skipped."""
     repos = [r for r in task_repos(db, task) if r.verify_command]
     if not repos:
         raise Conflict("None of the task's repos has a verify_command")
+    branches = _branches(db, task)
     rows = []
     for repo in repos:
         _ensure_dir(repo)
         with repo_lock(repo):
+            before = verification_digest(repo, branches.get(repo.id))
             res = run(repo.verify_command, cwd=repo.path, timeout=settings.command_timeout, shell=True)
-        rows.append(_log(db, task, subtask, repo, "verify", repo.verify_command, res.exit_code, res.output, res.duration_ms))
+            current = before if res.ok and before and before == verification_digest(repo, branches.get(repo.id)) else None
+            rows.append(_log(db, task, subtask, repo, "verify", repo.verify_command, res.exit_code, res.output,
+                             res.duration_ms, worktree_digest=current))
     return rows
 
 

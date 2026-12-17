@@ -111,6 +111,103 @@ def test_ai_review_rejects_changed_diff(client):
     assert client.get(url).json() is None
 
 
+def test_quality_warns_by_default_and_blocks_only_required_checks(client):
+    project = mk_project(client, "Demo")
+    task = mk_task(client, project)
+    subtask = mk_subtask(client, task)
+    url = f"/api/subtasks/{subtask}"
+    project_url = f"/api/projects/{project}"
+    assert client.patch(url + "/status", json={"status": "IN_REVIEW"}).status_code == 200
+    quality = client.get(f"/api/tasks/{task}/quality").json()
+    assert not quality["blockers"] and all(g["mode"] == "warning" for g in quality["gates"])
+    assert client.patch(project_url, json={"quality_rules": {"verification": "unknown"}}).status_code == 422
+    client.patch(project_url, json={"quality_rules": {"verification": "required"}})
+    client.patch(project_url, json={"quality_rules": {"ai_review": "disabled"}})
+    assert client.get(project_url).json()["quality_rules"]["verification"] == "required"
+    response = client.post(url + "/approve")
+    assert response.status_code == 409 and "no verification command" in response.json()["detail"]
+    assert client.get(url).json()["status"] == "IN_REVIEW"
+    client.patch(project_url, json={"quality_rules": {"verification": "warning"}})
+    assert client.post(url + "/approve").json()["status"] == "DONE"
+
+
+def test_quality_rechecks_worktree_and_verify_command_on_approval(client):
+    project = mk_project(client, "Demo", verify="true")
+    task = mk_task(client, project)
+    subtask = mk_subtask(client, task)
+    url = f"/api/tasks/{task}"
+    repo = client.post(url + "/branch").json()[0]["repo_id"]
+    write("demo-repo", "feature", "initial\n")
+    client.post(url + f"/repos/{repo}/commit", json={"message": "initial"})
+    client.patch(f"/api/projects/{project}", json={"quality_rules": {"verification": "required"}})
+    assert client.patch(f"/api/subtasks/{subtask}/status", json={"status": "IN_REVIEW"}).status_code == 200
+    assert not client.get(url + "/quality").json()["blockers"]
+    approve = f"/api/subtasks/{subtask}/approve"
+    for name, content in [("feature", "modified"), ("extra", "new"), ("extra", "edited")]:
+        write("demo-repo", name, content)
+        assert client.post(approve).status_code == 409
+        assert client.post(url + "/verify").status_code == 200
+        assert not client.get(url + "/quality").json()["blockers"]
+    client.patch(f"/api/repos/{repo}", json={"verify_command": "exit 0"})
+    assert client.post(approve).status_code == 409
+    client.post(url + "/verify")
+    assert client.post(approve).status_code == 200
+
+
+def test_quality_checks_each_repo_and_rejects_unstable_runs(client):
+    extra = mk_repo(client, "extra", verify="true")
+    project = mk_project(client, "Demo", verify="true")
+    task = mk_task(client, project, repo_ids=[extra])
+    url = f"/api/tasks/{task}"
+    client.post(url + "/branch")
+    client.patch(f"/api/projects/{project}", json={"quality_rules": {"verification": "required"}})
+    client.post(url + "/verify")
+    assert not client.get(url + "/quality").json()["blockers"]
+    write("extra", "new.txt", "changes")
+    issue, = client.get(url + "/quality").json()["blockers"]
+    assert issue.startswith("extra:")
+    for command, expected in [("exit 1", "failed"), ("echo changed >> new.txt", "no stable snapshot")]:
+        client.patch(f"/api/repos/{extra}", json={"verify_command": command})
+        client.post(url + "/verify")
+        issue, = client.get(url + "/quality").json()["blockers"]
+        assert expected in issue
+
+
+def test_quality_requires_current_complete_review_and_triage(client, monkeypatch):
+    from app.modules.workspace import git
+
+    project = mk_project(client, "Demo")
+    task = mk_task(client, project)
+    subtask = mk_subtask(client, task)
+    url = f"/api/tasks/{task}"
+    client.post(url + "/branch")
+    write("demo-repo", "feature", "first\n")
+    client.patch(f"/api/projects/{project}", json={"quality_rules": {"ai_review": "required", "findings": "required"}})
+    client.patch(f"/api/subtasks/{subtask}/status", json={"status": "IN_REVIEW"})
+    approve = f"/api/subtasks/{subtask}/approve"
+    assert client.post(approve).status_code == 409
+
+    def publish(items):
+        snapshot = client.get(url + "/ai-review/input").json()["snapshot"]
+        return client.post(url + "/ai-review", json={"snapshot": snapshot, "findings": items}).json()
+
+    with monkeypatch.context() as m:
+        write("demo-repo", "feature", "first\n" * 100)
+        m.setattr(git, "MAX_DIFF", 200)
+        assert publish([])["partial"]
+    assert client.post(approve).status_code == 409
+    finding = dict(file=1, line=1, title="Problem", detail="Details", criterion="Fixed")
+    report = publish([dict(finding, severity=level) for level in ("HIGH", "CRITICAL", "LOW")])
+    assert client.post(approve).status_code == 409
+    for i, action in enumerate(("create", "dismiss")):
+        assert client.post(url + f"/ai-review/findings/{i}", json={"report_id": report["report_id"], "action": action}).status_code == 200
+    assert not client.get(url + "/quality").json()["blockers"]
+    write("demo-repo", "feature", "second\n")
+    assert client.post(approve).status_code == 409
+    publish([])
+    assert client.post(approve).status_code == 200
+
+
 def test_review_line_numbers():
     from app.modules.workspace.git import review_files
 

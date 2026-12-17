@@ -25,6 +25,7 @@ class AIReview(Base):
 
     task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
     report_id: Mapped[str] = mapped_column(String(32))
+    diff_digest: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     findings: Mapped[list] = mapped_column(JSON)
     partial: Mapped[bool]
     created_at: Mapped[datetime] = mapped_column(DateTime)
@@ -105,6 +106,7 @@ class CommandRun(Base):
     repo_id: Mapped[Optional[int]] = mapped_column(ForeignKey("repos.id"), nullable=True)
     kind: Mapped[str] = mapped_column(String(20))  # 'git' | 'verify'
     command: Mapped[str] = mapped_column(Text)
+    worktree_digest: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     exit_code: Mapped[int] = mapped_column(Integer)
     output: Mapped[str] = mapped_column(Text, default="")
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)

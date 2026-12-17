@@ -32,6 +32,16 @@ class AgentContext(BaseModel):
 
 
 # ---------- Projects ----------
+GateMode = Literal["warning", "required", "disabled"]
+
+
+class QualityRules(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    verification: GateMode = "warning"
+    ai_review: GateMode = "warning"
+    findings: GateMode = "warning"
+
+
 class ProjectCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=200, description="Unique project name.")
     description: str = ""
@@ -40,6 +50,7 @@ class ProjectCreate(BaseModel):
 
 
 class ProjectUpdate(BaseModel):
+    quality_rules: Optional[QualityRules] = None
     name: Optional[str] = Field(None, min_length=1, max_length=200)
     description: Optional[str] = None
     status: Optional[ProjectStatus] = Field(None, description="Use ARCHIVED to hide a finished project.")
@@ -55,6 +66,12 @@ class ProjectOut(ORM):
     repo: RepoOut
     created_at: datetime
     updated_at: datetime
+    quality_rules: QualityRules
+
+    @field_validator("quality_rules", mode="before")
+    @classmethod
+    def default_rules(cls, value):
+        return {} if value is None else value
 
 
 class ProjectDetail(ProjectOut):

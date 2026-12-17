@@ -395,6 +395,14 @@ body::before {
 @media (prefers-reduced-motion: reduce) { .live-dot.on { animation: none; } .continue-chip, .continue-chip:hover { transition: none; transform: none; } }
 .continue-empty { font-size: 13px; }
 
+/* Definition of Done */
+.quality-rule { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.quality-rule > span:first-child { flex: 1 1 240px; }
+.quality-rule small { color: var(--subtle); }
+.quality-rule small:not(:first-child) { display: block; }
+.quality-gates .quality-rule { border-top: 1px solid var(--hl-med); padding-top: 8px; margin-top: 8px; }
+.quality-settings button:disabled { opacity: .55; cursor: not-allowed; }
+
 /* Task review */
 .review { overflow-wrap: anywhere; }
 .review-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
@@ -496,7 +504,9 @@ body::before {
 .badge.plan.hot { color: var(--love); }
 
 /* Project page */
-.project-top { align-items: flex-start; }
+.project-top { align-items: flex-start; flex-wrap: wrap; }
+.project-top .row, .project-top .tabs { flex-wrap: wrap; }
+.project-head { max-width: 100%; overflow-wrap: anywhere; }
 .project-head { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .crumbs { font-size: 12px; color: var(--muted); display: flex; gap: 6px; }
 .crumbs a { color: var(--subtle); text-decoration: none; }

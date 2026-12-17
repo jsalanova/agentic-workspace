@@ -15,18 +15,28 @@ from app.modules.workspace import schemas, service
 from app.modules.workspace.models import AIReview
 
 
+def diff_digest(repos: list) -> str:
+    # Unlike the publication token, this must stay stable across reports and triage decisions.
+    identity = [(r["repo_id"], r.get("base"), r.get("branch"), [f["revision"] for f in r["files"]]) for r in repos]
+    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
+def incomplete(repos: list) -> bool:
+    return any(r.get("truncated") or r.get("error") or not r.get("branch") for r in repos)
+
+
 def review_input(db: Session, task: Task) -> dict:
     repos = service.review(db, task)
     files = [{"repo_id": r["repo_id"], "repo": r["name"], **f} for r in repos for f in r["files"]]
     if not files:
         raise kanban.Conflict("No task diff available. Check the task branches and refresh Review.")
-    partial = any(r.get("truncated") or r.get("error") or not r.get("branch") for r in repos)
+    partial = incomplete(repos)
+    digest = diff_digest(repos)
     previous = db.get(AIReview, task.id)
     # Include the previous report so a second concurrent reviewer cannot replace a newer report.
-    identity = [task.id, previous.report_id if previous else None, partial,
-                [(f["repo_id"], f["revision"]) for f in files]]
+    identity = [task.id, previous.report_id if previous else None, partial, digest]
     snapshot = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
-    return {"snapshot": snapshot, "partial": partial, "files": files}
+    return {"snapshot": snapshot, "diff_digest": digest, "partial": partial, "files": files}
 
 
 def latest(db: Session, task: Task):
@@ -67,6 +77,7 @@ def publish(db: Session, task: Task, data: schemas.ReviewReportIn) -> dict:
         report = AIReview(task_id=task.id)
         db.add(report)
     report.report_id = uuid.uuid4().hex
+    report.diff_digest = source["diff_digest"]
     report.findings = findings
     report.partial = source["partial"]
     report.created_at = datetime.now(timezone.utc).replace(tzinfo=None)

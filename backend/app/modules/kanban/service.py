@@ -106,6 +106,8 @@ def create_project(db: Session, data: schemas.ProjectCreate) -> Project:
 
 def update_project(db: Session, project: Project, data: schemas.ProjectUpdate) -> Project:
     changes = {k: v for k, v in data.model_dump(exclude_unset=True).items() if v is not None}
+    if "quality_rules" in changes:
+        changes["quality_rules"] = {**(project.quality_rules or {}), **changes["quality_rules"]}
     if "repo_id" in changes:
         _require_repo(db, changes["repo_id"])
     for k, v in changes.items():

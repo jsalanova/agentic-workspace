@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { dialog } from "./Dialog.jsx";
+import { QualityGates } from "./QualityGates.jsx";
 
 function Check({ repo }) {
   const run = repo.check;
@@ -116,7 +117,8 @@ function FileDiff({ file, notes, report, onComment }) {
 }
 
 export default function ReviewView({ task, subtasks, target, onSelect, version, onError, onDecision, onReview }) {
-  const [repos, setRepos] = useState(null);
+  const [quality, setQuality] = useState(null);
+  const repos = quality?.repos;
   const [fileKey, setFileKey] = useState("");
   const [detail, setDetail] = useState(null);
   const [refresh, setRefresh] = useState(0);
@@ -150,10 +152,10 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
 
   useEffect(() => {
     let disposed = false;
-    api.review(task.id).then((rows) => { if (!disposed) setRepos(rows); })
-      .catch((e) => { if (!disposed) { setRepos([]); onError(e.message); } });
+    api.quality(task.id).then((data) => { if (!disposed) setQuality(data); })
+      .catch((e) => { if (!disposed) { setQuality(false); onError(e.message); } });
     return () => { disposed = true; };
-  }, [task.id, refresh, report?.report_id]);
+  }, [task.id, refresh, version]);
 
   useEffect(() => {
     if (!id) return;
@@ -181,7 +183,8 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
   const decide = async () => {
     if (!(await dialog.confirm(`Approve #${id} "${subtask.title}" and mark it done?`, { confirmText: "Approve" }))) return;
     await run(async () => {
-      await api.approve(id);
+      try { await api.approve(id); }
+      finally { setRefresh((n) => n + 1); }
       setResult(`Subtask #${id} approved.`);
       await onDecision();
     });
@@ -202,6 +205,7 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
     await run(async () => {
       const data = await api.decideFinding(task.id, index, report.report_id, action);
       setReport(data);
+      setRefresh((n) => n + 1);
       if (action === "create") {
         setResult(`Created subtask #${data.findings[index].subtask_id}.`);
         await onDecision();
@@ -230,8 +234,10 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
       <div className="review-bar">
         <h2>Code review</h2>
         <button className="btn primary" disabled={busy || !files.length} onClick={startReview}>Run AI Review</button>
-        <button className="btn" disabled={busy} onClick={() => { onError(""); setRefresh((n) => n + 1); }}>Refresh diff</button>
+        <button className="btn" disabled={busy} onClick={() => { onError(""); setRefresh((n) => n + 1); }}>Refresh diff & checks</button>
       </div>
+      {quality === null && <p role="status">Loading changes and checks…</p>}
+      <QualityGates quality={quality} />
       <Findings key={report?.report_id} report={report} files={files} busy={busy}
         onView={(f, index) => { setFileKey(f.key); setJump(index); }} onDecide={decideFinding} />
       <div className="panel">
@@ -243,7 +249,7 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
           </select>
           {pending && <>
             <button className="btn" disabled={busy || !!draft} onClick={() => setDraft({ subtaskId: id, content: "" })}>Request changes</button>
-            <button className="btn good" disabled={busy || !!draft} onClick={decide}>Approve</button>
+            <button className="btn good" disabled={busy || !!draft || !quality || quality.blockers.length > 0} onClick={decide}>Approve</button>
           </>}
         </div>
         {subtask?.acceptance_criteria.length > 0 && <details>
@@ -261,7 +267,6 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
         <p className="meta">Recorded runs may predate these changes.</p>
         {repos?.map((repo) => <Check key={repo.repo_id} repo={repo} />)}
       </div>
-      {repos === null && <p>Loading changes…</p>}
       {repos?.map((repo) => <div key={repo.repo_id} className="review-scope">
         <b>{repo.name}</b> · {repo.error ? <span role="alert">{repo.error}</span> : !repo.branch ? "No task branch" :
           repo.working ? "Commits and local changes" : "Commits only · another branch is checked out"}

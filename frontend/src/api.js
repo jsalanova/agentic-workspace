@@ -109,7 +109,7 @@ export const api = {
   startBranches: (eid) => request("POST", `/api/tasks/${eid}/branch`),
   commit: (eid, repoId, message) => request("POST", `/api/tasks/${eid}/repos/${repoId}/commit`, { message }),
   diff: (eid) => request("GET", `/api/tasks/${eid}/diff`),
-  review: (id) => request("GET", `/api/tasks/${id}/review`),
+  quality: (id) => request("GET", `/api/tasks/${id}/quality?include_review=true`),
   aiReview: (id) => request("GET", `/api/tasks/${id}/ai-review`),
   decideFinding: (id, index, report_id, action) => request("POST", `/api/tasks/${id}/ai-review/findings/${index}`, { report_id, action }),
   verify: (eid) => request("POST", `/api/tasks/${eid}/verify`),

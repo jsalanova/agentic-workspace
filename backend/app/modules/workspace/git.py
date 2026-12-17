@@ -2,6 +2,7 @@
 import hashlib
 import os
 import re
+import stat
 from typing import List, Optional, Tuple
 
 from app.core.config import settings
@@ -69,6 +70,42 @@ def current_branch(repo: str) -> str:
 
 def is_clean(repo: str) -> bool:
     return _git(repo, "status", "--porcelain", "--", ".").output.strip() == ""
+
+
+def worktree_digest(repo: str) -> str:
+    """Hash HEAD and actual changed files, not the size-limited patch shown by Review."""
+    head = _git(repo, "rev-parse", "HEAD").output.strip()
+    changed = _git(repo, "diff", "--no-ext-diff", "--no-renames", "--relative", "--name-only", "-z",
+                   "HEAD", "--", ".", limit=MAX_DIFF * 10).output
+    added = _git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", ".", limit=MAX_DIFF * 10).output
+    digest = hashlib.sha256(head.encode())
+    root = os.path.realpath(repo)
+    for paths in (changed, added):
+        if paths.startswith("...[truncated]...\n") or (paths and not paths.endswith("\0")):
+            raise GitError("Cannot read the full list of changed files.")
+    for name in sorted(set((changed + added).split("\0")) - {""}):
+        if os.path.isabs(name) or ".." in name.split("/") or "\ufffd" in name:
+            raise GitError("Cannot identify a changed file.")
+        path = os.path.join(root, name)
+        digest.update(name.encode() + b"\0")
+        try:
+            # A tracked directory may have been replaced by a symlink in the worktree.
+            parent = os.path.dirname(path)
+            if os.path.realpath(parent) != parent:
+                raise GitError("Cannot fingerprint a path through a symlink.")
+            mode = os.lstat(path).st_mode
+        except FileNotFoundError:
+            digest.update(b"deleted\0")
+            continue
+        digest.update(f"{mode}\0".encode())
+        if stat.S_ISLNK(mode):
+            digest.update(os.fsencode(os.readlink(path)) + b"\0")
+        elif stat.S_ISREG(mode):
+            with open(path, "rb") as stream:
+                digest.update(hashlib.file_digest(stream, "sha256").digest())
+        else:
+            raise GitError(f"Cannot fingerprint {name}.")
+    return digest.hexdigest()
 
 
 def branch_exists(repo: str, name: str) -> bool:

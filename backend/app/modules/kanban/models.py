@@ -53,6 +53,7 @@ class Project(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[ProjectStatus] = mapped_column(Enum(ProjectStatus), default=ProjectStatus.ACTIVE)
     context_md: Mapped[str] = mapped_column(Text, default="")
+    quality_rules: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     repo_id: Mapped[int] = mapped_column(ForeignKey("repos.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

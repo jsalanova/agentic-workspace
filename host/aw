@@ -18,7 +18,7 @@ import urllib.request
 
 API = os.environ.get("WORKSPACE_API", "http://127.0.0.1:8000").rstrip("/")
 PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
-READ = {"context", "board", "next", "show", "skills", "skill", "doc", "search", "guide", "kb", "status", "diff"}
+READ = {"context", "board", "next", "show", "skills", "skill", "doc", "search", "guide", "kb", "status", "diff", "quality"}
 UI = {"shot", "ui-check", "doctor-ui"}
 # Commands allowed per mode (WORKSPACE_MODE); executor and unknown modes: all of them.
 MODE_COMMANDS = {
@@ -494,6 +494,19 @@ def cmd_branch(_):
         print(f"{b['repo_name']}: {b['branch']} (base {b['base_branch']})")
 
 
+def cmd_quality(_):
+    data = call("GET", f"/api/tasks/{task_id()}/quality")
+    for gate in data["gates"]:
+        status = "PASS" if not gate["issues"] else "BLOCK" if gate["mode"] == "required" else "WARN"
+        print(f"[{status}] {gate['key']} ({gate['mode']})")
+        for issue in gate["issues"]:
+            print(f"  - {issue}")
+    if data["blockers"]:
+        print("Human approval is blocked.")
+        sys.exit(1)
+    print("No blocking quality rules. Approval remains a human action.")
+
+
 def cmd_verify(_):
     failed = False
     for r in call("POST", f"/api/tasks/{task_id()}/verify"):
@@ -609,6 +622,7 @@ def main():
     add("status", cmd_status, "git status of the task's repos")
     add("branch", cmd_branch, "create/activate the task branch (before editing)")
     add("verify", cmd_verify, "run the verification commands")
+    add("quality", cmd_quality, "show project approval checks; exits 1 for unmet required rules")
     sp = add("commit", cmd_commit, "commit all changes of a repo", ("repo", {"type": int}), ("message", {}))
     sp.add_argument("--subtask", type=int, help="subtask the commit belongs to")
     add("diff", cmd_diff, "commits and diff of the task branch")

@@ -12,7 +12,7 @@ from app.modules.knowledge import service as knowledge
 from app.modules.skills import service as skills
 from app.modules.kanban.models import Project, ProjectStatus, Subtask, SubtaskStatus
 from app.modules.repos.schemas import RepoOut
-from app.modules.workspace import service as workspace_service
+from app.modules.workspace import quality, service as workspace_service
 
 router = APIRouter(prefix="/api")
 
@@ -260,7 +260,10 @@ def change_status(subtask_id: int, body: schemas.StatusChange, db: Session = Dep
              summary="Approve subtask (human only)")
 def approve_subtask(subtask_id: int, db: Session = Depends(get_db)):
     """HUMAN ACTION from the UI: moves an IN_REVIEW subtask to DONE. Agents must not call this endpoint."""
-    subtask = _call(service.approve_subtask, db, _call(service.get_subtask, db, subtask_id))
+    subtask = _call(service.get_subtask, db, subtask_id)
+    if subtask.status == SubtaskStatus.IN_REVIEW:
+        _call(quality.require_approval, db, subtask.task)
+    subtask = _call(service.approve_subtask, db, subtask)
     _emit("subtask.status_changed", subtask.task.project_id, id=subtask.id, task_id=subtask.task_id, status=subtask.status.value)
     return subtask
 
