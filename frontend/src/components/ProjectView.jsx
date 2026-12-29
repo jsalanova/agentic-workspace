@@ -300,6 +300,12 @@ export default function ProjectView({ projectId, center, repos, version, onOpenT
                   <button type="button" className="menu-item" onClick={() => { setMenu(false); setEditingProj(true); }}>
                     Edit project…
                   </button>
+                  <button type="button" className="menu-item" onClick={() => { setMenu(false); run(async () => {
+                    const res = await api.indexProjectRepo(project.id);
+                    await dialog.alert(`Indexed ${res.files} repository docs & module maps (${res.chunks} chunks) into Knowledge RAG.`, { title: "Repository indexed" });
+                  }); }}>
+                    ↻ Index repo docs to RAG
+                  </button>
                   <button type="button" className="menu-item danger" onClick={() => { setMenu(false); run(async () => {
                     if (!(await dialog.confirm(`Delete "${project.name}" with all its tasks and subtasks?`, { danger: true, confirmText: "Delete" }))) return;
                     await api.deleteProject(project.id);

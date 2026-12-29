@@ -8,7 +8,7 @@ from app.core.config import settings
 from app.modules.docs.models import TaskDoc
 from app.modules.kanban.models import Task
 from app.modules.kanban.service import Conflict, NotFound
-from app.modules.knowledge import chunking, embedder, vectorstore
+from app.modules.knowledge import chunking, embedder, repo_indexer, vectorstore
 from app.modules.knowledge.models import KnowledgeDoc
 from app.modules.knowledge.schemas import Hit
 
@@ -74,6 +74,23 @@ def on_task_deleted(task_id: int) -> None:
 
 def on_project_deleted(project_id: int) -> None:
     _safe(lambda: vectorstore.delete_where(project_id=project_id))
+
+
+def on_repo_committed(db: Session, project_id: int, repo_id: int) -> None:
+    """Best-effort incremental re-index of one repo after a task commit."""
+    from app.modules.repos.models import Repo
+    repo = db.get(Repo, repo_id)
+    if repo:
+        _safe(repo_indexer.index_repo_for_project, project_id, repo)
+
+
+def index_project_repos(db: Session, project_id: int) -> dict:
+    try:
+        return repo_indexer.index_project_repos(db, project_id)
+    except NotFound:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise Unavailable(str(e))
 
 
 # ---- guides CRUD ----------------------------------------------------------------------------------------------
@@ -143,7 +160,8 @@ def search(query: str, project_id: Optional[int], limit: int = 5) -> List[Hit]:
         hits.append(Hit(score=round(float(p.score), 4), kind=pl.get("kind", ""), title=pl.get("title", ""),
                         heading=pl.get("heading", ""), text=pl.get("text", ""),
                         project_id=pl.get("project_id") or None, task_id=pl.get("task_id"),
-                        doc_name=pl.get("doc_name"), guide_id=pl.get("guide_id")))
+                        doc_name=pl.get("doc_name"), guide_id=pl.get("guide_id"),
+                        repo_name=pl.get("repo_name"), file_path=pl.get("file_path")))
     return hits
 
 
@@ -156,16 +174,22 @@ def status() -> dict:
 
 
 def reindex(db: Session) -> dict:
-    """Rebuild the whole collection from the database (use after changing the embedding model or losing Qdrant)."""
+    """Rebuild the whole collection from the database and registered project repos."""
+    from app.modules.kanban.models import Project
     try:
         emb = embedder.get_embedder()
         vectorstore.ensure_collection(emb.dim, recreate=True)
         guides = list(db.scalars(select(KnowledgeDoc)))
         docs = list(db.scalars(select(TaskDoc)))
         chunks = sum(_index_guide(g) for g in guides) + sum(_index_task_doc(db, d) for d in docs)
+        repo_files = 0
+        for p in db.scalars(select(Project)):
+            res = repo_indexer.index_project_repos(db, p.id)
+            repo_files += res["files"]
+            chunks += res["chunks"]
     except Exception as e:  # noqa: BLE001
         raise Unavailable(str(e))
-    return {"guides": len(guides), "task_docs": len(docs), "chunks": chunks}
+    return {"guides": len(guides), "task_docs": len(docs), "repo_files": repo_files, "chunks": chunks}
 
 
 def project_of_task(db: Session, task_id: int) -> int:

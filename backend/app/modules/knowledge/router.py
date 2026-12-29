@@ -41,6 +41,12 @@ def reindex(db: Session = Depends(get_db)):
     return _call(service.reindex, db)
 
 
+@router.post("/projects/{project_id}/index-repo", response_model=schemas.RepoIndexOut,
+             summary="Index repository docs, ADRs and module map into Qdrant for a project")
+def index_project_repo(project_id: int, db: Session = Depends(get_db)):
+    return _call(service.index_project_repos, db, project_id)
+
+
 @router.get("/guides", response_model=List[schemas.GuideOut], summary="List guides (global + the project's)")
 def list_guides(project_id: Optional[int] = None, db: Session = Depends(get_db)):
     return service.list_guides(db, project_id)

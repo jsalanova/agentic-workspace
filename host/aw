@@ -305,8 +305,12 @@ def cmd_search(a):
         print("No results in the knowledge base. Rephrase as a problem description or see `aw kb`.")
         return
     for i, h in enumerate(hits, 1):
-        where = f"document «{h['doc_name']}» of task #{h['task_id']} (aw doc show {h['doc_name']})" if h["kind"] == "task_doc" \
-            else f"guide #{h.get('guide_id')} (aw guide {h.get('guide_id')})"
+        if h["kind"] == "task_doc":
+            where = f"document «{h['doc_name']}» of task #{h['task_id']} (aw doc show {h['doc_name']})"
+        elif h["kind"] == "repo_doc":
+            where = f"repo «{h.get('repo_name', 'repo')}» · {h.get('file_path', '')}"
+        else:
+            where = f"guide #{h.get('guide_id')} (aw guide {h.get('guide_id')})"
         print(f"[{i}] {h['title']} · {where} · relevance {h['score']}")
         if h["heading"]:
             print(f"    § {h['heading']}")

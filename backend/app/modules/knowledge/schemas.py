@@ -31,14 +31,16 @@ class GuideDetail(GuideOut):
 
 class Hit(BaseModel):
     score: float
-    kind: str = Field(..., description="'guide' or 'task_doc'.")
-    title: str = Field(..., description="Guide title, or '<task title> / <doc name>'.")
+    kind: str = Field(..., description="'guide', 'task_doc', or 'repo_doc'.")
+    title: str = Field(..., description="Guide title, '<task title> / <doc name>', or '<repo> / <file>'.")
     heading: str
     text: str
     project_id: Optional[int]
     task_id: Optional[int] = None
     doc_name: Optional[str] = None
     guide_id: Optional[int] = None
+    repo_name: Optional[str] = None
+    file_path: Optional[str] = None
 
 
 class SearchOut(BaseModel):
@@ -56,4 +58,11 @@ class StatusOut(BaseModel):
 class ReindexOut(BaseModel):
     guides: int
     task_docs: int
+    repo_files: int = 0
+    chunks: int
+
+
+class RepoIndexOut(BaseModel):
+    repos: int
+    files: int
     chunks: int

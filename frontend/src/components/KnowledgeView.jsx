@@ -17,6 +17,8 @@ export default function KnowledgeView({ guideId, projects, version, onError }) {
   const [hits, setHits] = useState(null);
   const [searching, setSearching] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [repoIndexing, setRepoIndexing] = useState(false);
+  const [repoMsg, setRepoMsg] = useState("");
   const [filter, setFilter] = useState("");
   const [topic, setTopic] = useState("all");
   const [loaded, setLoaded] = useState(false);
@@ -98,6 +100,22 @@ export default function KnowledgeView({ guideId, projects, version, onError }) {
     setBusy(false);
   };
 
+  const indexRepo = async () => {
+    if (!scope || repoIndexing) return;
+    setRepoIndexing(true);
+    setRepoMsg("");
+    try {
+      onError("");
+      const res = await api.indexProjectRepo(Number(scope));
+      setRepoMsg(`Indexed ${res.files} repo docs/maps (${res.chunks} chunks)`);
+      load();
+    } catch (err) {
+      onError(err.message);
+    } finally {
+      setRepoIndexing(false);
+    }
+  };
+
   const search = async (e) => {
     e.preventDefault();
     if (!q.trim()) return;
@@ -157,15 +175,22 @@ export default function KnowledgeView({ guideId, projects, version, onError }) {
             <input className="input kb-search-input" value={q} onChange={(e) => setQ(e.target.value)}
               placeholder='Ask a question… e.g. "When should we use the Observer pattern?"' />
             <div className="kb-search-controls">
-              <select className="input kb-search-scope" value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Search scope">
+              <select className="input kb-search-scope" value={scope} onChange={(e) => { setScope(e.target.value); setRepoMsg(""); }} aria-label="Search scope">
                 <option value="">Global only</option>
                 {projects.map((p) => <option key={p.id} value={p.id}>{p.name} + Global</option>)}
               </select>
+              {scope && (
+                <button type="button" className="btn small" disabled={repoIndexing} onClick={indexRepo}
+                  title="Index README, ADRs, docs/ and generated module/API map of this project's repos into Qdrant">
+                  {repoIndexing ? "Indexing repo…" : "↻ Index repo"}
+                </button>
+              )}
               <button className="btn primary" disabled={searching || !q.trim()}>
                 {searching ? "Searching…" : "Search"}
               </button>
             </div>
           </div>
+          {repoMsg && <div className="due-ok" style={{ marginTop: 8, fontSize: 12 }}>✓ {repoMsg}</div>}
 
           {hits && hits.length === 0 && (
             <div className="muted" style={{ marginTop: 10, fontSize: 13 }}>No matching chunks found for "{q}".</div>
@@ -178,6 +203,7 @@ export default function KnowledgeView({ guideId, projects, version, onError }) {
                   <div key={i} className={`kb-hit ${clickable ? "clickable" : ""}`}
                     onClick={() => clickable && open({ id: h.guide_id })}>
                     <div className="kb-hit-head">
+                      <span className="badge kb-hit-kind">{h.kind === "repo_doc" ? "repo" : h.kind === "task_doc" ? "task doc" : "guide"}</span>
                       <strong className="kb-hit-title">{h.title}</strong>
                       {h.heading && <span className="kb-hit-sec">§ {h.heading}</span>}
                       <span className="grow" />
