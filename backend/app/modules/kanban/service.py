@@ -92,8 +92,21 @@ def _require_repo(db: Session, repo_id: int) -> None:
         raise Conflict("Repo {} is not registered (see GET /api/repos)".format(repo_id))
 
 
+def _require_task_template(db: Session, template_id: Optional[int]):
+    if template_id is None:
+        return None
+    from app.modules.templates.models import TaskTemplate
+    tpl = db.get(TaskTemplate, template_id)
+    if not tpl:
+        raise NotFound("Template {} not found".format(template_id))
+    if (tpl.kind or "task") != "task":
+        raise Conflict("Template '{}' is an initiative template, not a task template".format(tpl.name))
+    return tpl
+
+
 def create_project(db: Session, data: schemas.ProjectCreate) -> Project:
     _require_repo(db, data.repo_id)
+    _require_task_template(db, data.default_template_id)
     project = Project(**data.model_dump())
     db.add(project)
     try:
@@ -105,7 +118,12 @@ def create_project(db: Session, data: schemas.ProjectCreate) -> Project:
 
 
 def update_project(db: Session, project: Project, data: schemas.ProjectUpdate) -> Project:
-    changes = {k: v for k, v in data.model_dump(exclude_unset=True).items() if v is not None}
+    raw = data.model_dump(exclude_unset=True)
+    if "default_template_id" in raw:
+        tid = raw.pop("default_template_id")
+        _require_task_template(db, tid)
+        project.default_template_id = tid
+    changes = {k: v for k, v in raw.items() if v is not None}
     if "quality_rules" in changes:
         changes["quality_rules"] = {**(project.quality_rules or {}), **changes["quality_rules"]}
     if "repo_id" in changes:
@@ -166,6 +184,7 @@ def _check_epic(db: Session, epic_id: Optional[int]) -> None:
 
 def create_task(db: Session, project: Project, data: schemas.TaskCreate) -> Task:
     _check_epic(db, data.epic_id)
+    tpl = _require_task_template(db, data.template_id)
     branch = _clean_branch(data.branch_name)
     task = Task(project_id=project.id, epic_id=data.epic_id, title=data.title, description=data.description, priority=data.priority,
                 branch_name=branch)
@@ -176,7 +195,21 @@ def create_task(db: Session, project: Project, data: schemas.TaskCreate) -> Task
     except Conflict:
         db.rollback()
         raise
+    if tpl and data.apply_template_subtasks and tpl.default_subtasks:
+        for item in tpl.default_subtasks:
+            title = str(item.get("title", "")).strip()
+            if not title:
+                continue
+            prio_raw = str(item.get("priority") or "MEDIUM").upper()
+            prio = Priority[prio_raw] if prio_raw in Priority.__members__ else Priority.MEDIUM
+            db.add(Subtask(
+                task_id=task.id,
+                title=title[:300],
+                description=str(item.get("description") or "").strip(),
+                priority=prio,
+            ))
     db.commit()
+    db.refresh(task)
     return task
 
 

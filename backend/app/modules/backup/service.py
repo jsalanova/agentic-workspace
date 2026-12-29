@@ -1,9 +1,10 @@
-"""Export/import of the global library (skills and global guides) as one zip, readable and diff-friendly.
+"""Export/import of the global library (skills, global guides, and templates) as one zip, readable and diff-friendly.
 
-Layout:  skills/<name>/SKILL.md (+ reference files)   guides/<id>-<slug>.md (frontmatter `title:`)
+Layout:  skills/<name>/SKILL.md (+ reference files)   guides/<id>-<slug>.md (frontmatter `title:`)   templates/<id>-<slug>.json
 Per-project data (tasks, subtasks, project guides) is not part of the library and is not exported.
 """
 import io
+import json
 import re
 import zipfile
 from typing import Dict, List, Optional, Tuple
@@ -17,6 +18,8 @@ from app.modules.knowledge import service as knowledge
 from app.modules.knowledge.models import KnowledgeDoc
 from app.modules.skills import service as skills
 from app.modules.skills.models import Skill
+from app.modules.templates import service as templates_service
+from app.modules.templates.models import TaskTemplate
 
 MAX_ZIP_BYTES = 50 * 1024 * 1024
 MAX_ENTRIES = 2000
@@ -41,6 +44,7 @@ def export_zip(db: Session) -> Tuple[bytes, Dict[str, int]]:
     buf = io.BytesIO()
     all_skills = skills.list_skills(db)
     guides = list(db.scalars(select(KnowledgeDoc).where(KnowledgeDoc.project_id.is_(None)).order_by(KnowledgeDoc.id)))
+    all_templates = templates_service.list_templates(db)
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for s in all_skills:
             z.writestr("skills/{}/SKILL.md".format(s.name), _skill_md(s))
@@ -48,7 +52,17 @@ def export_zip(db: Session) -> Tuple[bytes, Dict[str, int]]:
                 z.writestr("skills/{}/{}".format(s.name, f.path), f.content or "")
         for g in guides:
             z.writestr("guides/{:03d}-{}.md".format(g.id, _slug(g.title)), _guide_md(g))
-    return buf.getvalue(), {"skills": len(all_skills), "guides": len(guides)}
+        for t in all_templates:
+            payload = {
+                "name": t.name,
+                "description": t.description or "",
+                "kind": t.kind or "task",
+                "body": t.body or "",
+                "default_skills": list(t.default_skills or []),
+                "default_subtasks": list(t.default_subtasks or []),
+            }
+            z.writestr("templates/{:03d}-{}.json".format(t.id, _slug(t.name)), json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+    return buf.getvalue(), {"skills": len(all_skills), "guides": len(guides), "templates": len(all_templates)}
 
 
 # ---------- import ----------
@@ -85,17 +99,24 @@ def import_zip(db: Session, data: bytes, mode: str) -> Tuple[dict, List[int]]:
     if mode not in MODES:
         raise Conflict("mode must be one of: {}.".format(", ".join(MODES)))
     entries = _read_zip(data)
-    report = {"skills": {"created": 0, "updated": 0, "skipped": 0},
-              "guides": {"created": 0, "updated": 0, "skipped": 0}, "errors": []}
+    report = {
+        "skills": {"created": 0, "updated": 0, "skipped": 0},
+        "guides": {"created": 0, "updated": 0, "skipped": 0},
+        "templates": {"created": 0, "updated": 0, "skipped": 0},
+        "errors": [],
+    }
 
     by_skill: Dict[str, Dict[str, str]] = {}
     guide_entries: List[Tuple[str, str]] = []
+    template_entries: List[Tuple[str, str]] = []
     for path, text in entries.items():
         parts = path.split("/")
         if parts[0] == "skills" and len(parts) >= 3:
             by_skill.setdefault(parts[1], {})["/".join(parts[2:])] = text
         elif parts[0] == "guides" and len(parts) == 2 and parts[1].endswith(".md"):
             guide_entries.append((parts[1], text))
+        elif parts[0] == "templates" and len(parts) == 2 and parts[1].endswith(".json"):
+            template_entries.append((parts[1], text))
 
     for name, files in sorted(by_skill.items()):
         try:
@@ -142,6 +163,33 @@ def import_zip(db: Session, data: bytes, mode: str) -> Tuple[dict, List[int]]:
         except Conflict as e:
             db.rollback()
             report["errors"].append("guide {}: {}".format(filename, e))
+
+    for filename, text in sorted(template_entries):
+        try:
+            data = json.loads(text)
+            name = str(data.get("name", "")).strip()
+            body = str(data.get("body", ""))
+            kind = str(data.get("kind") or "task")
+            if kind not in ("task", "initiative"):
+                raise Conflict("invalid kind '{}'".format(kind))
+            if not name or not body.strip():
+                raise Conflict("empty name or body")
+            existing = db.scalar(select(TaskTemplate).where(TaskTemplate.name == name))
+            if existing and mode == "skip":
+                report["templates"]["skipped"] += 1
+                continue
+            desc = str(data.get("description") or "")
+            d_skills = data.get("default_skills") or []
+            d_subtasks = data.get("default_subtasks") or []
+            if existing:
+                templates_service.update_template(db, existing.id, name, desc, body, kind, d_skills, d_subtasks)
+                report["templates"]["updated"] += 1
+            else:
+                templates_service.create_template(db, name, desc, body, kind, d_skills, d_subtasks)
+                report["templates"]["created"] += 1
+        except (Conflict, ValueError, TypeError) as e:
+            db.rollback()
+            report["errors"].append("template {}: {}".format(filename, e))
     return report, to_index
 
 

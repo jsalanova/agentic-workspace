@@ -3,7 +3,8 @@ import { api } from "../api.js";
 import MarkdownEditor from "./MarkdownEditor.jsx";
 import { dialog } from "./Dialog.jsx";
 
-const EMPTY = { id: null, name: "", description: "", body: "", kind: "task" };
+const EMPTY = { id: null, name: "", description: "", body: "", kind: "task", default_skills: [], default_subtasks: [] };
+const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 const KINDS = [
   { id: "task", label: "Task templates", short: "Task" },
   { id: "initiative", label: "Initiative templates", short: "Initiative" },
@@ -26,17 +27,49 @@ function parseSections(body) {
 // Library of task & initiative templates used by agents and overview generators.
 export default function TemplatesView({ version, onError }) {
   const [all, setAll] = useState([]);
+  const [skillsList, setSkillsList] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [kind, setKind] = useState("task");
-  const [cur, setCur] = useState(null); // { id, name, description, body, kind, saved, savedObj }
+  const [cur, setCur] = useState(null); // { id, name, description, body, kind, default_skills, default_subtasks, saved, savedObj }
+  const [presetsOpen, setPresetsOpen] = useState(false);
+  const [newSubTitle, setNewSubTitle] = useState("");
+  const [newSubPrio, setNewSubPrio] = useState("MEDIUM");
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
 
-  const snap = (t) => JSON.stringify([t.name || "", t.description || "", t.body || ""]);
+  const normTpl = (t) => ({
+    ...t,
+    default_skills: Array.isArray(t.default_skills) ? t.default_skills : [],
+    default_subtasks: Array.isArray(t.default_subtasks) ? t.default_subtasks : [],
+  });
+  const snap = (t) => JSON.stringify([
+    t.name || "",
+    t.description || "",
+    t.body || "",
+    t.default_skills || [],
+    t.default_subtasks || [],
+  ]);
+  const makeCur = (t) => {
+    const n = normTpl(t);
+    return {
+      ...n,
+      saved: snap(n),
+      savedObj: {
+        name: n.name,
+        description: n.description,
+        body: n.body,
+        default_skills: n.default_skills,
+        default_subtasks: n.default_subtasks,
+      },
+    };
+  };
   const list = all.filter((t) => (t.kind || "task") === kind);
   const countOf = (k) => all.filter((t) => (t.kind || "task") === k).length;
 
-  const load = () => api.templates().then(setAll).catch((e) => onError(e.message)).finally(() => setLoaded(true));
+  const load = () => Promise.all([
+    api.templates().then(setAll),
+    api.skills().then(setSkillsList).catch(() => {}),
+  ]).catch((e) => onError(e.message)).finally(() => setLoaded(true));
   useEffect(() => { load(); }, [version]);
   useEffect(() => {
     if (!cur && list.length) pick(list[0], true);
@@ -56,19 +89,61 @@ export default function TemplatesView({ version, onError }) {
     const nextList = all.filter((t) => (t.kind || "task") === k);
     setJustSaved(false);
     setKind(k);
-    setCur(nextList.length
-      ? { ...nextList[0], saved: snap(nextList[0]), savedObj: { name: nextList[0].name, description: nextList[0].description, body: nextList[0].body } }
-      : null);
+    setPresetsOpen(false);
+    setCur(nextList.length ? makeCur(nextList[0]) : null);
   };
 
   const pick = async (t, force = false) => {
     if (!force && cur && cur.id === t.id) return;
     if (!force && !(await confirmDiscard())) return;
     setJustSaved(false);
-    setCur({ ...t, saved: snap(t), savedObj: { name: t.name, description: t.description, body: t.body } });
+    const next = makeCur(t);
+    setCur(next);
+    setPresetsOpen(next.default_skills.length > 0 || next.default_subtasks.length > 0);
   };
 
   const set = (k) => (e) => { setJustSaved(false); setCur({ ...cur, [k]: e.target.value }); };
+
+  const toggleSkill = (name) => {
+    setJustSaved(false);
+    const has = (cur.default_skills || []).includes(name);
+    const next = has ? cur.default_skills.filter((s) => s !== name) : [...(cur.default_skills || []), name];
+    setCur({ ...cur, default_skills: next });
+  };
+
+  const addStarterSubtask = () => {
+    const title = newSubTitle.trim();
+    if (!title || !cur) return;
+    setJustSaved(false);
+    setCur({
+      ...cur,
+      default_subtasks: [...(cur.default_subtasks || []), { title, description: "", priority: newSubPrio }],
+    });
+    setNewSubTitle("");
+    setNewSubPrio("MEDIUM");
+  };
+
+  const updateStarterSubtask = (idx, patch) => {
+    setJustSaved(false);
+    setCur({
+      ...cur,
+      default_subtasks: cur.default_subtasks.map((st, i) => (i === idx ? { ...st, ...patch } : st)),
+    });
+  };
+
+  const removeStarterSubtask = (idx) => {
+    setJustSaved(false);
+    setCur({ ...cur, default_subtasks: cur.default_subtasks.filter((_, i) => i !== idx) });
+  };
+
+  const moveStarterSubtask = (idx, delta) => {
+    const target = idx + delta;
+    if (target < 0 || target >= cur.default_subtasks.length) return;
+    setJustSaved(false);
+    const arr = [...cur.default_subtasks];
+    [arr[idx], arr[target]] = [arr[target], arr[idx]];
+    setCur({ ...cur, default_subtasks: arr });
+  };
 
   const create = async () => {
     if (!(await confirmDiscard())) return;
@@ -76,7 +151,14 @@ export default function TemplatesView({ version, onError }) {
     const body = kind === "initiative"
       ? "# Initiative overview\n\n## Summary\nWhat should this section contain?\n"
       : "# New template\n\n## Goal & Context (Mandatory)\n- Problem:\n\n## Scope (Mandatory)\n- In scope:\n- Out of scope:\n\n## Acceptance Criteria (Mandatory)\n- Given / When / Then\n";
-    setCur({ ...EMPTY, kind, body, saved: "", savedObj: { name: "", description: "", body: "" } });
+    setPresetsOpen(kind === "task");
+    setCur({
+      ...EMPTY,
+      kind,
+      body,
+      saved: "",
+      savedObj: { name: "", description: "", body: "", default_skills: [], default_subtasks: [] },
+    });
   };
 
   const duplicate = async () => {
@@ -89,15 +171,17 @@ export default function TemplatesView({ version, onError }) {
       name: `${cur.name} (copy)`,
       description: cur.description,
       body: cur.body,
+      default_skills: [...(cur.default_skills || [])],
+      default_subtasks: (cur.default_subtasks || []).map((st) => ({ ...st })),
       saved: "",
-      savedObj: { name: "", description: "", body: "" },
+      savedObj: { name: "", description: "", body: "", default_skills: [], default_subtasks: [] },
     });
   };
 
   const revert = () => {
     if (!cur) return;
     if (!cur.id) {
-      setCur(list.length ? { ...list[0], saved: snap(list[0]), savedObj: { name: list[0].name, description: list[0].description, body: list[0].body } } : null);
+      setCur(list.length ? makeCur(list[0]) : null);
       return;
     }
     setCur({ ...cur, ...cur.savedObj });
@@ -110,10 +194,17 @@ export default function TemplatesView({ version, onError }) {
     setSaving(true);
     try {
       onError("");
-      const payload = { name: cur.name.trim(), description: cur.description.trim(), body: cur.body, kind };
+      const payload = {
+        name: cur.name.trim(),
+        description: cur.description.trim(),
+        body: cur.body,
+        kind,
+        default_skills: kind === "task" ? (cur.default_skills || []) : [],
+        default_subtasks: kind === "task" ? (cur.default_subtasks || []) : [],
+      };
       const t = await (cur.id ? api.updateTemplate(cur.id, payload) : api.createTemplate(payload));
       await load();
-      setCur({ ...t, saved: snap(t), savedObj: { name: t.name, description: t.description, body: t.body } });
+      setCur(makeCur(t));
       setJustSaved(true);
       setTimeout(() => setJustSaved(false), 1800);
     } catch (err) {
@@ -195,8 +286,14 @@ export default function TemplatesView({ version, onError }) {
                       <span className="tpl-item-count">{secs.length}§</span>
                     </div>
                     <span className="muted tpl-item-desc">{t.description || "No description"}</span>
-                    {kind === "task" && mand > 0 && (
-                      <span className="tpl-item-meta">{mand} mandatory</span>
+                    {kind === "task" && (mand > 0 || (t.default_skills?.length > 0) || (t.default_subtasks?.length > 0)) && (
+                      <span className="tpl-item-meta">
+                        {[
+                          mand > 0 && `${mand} req`,
+                          t.default_skills?.length > 0 && `${t.default_skills.length} ${t.default_skills.length === 1 ? "skill" : "skills"}`,
+                          t.default_subtasks?.length > 0 && `${t.default_subtasks.length} ${t.default_subtasks.length === 1 ? "subtask" : "subtasks"}`,
+                        ].filter(Boolean).join(" · ")}
+                      </span>
                     )}
                   </button>
                 );
@@ -278,6 +375,90 @@ export default function TemplatesView({ version, onError }) {
                   )}
                 </div>
               </div>
+
+              {kind === "task" && (
+                <div className={`tpl-presets ${presetsOpen ? "open" : ""}`}>
+                  <button type="button" className="tpl-presets-head" onClick={() => setPresetsOpen((o) => !o)} aria-expanded={presetsOpen}>
+                    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                      <span className="tpl-side-label" style={{ margin: 0 }}>Task presets</span>
+                      <span className={`badge ${(cur.default_skills || []).length > 0 ? "badge-active" : ""}`}>
+                        {(cur.default_skills || []).length} pre-wired skills
+                      </span>
+                      <span className={`badge ${(cur.default_subtasks || []).length > 0 ? "badge-active" : ""}`}>
+                        {(cur.default_subtasks || []).length} starter subtasks
+                      </span>
+                    </div>
+                    <span className="muted" style={{ fontSize: 12 }}>{presetsOpen ? "Hide ▴" : "Configure ▾"}</span>
+                  </button>
+
+                  {presetsOpen && (
+                    <div className="tpl-presets-body">
+                      <div className="tpl-preset-col">
+                        <div className="tpl-preset-title">Pre-wired skills</div>
+                        <p className="muted" style={{ fontSize: 11.5, margin: "0 0 8px" }}>
+                          Automatically attached when creating a task from this template (leave empty to inherit project defaults).
+                        </p>
+                        {skillsList.length === 0 ? (
+                          <div className="muted" style={{ fontSize: 12 }}>No skills in library yet.</div>
+                        ) : (
+                          <div className="tpl-skill-chips">
+                            {skillsList.map((s) => {
+                              const on = (cur.default_skills || []).includes(s.name);
+                              return (
+                                <button key={s.id} type="button"
+                                  className={`tpl-skill-chip ${on ? "on" : ""}`}
+                                  title={s.description || s.name}
+                                  onClick={() => toggleSkill(s.name)}>
+                                  <span>{on ? "✓" : "+"}</span> {s.name}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="tpl-preset-col">
+                        <div className="tpl-preset-title">Starter subtasks</div>
+                        <p className="muted" style={{ fontSize: 11.5, margin: "0 0 8px" }}>
+                          Seeded in order on the subtask board whenever a task uses this template.
+                        </p>
+                        {(cur.default_subtasks || []).length > 0 && (
+                          <ul className="tpl-subtask-list">
+                            {(cur.default_subtasks || []).map((st, idx) => (
+                              <li key={idx} className="tpl-subtask-row">
+                                <span className="tpl-outline-idx">{idx + 1}</span>
+                                <input className="input tpl-sub-in" value={st.title}
+                                  onChange={(e) => updateStarterSubtask(idx, { title: e.target.value })}
+                                  aria-label={`Subtask ${idx + 1} title`} />
+                                <select className="input tpl-sub-prio" value={st.priority || "MEDIUM"}
+                                  onChange={(e) => updateStarterSubtask(idx, { priority: e.target.value })}
+                                  aria-label={`Subtask ${idx + 1} priority`}>
+                                  {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
+                                </select>
+                                <button type="button" className="btn small icon-only" title="Move up" disabled={idx === 0}
+                                  onClick={() => moveStarterSubtask(idx, -1)}>↑</button>
+                                <button type="button" className="btn small icon-only" title="Move down" disabled={idx === cur.default_subtasks.length - 1}
+                                  onClick={() => moveStarterSubtask(idx, 1)}>↓</button>
+                                <button type="button" className="btn small icon-only repo-remove" title="Remove"
+                                  onClick={() => removeStarterSubtask(idx)}>×</button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        <div className="tpl-subtask-add">
+                          <input className="input" value={newSubTitle} onChange={(e) => setNewSubTitle(e.target.value)}
+                            placeholder="Add starter subtask (e.g. Write unit tests)…"
+                            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addStarterSubtask(); } }} />
+                          <select className="input tpl-sub-prio" value={newSubPrio} onChange={(e) => setNewSubPrio(e.target.value)} aria-label="New subtask priority">
+                            {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
+                          </select>
+                          <button type="button" className="btn small" disabled={!newSubTitle.trim()} onClick={addStarterSubtask}>+ Add</button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <MarkdownEditor
                 value={cur.body}

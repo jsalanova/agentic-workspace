@@ -18,8 +18,10 @@ def export_backup(db: Session = Depends(get_db)):
     name = "aw-backup-{}.zip".format(datetime.now().strftime("%Y%m%d-%H%M%S"))
     return Response(data, media_type="application/zip", headers={
         "Content-Disposition": 'attachment; filename="{}"'.format(name),
-        "X-AW-Skills": str(counts["skills"]), "X-AW-Guides": str(counts["guides"]),
-        "Access-Control-Expose-Headers": "Content-Disposition, X-AW-Skills, X-AW-Guides"})
+        "X-AW-Skills": str(counts["skills"]),
+        "X-AW-Guides": str(counts["guides"]),
+        "X-AW-Templates": str(counts["templates"]),
+        "Access-Control-Expose-Headers": "Content-Disposition, X-AW-Skills, X-AW-Guides, X-AW-Templates"})
 
 
 @router.post("/import", summary="Restore skills and global guides from a backup zip")
