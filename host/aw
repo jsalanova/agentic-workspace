@@ -179,21 +179,47 @@ def cmd_ui_check(a):
         sys.exit(1)
 
 
+def _find_browser():
+    candidates = [
+        os.environ.get("CHROME_PATH", ""),
+        # macOS
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+        # Linux
+        "/usr/bin/google-chrome",
+        "/usr/bin/google-chrome-stable",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/usr/bin/microsoft-edge",
+        "/usr/bin/brave-browser",
+        "/snap/bin/chromium",
+    ]
+    for p in candidates:
+        if p and os.path.exists(p):
+            return p
+    for b in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"):
+        found = shutil.which(b)
+        if found:
+            return found
+    return None
+
+
 def cmd_doctor_ui(_):
     ok = True
+    browser = _find_browser()
     for name, good, hint in [
         ("node", bool(shutil.which("node")), "install node"),
         ("deps (host/ui/node_modules)", os.path.isdir(os.path.join(UI_DIR, "node_modules")), f"npm install in {UI_DIR}"),
-        ("Chrome/Edge", any(os.path.exists(p) for p in (
-            os.environ.get("CHROME_PATH", ""), "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")) , "install Chrome or set CHROME_PATH"),
+        (f"Chrome/Chromium ({browser or 'missing'})", bool(browser), "install Chrome/Chromium or set CHROME_PATH"),
     ]:
         print(f"{'OK  ' if good else 'FAIL'} {name}" + ("" if good else f"  -> {hint}"))
         ok &= good
     if ok:
         r = subprocess.run(["node", os.path.join(UI_DIR, "ui_shot.js"), "data:text/html,x"], capture_output=True, text=True)
         selftest = "local URLs" in r.stderr  # data: URLs are rejected by design, which proves the script loads
-        print(f"{'OK  ' if selftest else 'FAIL'} ui_shot.js loads")
+        print(f"{'OK  ' if selftest else 'FAIL'} ui_shot.js loads" + ("" if selftest else f"  -> {(r.stderr or r.stdout).strip()[:160]}"))
         ok &= selftest
     sys.exit(0 if ok else 1)
 

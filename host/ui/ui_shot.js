@@ -1,15 +1,49 @@
 #!/usr/bin/env node
 // Screenshot of a local page for the agents (aw shot). Prints the PNG path and page problems.
-const fs = require("fs");
-const path = require("path");
-const puppeteer = require("puppeteer-core");
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import puppeteer from "puppeteer-core";
 
-const CHROME_PATHS = [
+const STATIC_CHROME_PATHS = [
   process.env.CHROME_PATH,
+  // macOS
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+  // Linux
+  "/usr/bin/google-chrome",
+  "/usr/bin/google-chrome-stable",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/usr/bin/microsoft-edge",
+  "/usr/bin/brave-browser",
+  "/snap/bin/chromium",
 ].filter(Boolean);
+
+const PATH_BINS = [
+  "google-chrome",
+  "google-chrome-stable",
+  "chromium",
+  "chromium-browser",
+  "microsoft-edge",
+  "brave-browser",
+];
+
+function findBrowser() {
+  const direct = STATIC_CHROME_PATHS.find((p) => fs.existsSync(p));
+  if (direct) return direct;
+  for (const bin of PATH_BINS) {
+    try {
+      const found = execFileSync("which", [bin], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+      if (found && fs.existsSync(found)) return found;
+    } catch {
+      // not on PATH
+    }
+  }
+  return null;
+}
 
 const PRESETS = { desktop: [1280, 800], tablet: [820, 1180], mobile: [390, 844] };
 
@@ -42,8 +76,8 @@ function size(v) {
   if (!["localhost", "127.0.0.1", "[::1]", "host.docker.internal"].includes(u.hostname)) {
     throw new Error("only local URLs (localhost / 127.0.0.1) are allowed");
   }
-  const exe = CHROME_PATHS.find((p) => fs.existsSync(p));
-  if (!exe) throw new Error("Chrome not found (set CHROME_PATH)");
+  const exe = findBrowser();
+  if (!exe) throw new Error("Chrome/Chromium not found (install Chrome/Chromium or set CHROME_PATH)");
   const [width, height] = size(o.viewport);
   const out = path.resolve(o.out || `shot-${Date.now()}.png`);
   fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -57,7 +91,7 @@ function size(v) {
     page.on("console", (m) => { if (m.type() === "error") problems.push(`console error: ${m.text().slice(0, 200)}`); });
     page.on("pageerror", (e) => problems.push(`page error: ${String(e.message).slice(0, 200)}`));
     page.on("requestfailed", (r) => problems.push(`request failed: ${r.url().slice(0, 120)}`));
-    await page.goto(o.url, { waitUntil: "load", timeout: 30000 });
+    await page.goto(o.url, { waitUntil: "domcontentloaded", timeout: 30000 });
     if (o.selector) await page.waitForSelector(o.selector, { timeout: 10000 });
     await new Promise((r) => setTimeout(r, o.wait));
     if (o.selector) {

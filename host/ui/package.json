@@ -1,6 +1,7 @@
 {
   "name": "aw-ui",
   "private": true,
+  "type": "module",
   "description": "Browser tooling for the agents: screenshots (aw shot) and the Impeccable detector (aw ui-check)",
   "dependencies": {
     "impeccable": "^4.9.2",

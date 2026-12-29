@@ -17,10 +17,10 @@
 
 ## Hoja de ruta activa (por fases)
 
-### Fase 0 — Paridad cross-platform (macOS + Linux)
+### Fase 0 — Paridad cross-platform (macOS + Linux) (Completada)
 - [x] **Notificaciones nativas cross-platform** en `host/terminal_bridge.py`: `osascript` en macOS y `notify-send` en Linux (para recordatorios de Todo y alertas del bridge).
-- [ ] **`aw shot` cross-platform** (`host/ui/ui_shot.js`): compatibilidad ESM en Node 20+ y autodetección de Chrome/Chromium en macOS y Linux.
-- [ ] **Gestión de servicio unificada** (`host/service.sh`): soporta `launchd` en macOS (envolviendo `launchagent.sh`) y `systemd --user` en Linux (`install | uninstall | restart | status | logs`).
+- [x] **`aw shot` y `aw doctor-ui` cross-platform** (`host/ui/ui_shot.js` y `host/aw`): compatibilidad ESM en Node 20+ y autodetección de Chrome/Chromium/Edge en macOS y Linux.
+- [x] **Gestión de servicio unificada** (`host/service.sh`): soporta `launchd` en macOS (envolviendo `launchagent.sh`) y `systemd --user` en Linux (`install | uninstall | restart | status | logs`), y limpieza portátil de puerto en `host/run.sh`.
 
 ### Fase 1 — Nivel 1: Observabilidad, Plantillas y Timeline (Completada)
 - [x] **Detección real de estado del agente en terminal (`Working / Needs input / Done`)**:

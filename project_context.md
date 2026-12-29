@@ -18,7 +18,7 @@ Su objetivo principal es eliminar la «amnesia de contexto» y aportar observabi
   - Sesiones `tmux` aisladas (`-L aw-workspace`) con xterm.js vía WebSocket.
   - Adaptadores multi-CLI (`copilot`, `agy`, `claude`, `shell`), sincronización de catálogos de modelos y lectura de cuotas de uso.
   - CLI `host/aw` que usan los agentes dentro de las terminales para interactuar con el backend (`aw context`, `aw board`, `aw start`, `aw doc`, `aw verify`, `aw commit`, `aw review`, `aw skill`, `aw search`, `aw shot`).
-  - Auto-arranque en el host: `launchd` en **macOS** (`host/launchagent.sh`) y `systemd --user` en **Linux**.
+  - Auto-arranque unificado en el host con `host/service.sh` (`launchd` vía `host/launchagent.sh` en **macOS** y `systemd --user` en **Linux**).
 - **Despliegue (`docker-compose.yml`)**: `docker compose up -d --build`. Monta una única carpeta del host (`WORKSPACE_REPOS_HOST` en `.env`) en `/repos` (`WORKSPACE_REPOS_ROOT`). Los repositorios se registran dinámicamente desde `#/repos` (Discover, ruta o clone).
 
 ## 3. Modelo de Datos y Flujos Principales
