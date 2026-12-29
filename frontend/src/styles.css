@@ -1604,3 +1604,16 @@ select.input, input[type="date"].input, input[type="datetime-local"].input { col
 .learn-list { overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; margin-top: 8px; }
 .learn-card { margin-bottom: 0; display: flex; flex-direction: column; gap: 8px; }
 .learn-card.promoted { border-color: color-mix(in srgb, var(--foam) 50%, var(--hl-med)); opacity: .85; }
+
+/* --- QA Hardening: Worktree Manager Modal & Narrow Tab Scroll Fade --- */
+.wt-pill-btn { cursor: pointer; font: inherit; transition: border-color .15s, background .15s; }
+.wt-pill-btn:hover { border-color: var(--iris); }
+.wt-modal { width: min(720px, 94vw) !important; max-height: 84vh; display: flex; flex-direction: column; }
+.wt-summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--base) 60%, var(--surface)); border: 1px solid var(--hl-low); margin: 4px 0 8px; }
+.wt-row { margin-bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 11px 14px; }
+.wt-row a { color: var(--text); text-decoration: none; }
+.wt-row a:hover { color: var(--iris); text-decoration: underline; }
+@media (max-width: 1080px) {
+  .task-tabs-bar { padding-right: 28px; -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 28px), transparent); }
+  .task-tabs-bar .tab { padding: 7px 9px; font-size: 12.5px; }
+}

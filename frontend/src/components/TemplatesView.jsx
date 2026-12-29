@@ -402,17 +402,19 @@ export default function TemplatesView({ version, onError }) {
                           <div className="muted" style={{ fontSize: 12 }}>No skills in library yet.</div>
                         ) : (
                           <div className="tpl-skill-chips">
-                            {skillsList.map((s) => {
-                              const on = (cur.default_skills || []).includes(s.name);
-                              return (
-                                <button key={s.id} type="button"
-                                  className={`tpl-skill-chip ${on ? "on" : ""}`}
-                                  title={s.description || s.name}
-                                  onClick={() => toggleSkill(s.name)}>
-                                  <span>{on ? "✓" : "+"}</span> {s.name}
-                                </button>
-                              );
-                            })}
+                            {[...skillsList]
+                              .sort((a, b) => Number((cur.default_skills || []).includes(b.name)) - Number((cur.default_skills || []).includes(a.name)) || a.name.localeCompare(b.name))
+                              .map((s) => {
+                                const on = (cur.default_skills || []).includes(s.name);
+                                return (
+                                  <button key={s.id} type="button"
+                                    className={`tpl-skill-chip ${on ? "on" : ""}`}
+                                    title={s.description || s.name}
+                                    onClick={() => toggleSkill(s.name)}>
+                                    <span>{on ? "✓" : "+"}</span> {s.name}
+                                  </button>
+                                );
+                              })}
                           </div>
                         )}
                       </div>

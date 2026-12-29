@@ -7,6 +7,7 @@ folders of repos registered in the workspace.
 Usage: ./host/run.sh
 """
 import asyncio
+from contextlib import asynccontextmanager
 import fcntl
 import json
 import os
@@ -55,7 +56,19 @@ ALLOWED_ORIGINS = {
 }
 ALLOWED_HOSTS = {"localhost", "127.0.0.1", "[::1]"}  # anti DNS-rebinding: the bridge opens shells on the host
 
-app = FastAPI(title="Agentic Workspace terminal bridge")
+@asynccontextmanager
+async def _lifespan(_: FastAPI):
+    task = asyncio.create_task(reminders_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        # Only the attach clients are released; the tmux sessions stay alive so they can be reattached.
+        for info in list(SESSIONS.values()):
+            kill_group(info["pid"], signal.SIGKILL)
+
+
+app = FastAPI(title="Agentic Workspace terminal bridge", lifespan=_lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=sorted(ALLOWED_ORIGINS), allow_methods=["GET", "POST", "DELETE"])
 
 # sid -> `tmux attach` client of a WebSocket (leader of its group via pty.fork); the real session lives in tmux.
@@ -742,18 +755,6 @@ async def reminders_loop():
                 await asyncio.to_thread(notify_host, "Reminder", r["title"])
         except Exception:
             pass  # the workspace may be restarting: try again next tick
-
-
-@app.on_event("startup")
-async def start_reminders():
-    asyncio.create_task(reminders_loop())
-
-
-@app.on_event("shutdown")
-def cleanup():
-    # Only the attach clients are released; the tmux sessions stay alive so they can be reattached.
-    for info in list(SESSIONS.values()):
-        kill_group(info["pid"], signal.SIGKILL)
 
 
 @app.get("/health")

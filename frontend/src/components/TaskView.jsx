@@ -174,15 +174,21 @@ function AgentContext({ taskId, version, onError }) {
   );
 }
 
-export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId, showGit, project, repos, version, onBack, onDeleted, onOpenTask, onOpenTerminal, onReopenTerminal, onError }) {
+export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId, showGit, project, repos, version, pipeline, onSetPipeline, onBack, onDeleted, onOpenTask, onOpenTerminal, onReopenTerminal, onError }) {
   const [task, setTask] = useState(null);
   const [board, setBoard] = useState(null);
   const [tab, setTab] = useState(reviewId != null ? "review" : initialDoc ? "docs" : showGit ? "git" : "subtasks");
   const [reviewTarget, setReviewTarget] = useState(reviewId);
-  const [pipeline, setPipeline] = useState(null); // { subtaskId, subtaskTitle, checkpointId, stage, executorCli, reviewerCli, reviewed }
   const [pipeBusy, setPipeBusy] = useState(false);
   const [showLearnings, setShowLearnings] = useState(false);
   const taskPath = `#/project/${project.id}/task/${taskId}`;
+
+  // Keep active tab in sync when navigating via deep-links on the same mounted task.
+  useEffect(() => {
+    if (reviewId != null) { setTab("review"); setReviewTarget(reviewId); }
+    else if (initialDoc) setTab("docs");
+    else if (showGit) setTab("git");
+  }, [reviewId, initialDoc, showGit]);
   const openSubtask = (id) => { window.location.hash = `${taskPath}/subtask/${id}`; };
   const [menu, setMenu] = useState(false);
   useEffect(() => {
@@ -198,17 +204,17 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
       .catch((e) => onError(e.message));
   }, [taskId, version]);
 
-  // Semi-automated pipeline progression: once the tracked subtask passes verify & enters IN_REVIEW, launch Reviewer and pause for human approval.
+  // Keep local board-driven pipeline status synced while viewing this task.
   useEffect(() => {
-    if (!pipeline || !board || !task) return;
+    if (!pipeline || !board || !task || !onSetPipeline) return;
     const flat = Object.values(board.columns).flat();
     const cur = flat.find((s) => s.id === pipeline.subtaskId);
     if (!cur) return;
     if (cur.status === "IN_REVIEW" && !pipeline.reviewed) {
-      setPipeline((p) => (p ? { ...p, stage: "approval", reviewed: true } : null));
+      onSetPipeline((p) => (p ? { ...p, stage: "approval", reviewed: true } : null));
       onOpenTerminal(task, "reviewer", true, "", pipeline.reviewerCli || "");
     } else if (cur.status === "DONE" && pipeline.stage !== "done") {
-      setPipeline((p) => (p ? { ...p, stage: "done" } : null));
+      onSetPipeline((p) => (p ? { ...p, stage: "done" } : null));
     }
   }, [board, pipeline, task]);
 
@@ -218,7 +224,8 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
     try {
       onError("");
       const res = await api.preparePipeline(task.id);
-      setPipeline({
+      onSetPipeline?.({
+        taskTitle: task.title,
         subtaskId: res.subtask_id,
         subtaskTitle: res.subtask_title,
         checkpointId: res.checkpoint_id,
@@ -274,6 +281,12 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
               {task.archived && <span className="badge">archived</span>}
               <span className={`badge prio-${task.priority}`}>{task.priority}</span>
               {task.branch_name && <span className="badge" title="Git branch">⎇ {task.branch_name}</span>}
+              {task.repos.some((r) => r.worktree_path) && (
+                <button type="button" className="badge src-git wt-pill-btn" onClick={() => setTab("git")}
+                  title="Running in an isolated git worktree (click to view or clean up)">
+                  ⎇ worktree
+                </button>
+              )}
               <span className="badge" title={task.repos.map((r) => r.path).join("\n")}>🗂 {task.repos.map((r) => r.name).join(", ")}</span>
               <span className="progress-block">
                 <SubtaskBar counts={subtaskCounts} />
@@ -356,7 +369,7 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
                 ▶ Next (#{board.ready_subtask_ids[0]})
               </button>
             )}
-            <button type="button" className="btn small" onClick={() => setPipeline(null)}>Dismiss</button>
+            <button type="button" className="btn small" onClick={() => onSetPipeline?.(null)}>Dismiss</button>
           </div>
         </div>
       )}

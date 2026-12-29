@@ -19,6 +19,7 @@ export default function KnowledgeView({ guideId, projects, version, onError }) {
   const [busy, setBusy] = useState(false);
   const [repoIndexing, setRepoIndexing] = useState(false);
   const [repoMsg, setRepoMsg] = useState("");
+  const [previewHit, setPreviewHit] = useState(null);
   const [filter, setFilter] = useState("");
   const [topic, setTopic] = useState("all");
   const [loaded, setLoaded] = useState(false);
@@ -198,17 +199,25 @@ export default function KnowledgeView({ guideId, projects, version, onError }) {
           {hits && hits.length > 0 && (
             <div className="kb-hits">
               {hits.map((h, i) => {
-                const clickable = !!h.guide_id;
+                const isGuide = !!h.guide_id;
+                const isTaskDoc = h.kind === "task_doc" && h.project_id && h.task_id && h.doc_name;
+                const isRepoDoc = h.kind === "repo_doc";
+                const clickable = isGuide || isTaskDoc || isRepoDoc;
+                const openHit = () => {
+                  if (isGuide) open({ id: h.guide_id });
+                  else if (isTaskDoc) window.location.hash = `#/project/${h.project_id}/task/${h.task_id}/docs/${h.doc_name}`;
+                  else if (isRepoDoc) setPreviewHit(h);
+                };
                 return (
                   <div key={i} className={`kb-hit ${clickable ? "clickable" : ""}`}
-                    onClick={() => clickable && open({ id: h.guide_id })}>
+                    onClick={() => clickable && openHit()}>
                     <div className="kb-hit-head">
                       <span className="badge kb-hit-kind">{h.kind === "repo_doc" ? "repo" : h.kind === "task_doc" ? "task doc" : "guide"}</span>
                       <strong className="kb-hit-title">{h.title}</strong>
                       {h.heading && <span className="kb-hit-sec">§ {h.heading}</span>}
                       <span className="grow" />
                       <span className="badge kb-score" title="Relevance score">{h.score.toFixed(2)}</span>
-                      {clickable && <span className="kb-hit-open">Open →</span>}
+                      {clickable && <span className="kb-hit-open">{isRepoDoc ? "Preview →" : "Open →"}</span>}
                     </div>
                     <p className="kb-hit-text">{h.text}</p>
                   </div>
@@ -371,6 +380,32 @@ export default function KnowledgeView({ guideId, projects, version, onError }) {
                 </div>
               </div>
             </motion.form>
+          </motion.div>
+        )}
+        {previewHit && (
+          <motion.div className="modal-bg" onClick={() => setPreviewHit(null)}
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <motion.div className="modal learn-modal" onClick={(e) => e.stopPropagation()}
+              initial={{ opacity: 0, y: 20, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.97 }}>
+              <div className="learn-head">
+                <div style={{ minWidth: 0 }}>
+                  <div className="row" style={{ gap: 8, marginBottom: 4 }}>
+                    <span className="badge">repo</span>
+                    {previewHit.repo_name && <span className="badge mono">{previewHit.repo_name}</span>}
+                    {previewHit.file_path && <span className="muted mono" style={{ fontSize: 12 }}>{previewHit.file_path}</span>}
+                  </div>
+                  <h2 style={{ margin: 0 }}>{previewHit.title}</h2>
+                  {previewHit.heading && <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>§ {previewHit.heading}</div>}
+                </div>
+                <button type="button" className="btn small" style={{ flex: "none" }} onClick={() => setPreviewHit(null)}>Close</button>
+              </div>
+              <div className="guide-body guide-read" style={{ maxHeight: "60vh", overflowY: "auto" }}>
+                <div className="guide-prose">
+                  <Markdown>{previewHit.text}</Markdown>
+                </div>
+              </div>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>

@@ -50,6 +50,14 @@ function timeLabel(date) {
   return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
+function renderInlineCode(text) {
+  if (!text || !text.includes("`")) return text;
+  return text.split(/(`[^`]+`)/g).map((part, i) => (
+    part.startsWith("`") && part.endsWith("`") && part.length > 2
+      ? <code key={i}>{part.slice(1, -1)}</code>
+      : part
+  ));
+}
 function fmtDuration(ms) {
   if (ms == null || ms <= 0) return null;
   if (ms < 1000) return `${ms}ms`;
@@ -217,12 +225,12 @@ export default function ActivityFeed({ scope = "task", taskId, projectId, versio
                           <strong className="act-title">{ev.title}</strong>
                           <span className="act-time mono">{timeLabel(date)}</span>
                         </div>
-                        {ev.detail && <p className="act-detail">{ev.detail}</p>}
+                        {ev.detail && <p className="act-detail">{renderInlineCode(ev.detail)}</p>}
                         <div className="act-meta">
                           <span className={`badge ${tone === "fail" ? "fail" : tone === "warn" ? "warn" : tone === "good" ? "good" : ""}`}>
                             {ev.kind.replace(/_/g, " ")}
                           </span>
-                          <span className="muted">by <span className="mono">{ev.actor}</span></span>
+                          {ev.actor && <span className="muted">by <span className="mono">{ev.actor}</span></span>}
                           {ev.repo_name && <span className="badge mono">🗂 {ev.repo_name}</span>}
                           {dur && <span className="muted mono">{dur}</span>}
                           {link && (

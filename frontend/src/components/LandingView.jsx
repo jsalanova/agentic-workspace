@@ -93,6 +93,10 @@ export default function LandingView({ center, loaded, repos, projects, version, 
   }, [version]);
 
   const byProject = Object.fromEntries((overview?.projects || []).map((p) => [p.project_id, p]));
+  const inboxByProject = (overview?.inbox || []).reduce((acc, item) => {
+    if (item.project_id) acc[item.project_id] = (acc[item.project_id] || 0) + 1;
+    return acc;
+  }, {});
   const liveCount = (pid) => running[pid] || 0;
   const totalOpenTasks = (overview?.projects || []).reduce((sum, p) => sum + (p.tasks.TODO || 0) + (p.tasks.IN_PROGRESS || 0), 0);
 
@@ -206,6 +210,8 @@ export default function LandingView({ center, loaded, repos, projects, version, 
                 <Progress info={overview ? byProject[p.id] || { subtasks: {}, tasks: {} } : null} />
                 <span className="project-meta home-proj-foot">
                   <span className="badge"><Icon name="repo" size={12} /> {p.repo.name}</span>
+                  {p.use_worktrees && <span className="badge src-git">⎇ worktrees</span>}
+                  {inboxByProject[p.id] > 0 && <span className="badge warn">{inboxByProject[p.id]} inbox</span>}
                   {liveCount(p.id) > 0 && (
                     <span className="badge live-badge">
                       <span className="live-dot on" /> {liveCount(p.id)} {liveCount(p.id) === 1 ? "agent" : "agents"}

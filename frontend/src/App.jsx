@@ -51,14 +51,25 @@ function parseRoute(hash) {
 const narrowScreen = window.matchMedia("(max-width: 768px)");
 
 function NewProject({ repos, onClose, onCreated, onError }) {
-  const [form, setForm] = useState({ name: "", description: "", repo_id: repos[0] ? repos[0].id : "" });
+  const [form, setForm] = useState({ name: "", description: "", repo_id: repos[0] ? repos[0].id : "", default_template_id: "", use_worktrees: false });
+  const [templates, setTemplates] = useState([]);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+
+  useEffect(() => {
+    api.templates("task").then(setTemplates).catch(() => {});
+  }, []);
 
   const submit = async (e) => {
     e.preventDefault();
     try {
       onError("");
-      onCreated(await api.createProject({ ...form, repo_id: Number(form.repo_id) }));
+      onCreated(await api.createProject({
+        name: form.name,
+        description: form.description,
+        repo_id: Number(form.repo_id),
+        default_template_id: form.default_template_id ? Number(form.default_template_id) : null,
+        use_worktrees: Boolean(form.use_worktrees),
+      }));
     } catch (err) { onError(err.message); }
   };
 
@@ -81,12 +92,27 @@ function NewProject({ repos, onClose, onCreated, onError }) {
                 {repos.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.path})</option>)}
               </select>
             </label>
-            <label className="field">Description
+            <label className="field">Description <span className="field-opt">optional</span>
               <input className="input" value={form.description} onChange={set("description")} />
             </label>
-            <div className="row">
-              <button className="btn primary">Create</button>
+            {templates.length > 0 && (
+              <label className="field">Default task template <span className="field-opt">optional</span>
+                <select className="input" value={form.default_template_id} onChange={set("default_template_id")}>
+                  <option value="">None (pick per task)</option>
+                  {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </label>
+            )}
+            <label className="wt-toggle">
+              <input type="checkbox" checked={form.use_worktrees} onChange={(e) => setForm({ ...form, use_worktrees: e.target.checked })} />
+              <span>
+                <b>Isolated git worktrees</b>
+                <small className="muted">Isolate each task in its own worktree for parallel agent runs.</small>
+              </span>
+            </label>
+            <div className="row" style={{ justifyContent: "flex-end" }}>
               <button type="button" className="btn" onClick={onClose}>Cancel</button>
+              <button className="btn primary">Create</button>
             </div>
           </>
         )}
@@ -139,6 +165,17 @@ export default function App() {
   const [version, setVersion] = useState(0); // bumped on every SSE event so views refetch
   const [status, setStatus] = useState({});
   const [activity, setActivity] = useState({});
+  // Lifted semi-automated Pipeline Runner state per task so navigating away never drops auto-review progression.
+  const [pipelines, setPipelines] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("pipelines") || "{}"); } catch { return {}; }
+  });
+  useEffect(() => { localStorage.setItem("pipelines", JSON.stringify(pipelines)); }, [pipelines]);
+  const setTaskPipeline = (taskId, valueOrUpdater) => setPipelines((prev) => {
+    const cur = prev[taskId] || null;
+    const nextVal = typeof valueOrUpdater === "function" ? valueOrUpdater(cur) : valueOrUpdater;
+    if (!nextVal) { const { [taskId]: _drop, ...rest } = prev; return rest; }
+    return { ...prev, [taskId]: nextVal };
+  });
   const center = useAgentCenter(version, terms, status, activity);
   const notifications = useInboxNotifications(center);
   const { running } = center;
@@ -280,6 +317,22 @@ export default function App() {
   useEffect(load, [load]);
   useEffect(() => subscribeEvents(() => { load(); setVersion((v) => v + 1); }), [load]);
 
+  // Global watcher for active pipelines: if a tracked subtask enters IN_REVIEW while user is on another view, auto-launch Reviewer.
+  useEffect(() => {
+    const entries = Object.entries(pipelines).filter(([, p]) => p && !p.reviewed && p.stage !== "done");
+    if (!entries.length) return;
+    entries.forEach(([tidStr, pipe]) => {
+      api.subtask(pipe.subtaskId).then((sub) => {
+        if (sub.status === "IN_REVIEW") {
+          setTaskPipeline(Number(tidStr), (cur) => (cur ? { ...cur, stage: "approval", reviewed: true } : null));
+          openTerminal({ id: Number(tidStr), title: pipe.taskTitle || `Task #${tidStr}` }, "reviewer", true, "", pipe.reviewerCli || "");
+        } else if (sub.status === "DONE") {
+          setTaskPipeline(Number(tidStr), (cur) => (cur ? { ...cur, stage: "done" } : null));
+        }
+      }).catch(() => {});
+    });
+  }, [version]);
+
   const project = projects.find((p) => p.id === route.projectId);
   const goProject = () => go(`/project/${route.projectId}`);
   // Keep the board and its filters mounted when navigating between subtask drawers.
@@ -314,6 +367,7 @@ export default function App() {
       onOpenTask={(id) => go(`/project/${route.projectId}/task/${id}`)} onOpenTerminal={openTerminal} onDeleted={() => go("/")} onError={setError} />;
   } else if (route.page === "task" && project) {
     content = <TaskView key={route.taskId} taskId={route.taskId} initialDoc={route.doc} initialSubtask={route.subtaskId} reviewId={route.reviewId} showGit={route.git} project={project} repos={repos} version={version}
+      pipeline={pipelines[route.taskId] || null} onSetPipeline={(v) => setTaskPipeline(route.taskId, v)}
       onBack={goProject} onDeleted={goProject} onOpenTask={(id) => go(`/project/${project.id}/task/${id}`)} onOpenTerminal={openTerminal} onReopenTerminal={reopenTerminal} onError={setError} />;
   } else if (route.page === "home") {
     content = <LandingView center={center} loaded={loaded} repos={repos} projects={projects} version={version} onOpen={go} onCreate={createProject} onReopen={reopenTerminal} onError={setError} />;

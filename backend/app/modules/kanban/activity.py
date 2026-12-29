@@ -99,9 +99,9 @@ def _collect_events(
         events.append(schemas.ActivityEvent(
             id="subtask-{}".format(s.id),
             category="subtask",
-            kind="subtask",
+            kind=s.status.value.lower(),
             timestamp=ts,
-            actor="agent" if s.status.value in ("IN_PROGRESS", "IN_REVIEW", "BLOCKED") else "human",
+            actor=None,
             title="Subtask #{} ({}) — {}".format(s.id, status_label, s.title),
             detail=_snippet(s.blocked_reason or s.description),
             status=s.status.value,
@@ -124,6 +124,9 @@ def _collect_events(
                 if is_review
                 else "Subtask #{} note — {}".format(s.id, s.title)
             )
+            raw_content = n.content or ""
+            if is_review and raw_content.startswith("Review · ") and "\n" in raw_content:
+                raw_content = raw_content.split("\n", 1)[1]
             events.append(schemas.ActivityEvent(
                 id="subtask-note-{}".format(n.id),
                 category="note",
@@ -131,7 +134,7 @@ def _collect_events(
                 timestamp=n.created_at,
                 actor=n.author or "agent",
                 title=title,
-                detail=_snippet(n.content, 280),
+                detail=_snippet(raw_content, 280),
                 status="warn" if n.content.startswith("Changes requested:") else "info",
                 task_id=t.id,
                 task_title=t.title,

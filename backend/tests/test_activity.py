@@ -15,7 +15,9 @@ def test_task_and_project_activity_timeline(client):
     assert r.status_code == 200, r.text
     events = r.json()
     kinds = {e["kind"] for e in events}
-    assert {"task_created", "subtask", "subtask_note", "decision", "doc"} <= kinds
+    categories = {e["category"] for e in events}
+    assert {"task_created", "subtask_note", "decision", "doc"} <= kinds
+    assert {"task", "subtask", "note", "doc"} <= categories
     # Sorted newest first
     timestamps = [e["timestamp"] for e in events]
     assert timestamps == sorted(timestamps, reverse=True)

@@ -32,7 +32,7 @@ def test_archive_task(client):
 
 
 def test_done_tasks_auto_archive_after_a_week(client):
-    from datetime import datetime, timedelta
+    from datetime import datetime, timedelta, timezone
     from app.core.database import SessionLocal
     from app.modules.kanban.models import Task
     pid = mk_project(client, repo=mk_repo(client))
@@ -40,7 +40,7 @@ def test_done_tasks_auto_archive_after_a_week(client):
     for t in (old, fresh):
         assert client.patch("/api/tasks/{}/status".format(t), json={"status": "DONE"}).status_code == 200
     with SessionLocal() as db:
-        db.get(Task, old).done_at = datetime.utcnow() - timedelta(days=8)
+        db.get(Task, old).done_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=8)
         db.commit()
     board = client.get("/api/projects/{}/board".format(pid)).json()
     assert [t["id"] for t in board["columns"]["DONE"]] == [fresh] and board["archived_count"] == 1

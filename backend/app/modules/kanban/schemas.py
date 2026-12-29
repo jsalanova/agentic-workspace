@@ -281,7 +281,7 @@ class ActivityEvent(BaseModel):
     category: Literal["command", "note", "doc", "subtask", "session", "checkpoint", "review", "task"]
     kind: str
     timestamp: datetime
-    actor: str
+    actor: Optional[str] = None
     title: str
     detail: str = ""
     status: Optional[str] = None
