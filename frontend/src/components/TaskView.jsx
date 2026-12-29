@@ -9,6 +9,7 @@ import SessionsView from "./SessionsView.jsx";
 import GitView from "./GitView.jsx";
 import ReviewView from "./ReviewView.jsx";
 import Checkpoints from "./Checkpoints.jsx";
+import ActivityFeed from "./ActivityFeed.jsx";
 import ModeMenu from "./ModeMenu.jsx";
 import EpicSelect from "./EpicSelect.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
@@ -263,6 +264,7 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
         </div>
         <div className="tabs task-tabs-bar" role="tablist" aria-label="Task sections">
           {tabBtn("subtasks", "Subtasks", subtaskTotal)}
+          {tabBtn("activity", "Activity")}
           {tabBtn("docs", "Documents")}
           {tabBtn("notes", "Notes")}
           {tabBtn("sessions", "Sessions")}
@@ -304,6 +306,7 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
           )}
         />
       )}
+      {tab === "activity" && <ActivityFeed scope="task" taskId={task.id} projectId={project.id} version={version} onError={onError} />}
       {tab === "docs" && <DocsView task={task} initialDoc={initialDoc} projectId={project.id} version={version} onOpenTask={onOpenTask}
         onPlan={(name) => onOpenTerminal(task, "planner", true, name)} onError={onError} />}
       {tab === "notes" && <NotesView taskId={task.id} version={version} onError={onError} />}

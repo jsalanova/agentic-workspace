@@ -1495,3 +1495,72 @@ select.input, input[type="date"].input, input[type="datetime-local"].input { col
 .todo-item .btn.danger { opacity: .5; }
 .todo-item:hover .btn.danger, .todo-item .btn.danger:focus-visible { opacity: 1; }
 @media (max-width: 768px) { .todo-item { flex-wrap: wrap; } .todo-item > :nth-child(2) { flex: 1 1 140px; min-width: 0; } }
+
+/* --- Phase 1: Real agent terminal states --- */
+.dock-tab.done { border-color: color-mix(in srgb, var(--foam) 55%, var(--hl-med)); color: var(--text); }
+[data-theme="dawn"] .dock-tab.done { border-color: color-mix(in srgb, var(--pine) 50%, var(--hl-med)); }
+.dock-done-icon { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 999px; font-size: 10px; font-weight: 700; background: color-mix(in srgb, var(--foam) 22%, transparent); color: var(--foam); flex: none; }
+[data-theme="dawn"] .dock-done-icon { background: color-mix(in srgb, var(--pine) 18%, transparent); color: var(--pine); }
+.term-state-pill { font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--hl-med); color: var(--subtle); background: var(--base); white-space: nowrap; }
+.term-state-pill.working { border-color: color-mix(in srgb, var(--iris) 55%, transparent); color: var(--iris); background: color-mix(in srgb, var(--iris) 14%, transparent); }
+.term-state-pill.warn { border-color: color-mix(in srgb, var(--gold) 65%, transparent); color: var(--gold); background: color-mix(in srgb, var(--gold) 15%, transparent); }
+.term-state-pill.good { border-color: color-mix(in srgb, var(--foam) 55%, transparent); color: var(--foam); background: color-mix(in srgb, var(--foam) 14%, transparent); }
+[data-theme="dawn"] .term-state-pill.warn { color: #8c5a09; }
+[data-theme="dawn"] .term-state-pill.good { border-color: color-mix(in srgb, var(--pine) 45%, transparent); color: var(--pine); background: color-mix(in srgb, var(--pine) 12%, transparent); }
+
+/* --- Phase 1: Rich task templates presets --- */
+.tpl-presets { background: var(--surface); border: 1px solid var(--hl-med); border-radius: 12px; overflow: hidden; flex: none; }
+.tpl-presets-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 14px; background: transparent; border: 0; color: var(--text); cursor: pointer; font: inherit; text-align: left; }
+.tpl-presets-head:hover { background: color-mix(in srgb, var(--hl-low) 75%, transparent); }
+.tpl-presets-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 16px; padding: 12px 14px 14px; border-top: 1px solid var(--hl-low); background: color-mix(in srgb, var(--base) 45%, var(--surface)); }
+.tpl-preset-col { min-width: 0; display: flex; flex-direction: column; }
+.tpl-preset-title { font-size: 12.5px; font-weight: 600; color: var(--text); margin-bottom: 3px; }
+.tpl-skill-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 128px; overflow-y: auto; padding-right: 2px; }
+.tpl-skill-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--hl-med); background: var(--base); color: var(--subtle); font-size: 12px; font-family: ui-monospace, Menlo, monospace; cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
+.tpl-skill-chip:hover { border-color: var(--iris); color: var(--text); }
+.tpl-skill-chip.on { border-color: var(--pine); background: color-mix(in srgb, var(--pine) 18%, var(--base)); color: var(--text); font-weight: 600; }
+.tpl-subtask-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 148px; overflow-y: auto; }
+.tpl-subtask-row { display: flex; align-items: center; gap: 6px; }
+.tpl-sub-in { flex: 1; min-width: 0; padding: 5px 8px !important; font-size: 12.5px !important; }
+.tpl-sub-prio { width: 102px; flex: none; padding: 5px 7px !important; font-size: 11.5px !important; }
+.tpl-subtask-add { display: flex; align-items: center; gap: 6px; }
+.tpl-subtask-add .input:first-child { flex: 1; min-width: 0; }
+.tpl-preview-box { margin-top: 8px; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--hl-med); background: color-mix(in srgb, var(--pine) 8%, var(--base)); display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.tpl-preview-row { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; line-height: 1.4; }
+.tpl-preview-row input { margin-top: 3px; accent-color: var(--pine); }
+@media (max-width: 960px) { .tpl-presets-body { grid-template-columns: 1fr; } }
+
+/* --- Phase 1: Unified Live Activity Timeline --- */
+.act-page { display: flex; flex-direction: column; gap: 14px; }
+.act-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.act-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.act-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--hl-med); background: var(--surface); color: var(--subtle); font-size: 12.5px; font-weight: 500; cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
+.act-chip:hover { border-color: var(--iris); color: var(--text); }
+.act-chip.on { border-color: var(--iris); background: color-mix(in srgb, var(--iris) 16%, var(--surface)); color: var(--text); font-weight: 600; }
+.act-chip-n { font-family: ui-monospace, Menlo, monospace; font-size: 11px; opacity: .8; }
+.act-timeline { display: flex; flex-direction: column; gap: 20px; }
+.act-day { display: flex; flex-direction: column; gap: 10px; }
+.act-day-head { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--subtle); padding-bottom: 6px; border-bottom: 1px solid var(--hl-low); }
+.act-list { list-style: none; margin: 0; padding: 0; position: relative; display: flex; flex-direction: column; gap: 10px; }
+.act-list::before { content: ""; position: absolute; left: 13px; top: 20px; bottom: 22px; width: 2px; background: var(--hl-low); border-radius: 2px; }
+.act-list:has(> :only-child)::before { display: none; }
+.act-row { position: relative; display: flex; align-items: flex-start; gap: 12px; }
+.act-node { position: relative; z-index: 1; width: 28px; height: 28px; border-radius: 999px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex: none; margin-top: 6px; border: 1.5px solid var(--hl-med); background: var(--surface); color: var(--subtle); }
+.act-node.tone-good { border-color: var(--foam); color: var(--foam); background: color-mix(in srgb, var(--foam) 14%, var(--surface)); }
+.act-node.tone-fail { border-color: var(--love); color: var(--love); background: color-mix(in srgb, var(--love) 14%, var(--surface)); }
+.act-node.tone-warn { border-color: var(--gold); color: var(--gold); background: color-mix(in srgb, var(--gold) 15%, var(--surface)); }
+.act-node.tone-accent { border-color: var(--iris); color: var(--iris); background: color-mix(in srgb, var(--iris) 15%, var(--surface)); }
+[data-theme="dawn"] .act-node.tone-good { border-color: var(--pine); color: var(--pine); background: color-mix(in srgb, var(--pine) 12%, var(--surface)); }
+[data-theme="dawn"] .act-node.tone-warn { color: #8c5a09; }
+.act-card { flex: 1; min-width: 0; margin-bottom: 0; padding: 11px 14px; display: flex; flex-direction: column; gap: 6px; }
+.act-card-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.act-title { font-size: 13.5px; color: var(--text); word-break: break-word; }
+.act-time { font-size: 11.5px; color: var(--muted); flex: none; }
+.act-detail { margin: 0; font-size: 12.5px; color: var(--subtle); line-height: 1.45; word-break: break-word; }
+.act-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.act-link { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--iris); text-decoration: none; }
+.act-link:hover { text-decoration: underline; }
+@media (max-width: 640px) {
+  .act-card-top { flex-direction: column; gap: 2px; }
+  .act-link { margin-left: 0; }
+}

@@ -35,6 +35,7 @@ export const api = {
   updateProject: (id, b) => request("PATCH", `/api/projects/${id}`, b),
   deleteProject: (id) => request("DELETE", `/api/projects/${id}`),
   projectBoard: (id, archived = false) => request("GET", `/api/projects/${id}/board${archived ? "?archived=true" : ""}`),
+  projectActivity: (id, limit = 120) => request("GET", `/api/projects/${id}/activity${qs({ limit })}`),
   // initiatives and epics
   initiatives: () => request("GET", "/api/initiatives"),
   initiative: (id) => request("GET", `/api/initiatives/${id}`),
@@ -77,6 +78,7 @@ export const api = {
   deleteTask: (id) => request("DELETE", `/api/tasks/${id}`),
   setTaskStatus: (id, status) => request("PATCH", `/api/tasks/${id}/status`, { status }),
   taskBoard: (id) => request("GET", `/api/tasks/${id}/board`),
+  taskActivity: (id, limit = 120) => request("GET", `/api/tasks/${id}/activity${qs({ limit })}`),
   terminalSessions: (eid) => request("GET", `/api/tasks/${eid}/terminal-sessions`),
   deleteTerminalSession: (id) => request("DELETE", `/api/terminal-sessions/${id}`),
   overview: (keys = []) => request("GET", `/api/overview${keys.length ? `?${new URLSearchParams(keys.map((key) => ["live", key]))}` : ""}`),
@@ -170,7 +172,7 @@ export const api = {
 const EVENT_TYPES = [
   "repo.changed",
   "project.created", "project.updated", "project.deleted",
-  "task.created", "task.updated", "task.deleted",
+  "task.created", "task.updated", "task.deleted", "task.journal_changed",
   "subtask.created", "subtask.updated", "subtask.deleted", "subtask.status_changed", "subtask.note_added",
   "context.updated", "skill.changed", "doc.changed", "workspace.updated",
 ];

@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.events import bus
-from app.modules.kanban import schemas, service
+from app.modules.kanban import activity, schemas, service
 from app.modules.knowledge import service as knowledge
 from app.modules.skills import service as skills
 from app.modules.kanban.models import Project, ProjectStatus, Subtask, SubtaskStatus
@@ -131,9 +131,22 @@ def list_tasks(project_id: int, db: Session = Depends(get_db)):
              summary="Create task")
 def create_task(project_id: int, body: schemas.TaskCreate, db: Session = Depends(get_db)):
     """Create a task (a feature) in a project. `repo_ids` are EXTRA repos besides the project's primary one.
-    The task starts with every skill enabled in the project; change them with PUT /api/tasks/{id}/skills."""
-    task = _call(service.create_task, db, _call(service.get_project, db, project_id), body)
-    skills.assign_defaults(db, task)
+    If `template_id` is supplied, its pre-wired skills and starter subtasks can be applied automatically;
+    otherwise the task starts with every skill enabled in the project."""
+    project = _call(service.get_project, db, project_id)
+    task = _call(service.create_task, db, project, body)
+    applied_template_skills = False
+    if body.template_id is not None and body.apply_template_skills:
+        from app.modules.skills.models import Skill
+        from app.modules.templates.models import TaskTemplate
+        tpl = db.get(TaskTemplate, body.template_id)
+        if tpl and tpl.default_skills:
+            matched = list(db.scalars(select(Skill.id).where(Skill.name.in_(tpl.default_skills))))
+            if matched:
+                skills.set_task_skills(db, task, matched)
+                applied_template_skills = True
+    if not applied_template_skills:
+        skills.assign_defaults(db, task)
     _emit("task.created", project_id, id=task.id)
     return task
 
@@ -331,6 +344,28 @@ def delete_journal(task_id: int, note_id: int, db: Session = Depends(get_db)):
     task = _call(service.get_task, db, task_id)
     _call(service.delete_task_note, db, _call(service.get_task_note, db, task_id, note_id))
     _emit("task.journal_changed", task.project_id, id=task_id)
+
+
+@router.get("/projects/{project_id}/activity", response_model=List[schemas.ActivityEvent], tags=["activity"],
+            summary="Unified chronological activity feed of a project")
+def get_project_activity(
+    project_id: int,
+    limit: int = Query(120, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    """Chronological timeline aggregating tasks, subtasks, notes, docs, git/verify runs, checkpoints, sessions and reviews."""
+    return activity.project_activity(db, _call(service.get_project, db, project_id), limit=limit)
+
+
+@router.get("/tasks/{task_id}/activity", response_model=List[schemas.ActivityEvent], tags=["activity"],
+            summary="Unified chronological activity feed of a task")
+def get_task_activity(
+    task_id: int,
+    limit: int = Query(120, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    """Chronological timeline aggregating subtasks, notes, docs, git/verify runs, checkpoints, sessions and reviews for one task."""
+    return activity.task_activity(db, _call(service.get_task, db, task_id), limit=limit)
 
 
 # ---------- Real-time ----------

@@ -47,6 +47,7 @@ class ProjectCreate(BaseModel):
     description: str = ""
     repo_id: int = Field(..., description="Primary repo of the project (from GET /api/repos).")
     context_md: str = Field("", description="Project-wide context in Markdown.")
+    default_template_id: Optional[int] = Field(None, description="Optional default task template ID for new tasks.")
 
 
 class ProjectUpdate(BaseModel):
@@ -55,6 +56,7 @@ class ProjectUpdate(BaseModel):
     description: Optional[str] = None
     status: Optional[ProjectStatus] = Field(None, description="Use ARCHIVED to hide a finished project.")
     repo_id: Optional[int] = None
+    default_template_id: Optional[int] = Field(None, description="Default task template ID; send null to clear.")
 
 
 class ProjectOut(ORM):
@@ -64,6 +66,7 @@ class ProjectOut(ORM):
     status: ProjectStatus
     repo_id: int
     repo: RepoOut
+    default_template_id: Optional[int] = None
     created_at: datetime
     updated_at: datetime
     quality_rules: QualityRules
@@ -91,6 +94,11 @@ class TaskCreate(BaseModel):
     branch_name: Optional[str] = Field(
         None, max_length=200, description="Git branch to use for this task. Empty = auto-generated `task-<id>-<slug>`."
     )
+    template_id: Optional[int] = Field(
+        None, description="Optional task template ID whose default skills and starter subtasks should be applied."
+    )
+    apply_template_skills: bool = Field(True, description="When template_id is set, wire its default skills.")
+    apply_template_subtasks: bool = Field(True, description="When template_id is set, seed its starter subtasks.")
 
 
 class TaskUpdate(BaseModel):
@@ -257,3 +265,21 @@ class Board(BaseModel):
     ready_subtask_ids: List[int] = Field(
         ..., description="TODO subtasks whose dependencies are all DONE, ordered by priority: pick the first."
     )
+
+
+class ActivityEvent(BaseModel):
+    id: str
+    category: Literal["command", "note", "doc", "subtask", "session", "checkpoint", "review", "task"]
+    kind: str
+    timestamp: datetime
+    actor: str
+    title: str
+    detail: str = ""
+    status: Optional[str] = None
+    task_id: Optional[int] = None
+    task_title: Optional[str] = None
+    subtask_id: Optional[int] = None
+    doc_name: Optional[str] = None
+    repo_name: Optional[str] = None
+    duration_ms: Optional[int] = None
+    meta: Optional[dict] = None

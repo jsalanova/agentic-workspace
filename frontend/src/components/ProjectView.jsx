@@ -4,6 +4,7 @@ import { api } from "../api.js";
 import KanbanBoard from "./KanbanBoard.jsx";
 import ContextView from "./ContextView.jsx";
 import ProjectSkills from "./ProjectSkills.jsx";
+import ActivityFeed from "./ActivityFeed.jsx";
 import { ProjectQuality } from "./QualityGates.jsx";
 import EpicSelect from "./EpicSelect.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
@@ -16,7 +17,13 @@ const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 function EditProjectModal({ project, onClose, onSaved, onError }) {
   const [name, setName] = useState(project.name || "");
   const [description, setDescription] = useState(project.description || "");
+  const [defaultTemplateId, setDefaultTemplateId] = useState(project.default_template_id ? String(project.default_template_id) : "");
+  const [templates, setTemplates] = useState([]);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api.templates("task").then(setTemplates).catch(() => {});
+  }, []);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -24,7 +31,11 @@ function EditProjectModal({ project, onClose, onSaved, onError }) {
     setBusy(true);
     try {
       onError("");
-      const updated = await api.updateProject(project.id, { name: name.trim(), description: description.trim() });
+      const updated = await api.updateProject(project.id, {
+        name: name.trim(),
+        description: description.trim(),
+        default_template_id: defaultTemplateId ? Number(defaultTemplateId) : null,
+      });
       onSaved({ ...project, ...updated });
     } catch (err) {
       onError(err.message);
@@ -48,6 +59,18 @@ function EditProjectModal({ project, onClose, onSaved, onError }) {
           <textarea className="input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)}
             placeholder="Short summary of what this project is about…" />
         </label>
+        <label className="field">
+          <span>Default task template <span className="field-opt">optional</span></span>
+          <select className="input" value={defaultTemplateId} onChange={(e) => setDefaultTemplateId(e.target.value)}>
+            <option value="">None (pick per task)</option>
+            {templates.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}{(t.default_skills?.length || t.default_subtasks?.length) ? ` (${[t.default_skills?.length && `${t.default_skills.length} skills`, t.default_subtasks?.length && `${t.default_subtasks.length} subtasks`].filter(Boolean).join(", ")})` : ""}
+              </option>
+            ))}
+          </select>
+          <small className="muted">Pre-selected when opening “+ New task” in this project.</small>
+        </label>
         <div className="row" style={{ justifyContent: "flex-end" }}>
           <button type="button" className="btn" disabled={busy} onClick={onClose}>Cancel</button>
           <button type="submit" className="btn primary" disabled={busy || !name.trim()}>
@@ -64,23 +87,45 @@ function NewTask({ project, repos, onClose, onCreated, onError }) {
   const [extra, setExtra] = useState([]);
   const [plan, setPlan] = useState(false); // plan with an agent and a template
   const [templates, setTemplates] = useState(null);
-  const [templateId, setTemplateId] = useState("");
+  const [templateId, setTemplateId] = useState(project.default_template_id ? String(project.default_template_id) : "");
+  const [applySkills, setApplySkills] = useState(true);
+  const [applySubtasks, setApplySubtasks] = useState(true);
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   useEffect(() => {
-    api.templates("task").then((t) => { setTemplates(t); if (t.length) setTemplateId(String(t[0].id)); }).catch((e) => onError(e.message));
-  }, []);
+    api.templates("task").then((t) => {
+      setTemplates(t);
+      if (project.default_template_id && t.some((x) => x.id === project.default_template_id)) {
+        setTemplateId(String(project.default_template_id));
+      }
+    }).catch((e) => onError(e.message));
+  }, [project.default_template_id]);
+
+  const switchPlan = (nextPlan) => {
+    setPlan(nextPlan);
+    if (nextPlan && !templateId && templates?.length) {
+      setTemplateId(String(templates[0].id));
+    }
+  };
+
+  const selectedTpl = (templates || []).find((t) => String(t.id) === templateId) || null;
 
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true);
     try {
       onError("");
-      const task = await api.createTask(project.id, { ...form, repo_ids: extra });
-      if (plan) {
-        const tpl = templates.find((t) => String(t.id) === templateId);
-        await api.writeDoc(task.id, "template", tpl.body);
+      const payload = {
+        ...form,
+        repo_ids: extra,
+        template_id: selectedTpl ? selectedTpl.id : null,
+        apply_template_skills: applySkills,
+        apply_template_subtasks: applySubtasks,
+      };
+      const task = await api.createTask(project.id, payload);
+      if (plan && selectedTpl) {
+        await api.writeDoc(task.id, "template", selectedTpl.body);
       }
       onCreated(task, plan);
     } catch (err) { onError(err.message); setBusy(false); }
@@ -97,9 +142,9 @@ function NewTask({ project, repos, onClose, onCreated, onError }) {
         <div className="se-head">
           <h2>New task <span className="muted">in {project.name}</span></h2>
           <span className="seg">
-            <button type="button" className={!plan ? "on" : ""} onClick={() => setPlan(false)}>Quick create</button>
+            <button type="button" className={!plan ? "on" : ""} onClick={() => switchPlan(false)}>Quick create</button>
             <button type="button" className={plan ? "on" : ""} disabled={noTemplates} title={noTemplates ? "Create a template first (Library → Templates)" : ""}
-              onClick={() => setPlan(true)}>✦ Plan with agent</button>
+              onClick={() => switchPlan(true)}>✦ Plan with agent</button>
           </span>
         </div>
         {plan && <p className="muted ne-hint">A planner terminal opens with your template: it asks you questions, fills it in, writes the spec and then the proposal, design and subtasks.</p>}
@@ -109,16 +154,39 @@ function NewTask({ project, repos, onClose, onCreated, onError }) {
         </label>
         <label className="field">
           <span>{plan ? "Short idea" : "Description / scope"} <span className="field-opt">optional</span></span>
-          <textarea className="input" rows={plan ? 5 : 4} value={form.description} onChange={set("description")}
+          <textarea className="input" rows={plan ? 4 : 3} value={form.description} onChange={set("description")}
             placeholder={plan ? "What do you want to achieve and why? The agent will ask for the rest." : "Context, constraints, or expected outcome…"} />
         </label>
-        {plan && (
-          <label className="field">
-            <span>Template</span>
+        {templates && templates.length > 0 && (
+          <div className="field">
+            <span>Template {!plan && <span className="field-opt">optional{project.default_template_id ? " · project default" : ""}</span>}</span>
             <select className="input" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-              {(templates || []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              {!plan && <option value="">None (blank task)</option>}
+              {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
-          </label>
+            {selectedTpl && ((selectedTpl.default_skills?.length > 0) || (selectedTpl.default_subtasks?.length > 0)) && (
+              <div className="tpl-preview-box">
+                {selectedTpl.default_skills?.length > 0 && (
+                  <label className="tpl-preview-row">
+                    <input type="checkbox" checked={applySkills} onChange={(e) => setApplySkills(e.target.checked)} />
+                    <span>
+                      <b>Wire {selectedTpl.default_skills.length} {selectedTpl.default_skills.length === 1 ? "skill" : "skills"}:</b>{" "}
+                      <span className="mono">{selectedTpl.default_skills.join(", ")}</span>
+                    </span>
+                  </label>
+                )}
+                {selectedTpl.default_subtasks?.length > 0 && (
+                  <label className="tpl-preview-row">
+                    <input type="checkbox" checked={applySubtasks} onChange={(e) => setApplySubtasks(e.target.checked)} />
+                    <span>
+                      <b>Create {selectedTpl.default_subtasks.length} starter {selectedTpl.default_subtasks.length === 1 ? "subtask" : "subtasks"}:</b>{" "}
+                      <span className="muted">{selectedTpl.default_subtasks.map((s) => s.title).join(" · ")}</span>
+                    </span>
+                  </label>
+                )}
+              </div>
+            )}
+          </div>
         )}
         <div className="ne-grid">
           <label className="field">
@@ -235,6 +303,9 @@ export default function ProjectView({ projectId, center, repos, version, onOpenT
           <button type="button" role="tab" aria-selected={tab === "tasks"} className={`tab ${tab === "tasks" ? "active" : ""}`} onClick={() => setTab("tasks")}>
             Tasks{!showArchived && activeTaskCount > 0 ? <span className="tab-count">{activeTaskCount}</span> : null}
           </button>
+          <button type="button" role="tab" aria-selected={tab === "activity"} className={`tab ${tab === "activity" ? "active" : ""}`} onClick={() => setTab("activity")}>
+            Activity
+          </button>
           <button type="button" role="tab" aria-selected={tab === "context"} className={`tab ${tab === "context" ? "active" : ""}`} onClick={() => setTab("context")}>
             Context
           </button>
@@ -249,6 +320,8 @@ export default function ProjectView({ projectId, center, repos, version, onOpenT
 
       {tab === "quality" ? (
         <ProjectQuality key={project.id} project={project} onSaved={setProject} onError={onError} />
+      ) : tab === "activity" ? (
+        <ActivityFeed scope="project" projectId={project.id} version={version} onError={onError} />
       ) : tab === "skills" ? (
         <ProjectSkills projectId={project.id} version={version} onError={onError} />
       ) : tab === "context" ? (
