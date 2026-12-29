@@ -4,6 +4,26 @@
 
 Estado: repos → proyectos → épicas → tareas, kanban, git/verificación, UI con animaciones, dock de terminales persistentes (tmux aislado), skills (incluidas las `aw-*`), documentos de épica (con «crear épica desde documento»), modos de sesión, «Aplicar skill» y una primera pasada de seguridad y la base de conocimiento RAG (Qdrant + fastembed, `aw search`, vista «Conocimiento») **hecho**.
 
+## Próxima mejora: Git Worktrees (pendiente)
+
+**Objetivo:** ejecutar varios Executors en tareas distintas del mismo repositorio sin mezclar cambios locales ni cambiar la rama del directorio habitual del usuario. La unidad de aislamiento es la **tarea**: sus subtareas comparten rama y directorio.
+
+### Flujo propuesto
+
+1. Activar el aislamiento por proyecto. Estará desactivado por defecto y los proyectos existentes conservarán el flujo actual.
+2. Antes de iniciar el Executor, crear o reutilizar un worktree por tarea y raíz Git. Si dos carpetas pertenecen al mismo monorepo, compartirán worktree. Crear el checkpoint automático **en ese directorio**, antes de que el agente edite archivos.
+3. Abrir el Executor y el Reviewer en los directorios de la tarea. Usar esas mismas rutas para `aw branch`, verificaciones, Checkpoints, Code Review, AI Review y Quality Gates. Si el worktree no está disponible, avisar y detener el arranque en vez de usar el directorio principal.
+4. Mostrar en Agents y Git la rama, el directorio y los cambios pendientes. Avisar si varias tareas modifican los mismos archivos: el solapamiento no implica necesariamente un conflicto de integración.
+5. Al finalizar, ofrecer una limpieza explícita. No retirar un worktree con sesiones activas, cambios locales, archivos nuevos o trabajo sin integrar. No borrar ramas ni fusionar cambios automáticamente.
+
+### Primer paso técnico y validación
+
+Resolver primero cómo compartir las rutas y los metadatos Git entre el backend en Docker (`/repos`) y el puente en macOS (`WORKSPACE_REPOS_HOST`). Comprobar que Git reconoce el mismo worktree desde ambos entornos, también al reabrir sesiones. Decidir cómo tratar una rama que ya está abierta en otro directorio sin forzar su reutilización.
+
+**Criterio de aceptación:** abrir dos tareas en paralelo, editar el mismo archivo en ambas y comprobar que cada diff, verificación y checkpoint refleja únicamente su tarea. Restaurar una sin alterar la otra ni el directorio original. Confirmar que la limpieza rechaza trabajo pendiente y que el modo sin aislamiento sigue funcionando.
+
+**Después:** Agent Orchestration (Planner → Executor → Reviewer), manteniendo la aprobación humana. La orquestación y la creación automática de PR quedan fuera de esta primera fase.
+
 ## En curso
 
 Hecho (sin commit): lector markdown de docs, "Plan tasks from this document", pestaña Notes (diario de la épica, visible en `aw context`) filtro de texto en los kanbans y archivado de épicas (ocultas del tablero; botón "📦 Archived" para verlas y "Unarchive" en la épica).
@@ -78,7 +98,7 @@ Ideas de futuro: ver «Backlog de ideas» al final.
 - Filtros por prioridad/asignado, DONE colapsado por defecto, vista lista/tabla, WIP limits.
 - Plantillas de épica (feature, bugfix, refactor, spike) con tareas y skills predefinidas.
 - Métricas: tiempo por columna, lead time, tasa de rechazo en review, burndown.
-- Ejecución en paralelo con git worktrees por tarea/épica.
+- Ejecución en paralelo por tarea: ver [Git Worktrees](#próxima-mejora-git-worktrees-pendiente).
 
 ### 3. Git y entrega
 - PR automática con `gh` desde la épica (descripción a partir de proposal y notas).
@@ -104,7 +124,7 @@ Ideas de futuro: ver «Backlog de ideas» al final.
 - Audit log de comandos y denies del agente; backups programados.
 - Tests E2E (Playwright) y job de CLS/regresión visual.
 
-Orden recomendado: 1) validación real, 2) tarea↔sesión↔coste + drawer con verify/notas/diff, 3) worktrees + PR automática, 4) indexar ADRs/convenciones, 5) `⌘K`.
+Orden recomendado para la ejecución en paralelo: primero Git Worktrees; después, Agent Orchestration. La PR automática es una mejora independiente.
 
 ### Visión de UI para agentes — hecho
 - `aw shot <url>` (puppeteer-core + Chrome del Mac, solo URLs locales; viewport, `--full`, `--dark`, `--selector`) guarda un PNG en `host/.ui-shots/<tarea>/` (gitignored) y el agente lo abre por ruta; el bridge añade ese directorio con `--add-dir` en Executor y Reviewer.
