@@ -184,8 +184,14 @@ def update_task(task_id: int, body: schemas.TaskUpdate, db: Session = Depends(ge
 @router.patch("/tasks/{task_id}/archive", response_model=schemas.TaskDetail, tags=["tasks"],
               summary="Archive or unarchive a task")
 def archive_task(task_id: int, body: schemas.TaskArchive, db: Session = Depends(get_db)):
-    """Hide a task from the project board (nothing is deleted). Archived tasks stay readable and can be restored."""
+    """Hide a task from the project board (nothing is deleted). Archived tasks stay readable and can be restored.
+    When archiving, clean isolated worktrees are pruned automatically to reclaim disk space."""
     task = service.set_task_archived(db, _call(service.get_task, db, task_id), body.archived)
+    if body.archived:
+        try:
+            workspace_service.cleanup_worktrees(db, task, force=False)
+        except service.Conflict:
+            pass  # never discard uncommitted work automatically
     _emit("task.updated", task.project_id, id=task.id, archived=bool(task.archived))
     return _detail(db, task)
 
@@ -204,8 +210,13 @@ def delete_task(task_id: int, db: Session = Depends(get_db)):
 @router.patch("/tasks/{task_id}/status", response_model=schemas.TaskOut, tags=["tasks"], summary="Change task status")
 def change_task_status(task_id: int, body: schemas.TaskStatusChange, db: Session = Depends(get_db)):
     """Move a task between TODO / IN_PROGRESS / DONE. DONE requires every subtask to be DONE.
-    The task moves to IN_PROGRESS automatically when its first subtask starts."""
+    When moving to DONE, clean isolated worktrees are pruned automatically (branches & commits stay intact)."""
     task = _call(service.change_task_status, db, _call(service.get_task, db, task_id), body.status)
+    if body.status.value == "DONE":
+        try:
+            workspace_service.cleanup_worktrees(db, task, force=False)
+        except service.Conflict:
+            pass  # keep dirty worktrees intact until user commits or explicitly forces cleanup
     _emit("task.updated", task.project_id, id=task.id)
     return task
 

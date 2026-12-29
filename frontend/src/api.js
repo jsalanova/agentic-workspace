@@ -117,6 +117,8 @@ export const api = {
   startBranches: (eid) => request("POST", `/api/tasks/${eid}/branch`),
   taskOverlaps: (eid) => request("GET", `/api/tasks/${eid}/overlaps`),
   cleanupWorktrees: (eid, force = false) => request("DELETE", `/api/tasks/${eid}/worktrees${force ? "?force=true" : ""}`),
+  projectWorktrees: (pid) => request("GET", `/api/projects/${pid}/worktrees`),
+  pruneProjectWorktrees: (pid, allClean = false) => request("POST", `/api/projects/${pid}/worktrees/prune${allClean ? "?all_clean=true" : ""}`),
   commit: (eid, repoId, message) => request("POST", `/api/tasks/${eid}/repos/${repoId}/commit`, { message }),
   diff: (eid) => request("GET", `/api/tasks/${eid}/diff`),
   quality: (id) => request("GET", `/api/tasks/${id}/quality?include_review=true`),

@@ -42,6 +42,7 @@ class RepoWorkspace(BaseModel):
     repo_name: str
     path: str
     worktree_path: Optional[str] = Field(None, description="Isolated git worktree path when worktree mode is active.")
+    worktree_size_bytes: Optional[int] = Field(None, description="Approximate disk size of the isolated worktree in bytes.")
     verify_command: Optional[str]
     is_repo: bool
     current_branch: Optional[str]
@@ -64,6 +65,31 @@ class TaskOverlap(BaseModel):
     repo_id: int
     repo_name: str
     files: List[str]
+
+
+class ProjectWorktreeItem(BaseModel):
+    task_id: int
+    task_title: str
+    task_status: str
+    archived: bool
+    repo_id: int
+    repo_name: str
+    branch: str
+    worktree_path: str
+    exists: bool
+    clean: Optional[bool] = None
+    size_bytes: int = 0
+
+
+class ProjectWorktreesOut(BaseModel):
+    items: List[ProjectWorktreeItem]
+    total_bytes: int = 0
+
+
+class PruneWorktreesOut(BaseModel):
+    removed: int
+    freed_bytes: int
+    skipped_dirty: int
 
 
 class CommitIn(BaseModel):

@@ -92,3 +92,34 @@ def test_monorepo_worktree_scopes_subfolders(client):
     assert branches[0]["worktree_path"].endswith("/svc-a")
     assert branches[1]["worktree_path"].endswith("/svc-b")
     assert os.path.dirname(branches[0]["worktree_path"]) == os.path.dirname(branches[1]["worktree_path"])
+
+
+def test_project_worktrees_inventory_prune_and_auto_cleanup_on_done(client):
+    pid = mk_project(client, "CleanupProj")
+    client.patch(f"/api/projects/{pid}", json={"use_worktrees": True})
+    t1 = mk_task(client, pid, title="Finished clean task")
+    t2 = mk_task(client, pid, title="Active dirty task")
+
+    wt1 = client.post(f"/api/tasks/{t1}/branch").json()[0]["worktree_path"]
+    wt2 = client.post(f"/api/tasks/{t2}/branch").json()[0]["worktree_path"]
+    with open(os.path.join(wt2, "wip.txt"), "w") as f:
+        f.write("dirty\n")
+
+    inv = client.get(f"/api/projects/{pid}/worktrees").json()
+    assert len(inv["items"]) == 2 and inv["total_bytes"] >= 0
+    by_task = {i["task_id"]: i for i in inv["items"]}
+    assert by_task[t1]["clean"] is True and by_task[t2]["clean"] is False
+
+    # Marking t1 DONE auto-cleans its clean worktree while keeping its branch
+    assert client.patch(f"/api/tasks/{t1}/status", json={"status": "DONE"}).status_code == 200
+    assert not os.path.exists(wt1)
+
+    # Re-create wt1 to test explicit project prune (skips dirty t2, prunes clean DONE t1)
+    wt1 = client.post(f"/api/tasks/{t1}/branch").json()[0]["worktree_path"]
+    assert os.path.isdir(wt1)
+    pruned = client.post(f"/api/projects/{pid}/worktrees/prune").json()
+    assert pruned["removed"] == 1 and not os.path.exists(wt1) and os.path.isdir(wt2)
+
+    # Pruning all_clean skips dirty t2
+    pruned2 = client.post(f"/api/projects/{pid}/worktrees/prune?all_clean=true").json()
+    assert pruned2["removed"] == 0 and pruned2["skipped_dirty"] == 1 and os.path.isdir(wt2)

@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { dialog } from "./Dialog.jsx";
+import { fmtBytes } from "./WorktreesModal.jsx";
 
 const diffClass = (l) => (l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : "");
+const cleanCmd = (cmd) => (cmd || "").replace(/\/repos\/\.aw-worktrees\//g, ".aw-worktrees/");
 
 // Per-task git operations: one branch (or isolated worktree) per repo, commit, diff, overlaps, verification and command history.
 export default function GitView({ task, version, onError }) {
@@ -25,8 +27,32 @@ export default function GitView({ task, version, onError }) {
   const hasWorktrees = ws.some((r) => Boolean(r.worktree_path));
 
   const cleanupWorktrees = async () => {
-    if (!(await dialog.confirm("Remove isolated worktree directories for this task? Git branches and commits are kept. Dirty worktrees are rejected unless forced.", { confirmText: "Clean up" }))) return;
-    run("cleanup", () => api.cleanupWorktrees(task.id, false));
+    if (!(await dialog.confirm("Remove isolated worktree directories for this task to free disk space? Git branches and commits are kept.", { confirmText: "Clean up" }))) return;
+    setBusy("cleanup");
+    try {
+      onError("");
+      await api.cleanupWorktrees(task.id, false);
+      load();
+    } catch (e) {
+      if (String(e.message).toLowerCase().includes("uncommitted")) {
+        const forceOk = await dialog.confirm(
+          "This worktree has uncommitted changes. Force-remove it and discard local changes? (Committed work and the git branch remain safe.)",
+          { danger: true, title: "Force remove dirty worktree", confirmText: "Force remove" },
+        );
+        if (forceOk) {
+          try {
+            await api.cleanupWorktrees(task.id, true);
+            load();
+          } catch (e2) {
+            onError(e2.message);
+          }
+        }
+      } else {
+        onError(e.message);
+      }
+    } finally {
+      setBusy("");
+    }
   };
 
   const run = async (key, fn) => {
@@ -100,9 +126,13 @@ export default function GitView({ task, version, onError }) {
                 <div style={{ minWidth: 0 }}>
                   <div className="git-repo-name">
                     {r.repo_name}
-                    {r.worktree_path && <span className="badge badge-active" style={{ marginLeft: 8 }}>worktree</span>}
+                    {r.worktree_path && (
+                      <span className="badge badge-active" style={{ marginLeft: 8 }}>
+                        worktree{r.worktree_size_bytes != null ? ` · ${fmtBytes(r.worktree_size_bytes)}` : ""}
+                      </span>
+                    )}
                   </div>
-                  <div className="git-repo-path muted">{r.worktree_path || r.path}</div>
+                  <div className="git-repo-path muted">{r.worktree_path ? cleanCmd(r.worktree_path) : r.path}</div>
                 </div>
               </div>
 
@@ -222,7 +252,7 @@ export default function GitView({ task, version, onError }) {
             <div key={r.id} className="run" onClick={() => setOpen(open === r.id ? null : r.id)}>
               <div className="meta">
                 <span className={`badge ${r.exit_code === 0 ? "ok" : "fail"}`}>{r.kind} · {r.exit_code}</span>
-                <code>{r.command}</code>
+                <code>{cleanCmd(r.command)}</code>
                 {r.subtask_id && <span className="badge">#{r.subtask_id}</span>}
                 <span className="muted" style={{ marginLeft: "auto" }}>
                   {new Date(r.created_at + "Z").toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })}

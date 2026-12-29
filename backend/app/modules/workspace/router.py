@@ -54,6 +54,22 @@ def cleanup_task_worktrees(task_id: int, force: bool = Query(False), db: Session
     return res
 
 
+@router.get("/projects/{project_id}/worktrees", response_model=schemas.ProjectWorktreesOut, tags=["git"],
+            summary="List active isolated git worktrees of a project with disk usage")
+def list_project_worktrees(project_id: int, db: Session = Depends(get_db)):
+    _call(kanban.get_project, db, project_id)
+    return service.list_project_worktrees(db, project_id)
+
+
+@router.post("/projects/{project_id}/worktrees/prune", response_model=schemas.PruneWorktreesOut, tags=["git"],
+             summary="Clean up clean worktrees across a project to reclaim disk space")
+def prune_project_worktrees(project_id: int, all_clean: bool = Query(False), db: Session = Depends(get_db)):
+    _call(kanban.get_project, db, project_id)
+    res = service.prune_project_worktrees(db, project_id, all_clean=all_clean)
+    bus.publish("workspace.updated", project_id, {})
+    return res
+
+
 @router.post("/tasks/{task_id}/repos/{repo_id}/commit", response_model=schemas.CommitOut, status_code=201,
              tags=["git"], summary="Commit all changes of a repo on the task branch")
 def task_commit(task_id: int, repo_id: int, body: schemas.CommitIn, background: BackgroundTasks, db: Session = Depends(get_db)):

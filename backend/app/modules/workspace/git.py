@@ -46,6 +46,59 @@ def is_repo(path: str) -> bool:
     return find_root(path) is not None
 
 
+def _is_root_uid() -> bool:
+    return hasattr(os, "geteuid") and os.geteuid() == 0
+
+
+def match_owner(path: str, ref_path: str) -> None:
+    """When Docker runs as root on Linux, match ownership of newly created files/dirs to `ref_path` (the host user's repo).
+
+    On macOS Docker Desktop (VirtioFS) or non-root containers this is a safe no-op.
+    """
+    if not _is_root_uid() or not os.path.exists(path) or not os.path.exists(ref_path):
+        return
+    try:
+        st = os.stat(ref_path)
+    except OSError:
+        return
+    uid, gid = st.st_uid, st.st_gid
+    if uid == 0 and gid == 0:
+        return
+
+    def _chown_one(p: str) -> None:
+        try:
+            if not os.path.islink(p):
+                os.chown(p, uid, gid)
+        except OSError:
+            pass
+
+    if os.path.isfile(path):
+        _chown_one(path)
+        return
+    for root, dirs, files in os.walk(path):
+        _chown_one(root)
+        for name in dirs:
+            _chown_one(os.path.join(root, name))
+        for name in files:
+            _chown_one(os.path.join(root, name))
+
+
+def dir_size_bytes(path: str) -> int:
+    """Approximate disk usage of a worktree directory in bytes (ignores symlinks)."""
+    if not path or not os.path.isdir(path):
+        return 0
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for fname in files:
+            p = os.path.join(root, fname)
+            try:
+                if not os.path.islink(p):
+                    total += os.path.getsize(p)
+            except OSError:
+                pass
+    return total
+
+
 def ensure_repo(path: str, clone_url: str = None) -> None:
     """Clone `clone_url` into path, or init an empty repo with an initial commit so a base branch exists."""
     if is_repo(path):
@@ -58,10 +111,12 @@ def ensure_repo(path: str, clone_url: str = None) -> None:
         parent = os.path.dirname(path)
         os.makedirs(parent, exist_ok=True)
         _git(parent, "clone", "--", clone_url, path)
+        match_owner(path, settings.repos_root)
         return
     os.makedirs(path, exist_ok=True)
     _git(path, "init", "-b", "main")
     _git(path, "commit", "--allow-empty", "-m", "chore: initial commit")
+    match_owner(path, settings.repos_root)
 
 
 def current_branch(repo: str) -> str:
@@ -140,8 +195,10 @@ def _relativize_worktree_gitfile(wt_root: str) -> None:
 
 
 def worktree_add(repo_root: str, wt_root: str, branch: str, create: bool = False, start_point: Optional[str] = None) -> None:
-    """Create a linked git worktree at `wt_root` for `branch` and relativize its `.git` file."""
-    os.makedirs(os.path.dirname(wt_root), exist_ok=True)
+    """Create a linked git worktree at `wt_root` for `branch`, relativize its `.git` file, and match host ownership."""
+    task_dir = os.path.dirname(wt_root)
+    aw_root = os.path.dirname(task_dir)
+    os.makedirs(task_dir, exist_ok=True)
     if create:
         args = ["worktree", "add", "-b", branch, wt_root]
         if start_point:
@@ -150,6 +207,20 @@ def worktree_add(repo_root: str, wt_root: str, branch: str, create: bool = False
     else:
         _git(repo_root, "worktree", "add", wt_root, branch)
     _relativize_worktree_gitfile(wt_root)
+    # Keep worktree + git metadata owned by the host user on Linux bind-mounts.
+    match_owner(wt_root, repo_root)
+    for d in (task_dir, aw_root):
+        try:
+            if _is_root_uid() and os.path.isdir(d):
+                st = os.stat(repo_root)
+                if st.st_uid or st.st_gid:
+                    os.chown(d, st.st_uid, st.st_gid)
+        except OSError:
+            pass
+    for sub in (".git/worktrees", ".git/refs", ".git/logs"):
+        p = os.path.join(repo_root, sub)
+        if os.path.exists(p):
+            match_owner(p, repo_root)
 
 
 def worktree_remove(repo_root: str, wt_root: str, force: bool = False) -> None:
@@ -192,7 +263,18 @@ def commit_all(repo: str, message: str) -> str:
     if _git(repo, "diff", "--cached", "--name-only", "--", ".").output.strip() == "":
         raise GitError("Nothing to commit")
     _git(repo, "commit", "-m", message, "--", ".")
-    return _git(repo, "rev-parse", "--short", "HEAD").output.strip()
+    sha = _git(repo, "rev-parse", "--short", "HEAD").output.strip()
+    try:
+        gdir = _git(repo, "rev-parse", "--git-common-dir").output.strip()
+        if not os.path.isabs(gdir):
+            gdir = os.path.normpath(os.path.join(repo, gdir))
+        for sub in ("objects", "refs", "logs", "index"):
+            p = os.path.join(gdir, sub)
+            if os.path.exists(p):
+                match_owner(p, repo)
+    except GitError:
+        pass
+    return sha
 
 
 def committed_diff(repo: str, base: str, branch: str) -> Tuple[List[Tuple[str, str]], str, bool]:

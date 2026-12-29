@@ -225,6 +225,7 @@ def _write(path, item):
             tmp.flush()
             os.fchmod(tmp.fileno(), item[0])
             os.replace(tmp.name, path)
+            git.match_owner(str(path), str(path.parent))
         finally:
             Path(tmp.name).unlink(missing_ok=True)
 

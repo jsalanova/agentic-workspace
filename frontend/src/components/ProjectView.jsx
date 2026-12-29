@@ -5,6 +5,7 @@ import KanbanBoard from "./KanbanBoard.jsx";
 import ContextView from "./ContextView.jsx";
 import ProjectSkills from "./ProjectSkills.jsx";
 import ActivityFeed from "./ActivityFeed.jsx";
+import WorktreesModal, { fmtBytes } from "./WorktreesModal.jsx";
 import { ProjectQuality } from "./QualityGates.jsx";
 import EpicSelect from "./EpicSelect.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
@@ -234,6 +235,8 @@ export default function ProjectView({ projectId, center, repos, version, onOpenT
   const [tab, setTab] = useState("tasks");
   const [creating, setCreating] = useState(false);
   const [editingProj, setEditingProj] = useState(false);
+  const [showWorktrees, setShowWorktrees] = useState(false);
+  const [wtSummary, setWtSummary] = useState(null);
   const [showArchived, setShowArchived] = useState(false);
   const [menu, setMenu] = useState(false);
   const stats = center.overview && (center.overview.projects.find((x) => x.project_id === projectId) || { subtasks: {}, tasks: {} });
@@ -249,9 +252,15 @@ export default function ProjectView({ projectId, center, repos, version, onOpenT
     return () => window.removeEventListener("click", close);
   }, [menu]);
 
+  const loadWorktrees = () => api.projectWorktrees(projectId).then(setWtSummary).catch(() => {});
+
   useEffect(() => {
     Promise.all([api.project(projectId), api.projectBoard(projectId, showArchived)])
-      .then(([p, b]) => { setProject(p); setBoard(b); })
+      .then(([p, b]) => {
+        setProject(p);
+        setBoard(b);
+        if (p.use_worktrees) loadWorktrees(); else setWtSummary(null);
+      })
       .catch((e) => onError(e.message));
   }, [projectId, version, showArchived]);
 
@@ -273,7 +282,11 @@ export default function ProjectView({ projectId, center, repos, version, onOpenT
             <div className="project-meta">
               <span className="badge" title={project.repo.path}>🗂 {project.repo.name}</span>
               {project.use_worktrees && (
-                <span className="badge src-git" title="Each task gets an isolated git worktree for parallel agent runs">⎇ worktrees</span>
+                <button type="button" className="badge src-git wt-pill-btn"
+                  onClick={() => setShowWorktrees(true)}
+                  title="Manage or clean up isolated git worktrees to reclaim disk space">
+                  ⎇ worktrees{wtSummary && wtSummary.items.length > 0 ? ` (${wtSummary.items.length} · ${fmtBytes(wtSummary.total_bytes)})` : ""}
+                </button>
               )}
               <span className="progress-block">
                 {stats ? (
@@ -299,6 +312,9 @@ export default function ProjectView({ projectId, center, repos, version, onOpenT
                 <div className="menu">
                   <button type="button" className="menu-item" onClick={() => { setMenu(false); setEditingProj(true); }}>
                     Edit project…
+                  </button>
+                  <button type="button" className="menu-item" onClick={() => { setMenu(false); setShowWorktrees(true); }}>
+                    ⎇ Manage / clean worktrees…
                   </button>
                   <button type="button" className="menu-item" onClick={() => { setMenu(false); run(async () => {
                     const res = await api.indexProjectRepo(project.id);
@@ -398,7 +414,10 @@ export default function ProjectView({ projectId, center, repos, version, onOpenT
         )}
         {editingProj && (
           <EditProjectModal project={project} onError={onError} onClose={() => setEditingProj(false)}
-            onSaved={(updated) => { setProject(updated); setEditingProj(false); }} />
+            onSaved={(updated) => { setProject(updated); setEditingProj(false); if (updated.use_worktrees) loadWorktrees(); }} />
+        )}
+        {showWorktrees && (
+          <WorktreesModal project={project} onError={onError} onClose={() => setShowWorktrees(false)} onChanged={loadWorktrees} />
         )}
       </AnimatePresence>
     </>

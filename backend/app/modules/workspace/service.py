@@ -97,7 +97,9 @@ def status(db: Session, task: Task) -> List[schemas.RepoWorkspace]:
         wt = b.worktree_path if (b and b.worktree_path) else None
         effective = wt or r.path
         item = schemas.RepoWorkspace(
-            repo_id=r.id, repo_name=r.name, path=r.path, worktree_path=wt, verify_command=r.verify_command,
+            repo_id=r.id, repo_name=r.name, path=r.path, worktree_path=wt,
+            worktree_size_bytes=git.dir_size_bytes(wt) if (wt and os.path.isdir(wt)) else None,
+            verify_command=r.verify_command,
             is_repo=False, current_branch=None, clean=None, task_branch=b.branch if b else None,
             base_branch=b.base_branch if b else None)
         if os.path.isdir(effective) and git.is_repo(effective):
@@ -258,16 +260,87 @@ def cleanup_worktrees(db: Session, task: Task, force: bool = False) -> dict:
                     )
 
     removed = []
+    freed_bytes = 0
     for repo, rec, main_root, wt_root in targets:
         if wt_root not in seen_roots:
             seen_roots.add(wt_root)
+            freed_bytes += git.dir_size_bytes(wt_root)
             with repo_lock(repo):
                 _git_call(git.worktree_remove, main_root, wt_root, force)
             removed.append(wt_root)
             _log(db, task, None, repo, "git", "git worktree remove {}".format(wt_root), 0)
         rec.worktree_path = None
     db.commit()
-    return {"removed": len(removed), "paths": removed}
+    return {"removed": len(removed), "paths": removed, "freed_bytes": freed_bytes}
+
+
+def list_project_worktrees(db: Session, project_id: int) -> schemas.ProjectWorktreesOut:
+    """List all active isolated worktrees in a project with disk usage and clean/dirty status."""
+    rows = db.execute(
+        select(TaskBranch, Task, Repo)
+        .join(Task, Task.id == TaskBranch.task_id)
+        .join(Repo, Repo.id == TaskBranch.repo_id)
+        .where(Task.project_id == project_id, TaskBranch.worktree_path.isnot(None))
+        .order_by(Task.id.desc(), Repo.id)
+    ).all()
+    items: List[schemas.ProjectWorktreeItem] = []
+    counted_roots = set()
+    total_bytes = 0
+    for rec, task, repo in rows:
+        wt = rec.worktree_path
+        if not wt:
+            continue
+        exists = os.path.isdir(wt)
+        clean = None
+        size = 0
+        if exists and git.is_repo(wt):
+            try:
+                clean = git.is_clean(wt)
+            except git.GitError:
+                clean = None
+            root_key = git.find_root(wt) or wt
+            size = git.dir_size_bytes(wt)
+            if root_key not in counted_roots:
+                counted_roots.add(root_key)
+                total_bytes += git.dir_size_bytes(root_key)
+        items.append(schemas.ProjectWorktreeItem(
+            task_id=task.id,
+            task_title=task.title,
+            task_status=task.status.value,
+            archived=bool(task.archived),
+            repo_id=repo.id,
+            repo_name=repo.name,
+            branch=rec.branch,
+            worktree_path=wt,
+            exists=exists,
+            clean=clean,
+            size_bytes=size,
+        ))
+    return schemas.ProjectWorktreesOut(items=items, total_bytes=total_bytes)
+
+
+def prune_project_worktrees(db: Session, project_id: int, all_clean: bool = False) -> schemas.PruneWorktreesOut:
+    """Remove clean worktrees across a project (by default DONE/archived tasks; or all clean tasks if `all_clean=True`)."""
+    q = (
+        select(Task)
+        .join(TaskBranch, TaskBranch.task_id == Task.id)
+        .where(Task.project_id == project_id, TaskBranch.worktree_path.isnot(None))
+        .distinct()
+    )
+    tasks = list(db.scalars(q))
+    removed = 0
+    freed = 0
+    skipped_dirty = 0
+    for task in tasks:
+        if not all_clean and task.status != TaskStatus.DONE and not task.archived:
+            continue
+        try:
+            res = cleanup_worktrees(db, task, force=False)
+            removed += res["removed"]
+            freed += res.get("freed_bytes", 0)
+        except Conflict:
+            skipped_dirty += 1
+    return schemas.PruneWorktreesOut(removed=removed, freed_bytes=freed, skipped_dirty=skipped_dirty)
 
 
 def overlaps(db: Session, task: Task) -> List[schemas.TaskOverlap]:
