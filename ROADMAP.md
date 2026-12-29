@@ -40,9 +40,9 @@
   - `Executor`, `Reviewer`, `Checkpoints`, `Diff`, `Code Review`, `Verify` y `terminal_bridge` operan sobre el worktree aislado; detección de solapamiento de archivos entre tareas activas (`GET /api/tasks/{id}/overlaps`); limpieza explícita segura (`DELETE /api/tasks/{id}/worktrees`) que rechaza cambios pendientes sin `force`.
 - [ ] **Orquestación semi-automática con aprobación humana (Pipeline Runner)**:
   - Modo *"Run next ready subtask"* / bucle asistido: Checkpoint → Executor → `aw verify` → Reviewer → pausa obligatoria en **Inbox** para aprobación humana (`Approve`).
-- [ ] **Multi-CLI inteligente / Routing por rol y Budget Guards**:
-  - Configurar qué CLI + modelo ejecuta cada rol (ej. `Planner` en `agy`, `Executor` en `copilot`, `Reviewer` en otro proveedor para revisión cruzada multi-modelo).
-  - Alertas suaves al 80 % de cuota y recomendación/cambio rápido cuando un CLI se acerca al límite.
+- [x] **Multi-CLI inteligente / Routing por rol y Budget Guards**:
+  - Endpoints `GET/PUT /api/routing` + tarjeta **Role routing & budget guard** en `Tools → Agent modes` (incluye preset *Cross-review* para asignar un segundo proveedor al `Reviewer`/`Planner`).
+  - Alertas suaves configurables (80 % por defecto) con recomendación y cambio rápido de CLI tanto en `Tools → Usage & Quotas` como en el desplegable `▸ Terminal` (`ModeMenu`).
 - [ ] **Indexación real de código y ADRs propios del repo en el RAG**:
   - Indexar `README.md`, `AGENTS.md`, `CLAUDE.md`, ADRs, esquemas OpenAPI/DB y mapa de módulos de cada repositorio registrado (con reindexado incremental tras commits).
 - [ ] **Learning Loop / Retrospectiva automática al cerrar una tarea**:

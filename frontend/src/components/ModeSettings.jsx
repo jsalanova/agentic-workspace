@@ -36,10 +36,20 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
   const [savingAll, setSavingAll] = useState(false);
   const [catalog, setCatalog] = useState(null);
   const [syncing, setSyncing] = useState(false);
+  const [routing, setRouting] = useState(null);
+  const [routingBase, setRoutingBase] = useState("");
+  const [savingRouting, setSavingRouting] = useState(false);
+  const [routingSaved, setRoutingSaved] = useState(false);
 
   const tab = CLI_TABS.find((t) => t.id === cli) || CLI_TABS[0];
   const loadCatalog = () => api.modelCatalog().then(setCatalog).catch((e) => { setCatalog((c) => c || {}); onError(e.message); });
   useEffect(() => { loadCatalog(); }, []);
+  useEffect(() => {
+    api.routing().then((r) => {
+      setRouting(r);
+      setRoutingBase(JSON.stringify(r));
+    }).catch(() => {});
+  }, [version]);
 
   useEffect(() => {
     let cancelled = false;
@@ -121,9 +131,103 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
   const tableClass = tab.credits ? "mode-table-v2 cols-5" : tab.efforts ? "mode-table-v2 cols-4" : "mode-table-v2 cols-3";
   const isViewingActive = cli === activeCli;
   const isMissing = installedClis && !installedClis[cli];
+  const routingDirty = !!(routing && JSON.stringify(routing) !== routingBase);
+
+  const setRouteMode = (m, val) => {
+    setRoutingSaved(false);
+    setRouting((cur) => ({ ...cur, modes: { ...(cur?.modes || {}), [m]: val || null } }));
+  };
+
+  const applyCrossReviewPreset = () => {
+    const installed = CLI_TABS.map((t) => t.id).filter((id) => !installedClis || installedClis[id]);
+    const primary = installed.includes(activeCli) ? activeCli : (installed[0] || "copilot");
+    const secondary = installed.find((id) => id !== primary) || primary;
+    setRoutingSaved(false);
+    setRouting((cur) => ({
+      ...(cur || { budget_warn_pct: 80 }),
+      modes: {
+        executor: primary,
+        planner: secondary,
+        reviewer: secondary,
+        researcher: secondary,
+        initiative: secondary,
+      },
+    }));
+  };
+
+  const saveRouting = async () => {
+    if (!routing || savingRouting) return;
+    setSavingRouting(true);
+    onError("");
+    try {
+      const saved = await api.setRouting({
+        modes: routing.modes || {},
+        budget_warn_pct: Math.max(50, Math.min(99, Number(routing.budget_warn_pct) || 80)),
+      });
+      setRouting(saved);
+      setRoutingBase(JSON.stringify(saved));
+      setRoutingSaved(true);
+      window.dispatchEvent(new CustomEvent("aw:routing-changed", { detail: saved }));
+      setTimeout(() => setRoutingSaved(false), 1800);
+    } catch (e) {
+      onError(e.message);
+    } finally {
+      setSavingRouting(false);
+    }
+  };
 
   return (
-    <div className="panel">
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      {routing && (
+        <section className="panel routing-card">
+          <div className="routing-head">
+            <div>
+              <h4 style={{ margin: 0 }}>Role routing &amp; budget guard</h4>
+              <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>
+                Pin specific CLIs to roles (e.g. cross-provider review) or leave on <b>Follow active CLI</b>.
+              </p>
+            </div>
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+              <button type="button" className="btn small" onClick={applyCrossReviewPreset}
+                title="Route Reviewer/Planner to a second installed CLI for cross-model review">
+                ⇄ Cross-review preset
+              </button>
+              {routingSaved && <span className="due-ok" style={{ fontSize: 12 }}>✓ Saved</span>}
+              <button type="button" className="btn small primary" disabled={!routingDirty || savingRouting} onClick={saveRouting}>
+                {savingRouting ? "Saving…" : "Save routing"}
+              </button>
+            </div>
+          </div>
+
+          <div className="routing-grid">
+            {["executor", "planner", "reviewer", "researcher", "initiative"].map((role) => {
+              const m = modeOf(role);
+              const val = routing.modes?.[role] || "";
+              return (
+                <label key={role} className="routing-item">
+                  <span className="routing-role">{m.icon} {m.label}</span>
+                  <select className="input" value={val} onChange={(e) => setRouteMode(role, e.target.value)}>
+                    <option value="">Follow active CLI</option>
+                    {CLI_TABS.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}{installedClis && !installedClis[t.id] ? " (not found)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              );
+            })}
+            <label className="routing-item">
+              <span className="routing-role">⚠ Budget warn %</span>
+              <input className="input" type="number" min={50} max={99}
+                value={routing.budget_warn_pct ?? 80}
+                onChange={(e) => { setRoutingSaved(false); setRouting({ ...routing, budget_warn_pct: Number(e.target.value) }); }} />
+            </label>
+          </div>
+        </section>
+      )}
+
+      <div className="panel">
       <div className="modes-header">
         <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
           <span className="muted" style={{ fontSize: 12 }}>Configure defaults for:</span>
@@ -235,6 +339,7 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
             </React.Fragment>
           );
         })}
+      </div>
       </div>
     </div>
   );

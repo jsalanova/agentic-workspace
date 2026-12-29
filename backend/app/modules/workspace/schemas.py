@@ -196,3 +196,11 @@ class ModelOptionOut(ModelOptionIn):
 
 class ModelCatalogIn(BaseModel):
     models: List[ModelOptionIn] = Field(..., min_length=1, max_length=200)
+
+
+class RoutingConfig(BaseModel):
+    modes: Dict[str, Optional[str]] = Field(
+        default_factory=dict,
+        description="Per-mode default CLI ('copilot' | 'agy' | 'claude' | null to follow active CLI).",
+    )
+    budget_warn_pct: int = Field(80, ge=50, le=99, description="Soft quota warning threshold percentage (50-99).")

@@ -264,3 +264,17 @@ def get_model_catalog(db: Session = Depends(get_db)):
             summary="Replace the model list of a CLI (called by the bridge after reading it from the CLI)")
 def put_model_catalog(cli: str, body: schemas.ModelCatalogIn, db: Session = Depends(get_db)):
     return _call(service.replace_model_catalog, db, cli, body.models)
+
+
+@router.get("/routing", response_model=schemas.RoutingConfig, tags=["terminals"],
+            summary="Per-role CLI routing and soft budget warning threshold")
+def get_routing(db: Session = Depends(get_db)):
+    return service.get_routing(db)
+
+
+@router.put("/routing", response_model=schemas.RoutingConfig, tags=["terminals"],
+            summary="Update per-role CLI routing and soft budget warning threshold")
+def put_routing(body: schemas.RoutingConfig, db: Session = Depends(get_db)):
+    cfg = _call(service.put_routing, db, body)
+    bus.publish("workspace.updated", None, {})
+    return cfg

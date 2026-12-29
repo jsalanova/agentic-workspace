@@ -1575,3 +1575,15 @@ select.input, input[type="date"].input, input[type="datetime-local"].input { col
 .git-overlap-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
 .git-overlap-list a { color: var(--iris); font-weight: 600; text-decoration: none; }
 .git-overlap-list a:hover { text-decoration: underline; }
+
+/* --- Phase 2.2: Role Routing & Budget Guards --- */
+.routing-card { display: flex; flex-direction: column; gap: 12px; }
+.routing-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.routing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.routing-item { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+.routing-role { font-weight: 600; color: var(--subtle); }
+.budget-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; padding: 11px 14px; border-color: color-mix(in srgb, var(--gold) 60%, var(--hl-med)); background: color-mix(in srgb, var(--gold) 12%, var(--surface)); }
+.budget-banner-text { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.mode-budget-warn { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; margin: 4px 6px 6px; border-radius: 8px; font-size: 11.5px; font-weight: 600; color: var(--gold); background: color-mix(in srgb, var(--gold) 14%, var(--base)); border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent); }
+[data-theme="dawn"] .mode-budget-warn { color: #8c5a09; }
+.mode-route-tag { margin-left: 6px; font-size: 10.5px; font-weight: 600; font-family: ui-monospace, Menlo, monospace; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--iris) 18%, transparent); color: var(--iris); }

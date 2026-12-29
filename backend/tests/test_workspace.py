@@ -456,3 +456,26 @@ def test_cli_quota_in_usage(client):
     usage = client.get("/api/usage").json()
     assert usage["cli_quotas"]["agy"]["payload"]["groups"][0]["name"] == "Gemini Models"
     assert usage["cli_quotas"]["agy"]["synced_at"]
+
+
+def test_role_routing_and_budget_threshold(client):
+    r = client.get("/api/routing")
+    assert r.status_code == 200
+    d = r.json()
+    assert d["budget_warn_pct"] == 80
+    assert d["modes"]["executor"] is None and d["modes"]["reviewer"] is None
+
+    up = client.put("/api/routing", json={
+        "modes": {"planner": "agy", "executor": "copilot", "reviewer": "claude"},
+        "budget_warn_pct": 85,
+    })
+    assert up.status_code == 200, up.text
+    assert up.json()["modes"]["planner"] == "agy"
+    assert up.json()["modes"]["reviewer"] == "claude"
+    assert up.json()["modes"]["researcher"] is None
+    assert up.json()["budget_warn_pct"] == 85
+
+    # Reject unknown CLI or mode or out-of-range threshold
+    assert client.put("/api/routing", json={"modes": {"planner": "bogus"}, "budget_warn_pct": 80}).status_code == 409
+    assert client.put("/api/routing", json={"modes": {"bogus": "agy"}, "budget_warn_pct": 80}).status_code == 409
+    assert client.put("/api/routing", json={"modes": {}, "budget_warn_pct": 10}).status_code == 422

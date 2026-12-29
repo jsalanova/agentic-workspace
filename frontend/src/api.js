@@ -86,6 +86,8 @@ export const api = {
   modelCatalog: () => request("GET", "/api/model-catalog"),
   modeSettings: (cli) => request("GET", `/api/mode-settings${qs({ cli })}`),
   setModeSetting: (mode, b, cli) => request("PUT", `/api/mode-settings/${mode}${qs({ cli })}`, b),
+  routing: () => request("GET", "/api/routing"),
+  setRouting: (b) => request("PUT", "/api/routing", b),
   taskContext: (id) => request("GET", `/api/tasks/${id}/context`),
   // subtasks
   createSubtask: (eid, b) => request("POST", `/api/tasks/${eid}/subtasks`, b),

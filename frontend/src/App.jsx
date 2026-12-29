@@ -143,11 +143,18 @@ export default function App() {
   const notifications = useInboxNotifications(center);
   const { running } = center;
   const [activeCli, setActiveCli] = useState(() => localStorage.getItem("cli") || "copilot");
+  const [routing, setRouting] = useState(null);
   useEffect(() => {
+    api.routing().then(setRouting).catch(() => {});
     const onCli = (e) => { if (e.detail) setActiveCli(e.detail); };
+    const onRoute = (e) => { if (e.detail) setRouting(e.detail); };
     window.addEventListener("aw:cli-changed", onCli);
-    return () => window.removeEventListener("aw:cli-changed", onCli);
-  }, []);
+    window.addEventListener("aw:routing-changed", onRoute);
+    return () => {
+      window.removeEventListener("aw:cli-changed", onCli);
+      window.removeEventListener("aw:routing-changed", onRoute);
+    };
+  }, [version]);
   const [planBadge, setPlanBadge] = useState(null);
   useEffect(() => {
     Promise.all([api.usage(), fetch(`${BRIDGE_HTTP}/accounts`).then((r) => r.json()).catch(() => ({}))]).then(([u, acc]) => {
@@ -171,7 +178,8 @@ export default function App() {
   const [dockHeight, setDockHeight] = useState(() => Math.max(320, Number(localStorage.getItem("dockHeight")) || 520));
   // `focus` is the name of a task document the session starts from (planner only); it always opens a new session.
   const openTerminal = (task, mode = "executor", forceNew = false, focus = "", cliOverride = "") => {
-    const chosenCli = cliOverride || localStorage.getItem("cli") || "copilot";
+    const routedCli = routing?.modes?.[mode] || "";
+    const chosenCli = cliOverride || routedCli || localStorage.getItem("cli") || "copilot";
     const existing = terms.find((t) => t.taskId === task.id && t.mode === mode && (!cliOverride || (t.cli || chosenCli) === chosenCli));
     setDockOpen(true);
     if (existing && !forceNew && !focus) return setActiveTerm(existing.id);
@@ -406,7 +414,7 @@ export default function App() {
             <NavItem collapsed={collapsed} active={route.page === "tools"} icon="tools" label="Tools" onClick={() => go("/tools")}
               tipSub={planBadge ? `${cliShort} · ${planBadge.pct}% used` : `${cliShort} active`}
               trailing={
-                <span className={`badge plan ${planBadge ? (planBadge.pct >= 90 ? "hot" : planBadge.pct >= 70 ? "warm" : "") : ""}`}
+                <span className={`badge plan ${planBadge ? (planBadge.pct >= 95 ? "hot" : planBadge.pct >= (routing?.budget_warn_pct ?? 80) ? "warm" : "") : ""}`}
                   title={planBadge ? `${planBadge.label}: ${planBadge.pct}% used` : `Active CLI: ${cliShort}`}>
                   {planBadge ? `${cliShort} · ${planBadge.pct}%` : cliShort}
                 </span>

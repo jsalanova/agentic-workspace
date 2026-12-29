@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { modeOf } from "../modes.js";
 import { BRIDGE_HTTP } from "./TerminalView.jsx";
+import { CLI_LABELS, budgetAlert, providerUsagePct } from "../budget.js";
 
 const fmt = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
 const aic = (n) => (Math.round(n * 100) / 100).toLocaleString();
@@ -186,6 +187,7 @@ export default function UsagePanel({ activeCli = "copilot", onSelectCli, onError
   const [busy, setBusy] = useState("");
   const [signedIn, setSignedIn] = useState(null);
   const [bridgeClis, setBridgeClis] = useState({});
+  const [routing, setRouting] = useState(null);
   const [job, setJob] = useState(null);
 
   const load = () => api.usage().then(setData).catch((e) => onError(e.message));
@@ -194,6 +196,7 @@ export default function UsagePanel({ activeCli = "copilot", onSelectCli, onError
   useEffect(() => {
     load();
     loadAccounts();
+    api.routing().then(setRouting).catch(() => {});
     fetch(`${BRIDGE_HTTP}/health`).then((r) => r.json()).then((h) => setBridgeClis(h?.clis || {})).catch(() => {});
   }, []);
 
@@ -277,9 +280,27 @@ export default function UsagePanel({ activeCli = "copilot", onSelectCli, onError
 
   // Put the active CLI provider first so the most relevant quota is always at the top.
   const ordered = activeCli === "copilot" ? [copilotSection, agySection] : [agySection, copilotSection];
+  const pctByCli = providerUsagePct(data, signedIn.active);
+  const alert = budgetAlert(activeCli, pctByCli, routing?.budget_warn_pct ?? 80, Object.keys(bridgeClis).length ? bridgeClis : null);
 
   return (
     <div>
+      {alert && (
+        <div className="panel budget-banner" role="alert">
+          <div className="budget-banner-text">
+            <span className={`badge ${alert.pct >= 95 ? "fail" : "warn"}`}>⚠ Budget guard · {alert.pct}% used</span>
+            <span>
+              <b>{CLI_LABELS[alert.cli] || alert.cli}</b> has reached {alert.pct}% of its quota (warn threshold: {alert.threshold}%).
+              {alert.recommended ? ` ${CLI_LABELS[alert.recommended]} has available headroom.` : ""}
+            </span>
+          </div>
+          {alert.recommended && onSelectCli && (
+            <button type="button" className="btn small primary" onClick={() => onSelectCli(alert.recommended)}>
+              Switch to {CLI_LABELS[alert.recommended]}
+            </button>
+          )}
+        </div>
+      )}
       <div className="section-toolbar">
         <div>
           <h4 style={{ margin: 0 }}>Provider quotas</h4>

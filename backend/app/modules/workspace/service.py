@@ -1,4 +1,5 @@
 """Workspace rules: one branch per (task, repo), commits tied to tasks, verification before review."""
+import json
 import logging
 import os
 import re
@@ -12,7 +13,7 @@ from app.core.config import settings
 from app.modules.docs.models import TaskDoc
 from app.modules.initiatives.models import Initiative, InitiativeSection
 from app.modules.kanban.schemas import ReviewComment
-from app.modules.kanban.models import Task, Project, ProjectStatus, Subtask, SubtaskNote, SubtaskStatus, TaskStatus
+from app.modules.kanban.models import Task, Project, ProjectStatus, Setting, Subtask, SubtaskNote, SubtaskStatus, TaskStatus
 from app.modules.kanban.service import Conflict, NotFound, task_repos
 from app.modules.knowledge.models import KnowledgeDoc
 from app.modules.repos.models import Repo
@@ -737,3 +738,49 @@ def replace_model_catalog(db: Session, cli: str, models: List[schemas.ModelOptio
         db.add(ModelOption(cli=cli, model_id=m.model_id, label=m.label, category=m.category, position=pos))
     db.commit()
     return model_catalog(db)[cli]
+
+
+# ---------- Multi-CLI Role Routing & Budget Guards ----------
+ROUTING_KEY = "role_routing"
+
+
+def get_routing(db: Session) -> schemas.RoutingConfig:
+    row = db.get(Setting, ROUTING_KEY)
+    raw = {}
+    if row and row.value:
+        try:
+            raw = json.loads(row.value)
+        except ValueError:
+            raw = {}
+    raw_modes = raw.get("modes") if isinstance(raw.get("modes"), dict) else {}
+    modes = {
+        m: (raw_modes.get(m) if raw_modes.get(m) in SYNCABLE_CLIS else None)
+        for m in schemas.AGENT_MODES
+    }
+    warn = raw.get("budget_warn_pct", 80)
+    try:
+        warn = max(50, min(99, int(warn)))
+    except (TypeError, ValueError):
+        warn = 80
+    return schemas.RoutingConfig(modes=modes, budget_warn_pct=warn)
+
+
+def put_routing(db: Session, data: schemas.RoutingConfig) -> schemas.RoutingConfig:
+    modes: Dict[str, Optional[str]] = {}
+    for m in schemas.AGENT_MODES:
+        val = data.modes.get(m)
+        if val in (None, ""):
+            modes[m] = None
+        elif val in SYNCABLE_CLIS:
+            modes[m] = val
+        else:
+            raise Conflict("Unknown CLI '{}' for mode '{}'".format(val, m))
+    for k in data.modes:
+        if k not in schemas.AGENT_MODES:
+            raise Conflict("Unknown mode '{}'".format(k))
+    clean = schemas.RoutingConfig(modes=modes, budget_warn_pct=data.budget_warn_pct)
+    row = db.get(Setting, ROUTING_KEY) or Setting(key=ROUTING_KEY)
+    row.value = json.dumps(clean.model_dump())
+    db.add(row)
+    db.commit()
+    return clean

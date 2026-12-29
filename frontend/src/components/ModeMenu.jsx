@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { api } from "../api.js";
 import { MODES } from "../modes.js";
 import { BRIDGE_HTTP } from "./TerminalView.jsx";
+import { CLI_LABELS, budgetAlert, providerUsagePct } from "../budget.js";
 
 const ALL_CLIS = [
   { id: "copilot", short: "Copilot", label: "Copilot CLI" },
@@ -14,24 +16,43 @@ export default function ModeMenu({ label, title, className = "btn small", up = f
   const btn = useRef(null);
   const [pos, setPos] = useState(null);
   const [cli, setCli] = useState(() => localStorage.getItem("cli") || "copilot");
+  const [explicitCli, setExplicitCli] = useState(false);
   const [installed, setInstalled] = useState(null);
+  const [routing, setRouting] = useState(null);
+  const [alert, setAlert] = useState(null);
 
   const refreshHealth = () => {
-    fetch(`${BRIDGE_HTTP}/health`).then((r) => r.json()).then((h) => {
-      if (!h?.clis) return;
-      setInstalled(h.clis);
-      if (!localStorage.getItem("cli") && !h.clis[cli]) {
-        const first = ALL_CLIS.find((c) => h.clis[c.id]);
-        if (first) setCli(first.id);
+    Promise.all([
+      fetch(`${BRIDGE_HTTP}/health`).then((r) => r.json()).catch(() => null),
+      api.routing().catch(() => null),
+      api.usage().catch(() => null),
+      fetch(`${BRIDGE_HTTP}/accounts`).then((r) => r.json()).catch(() => ({})),
+    ]).then(([h, r, u, acc]) => {
+      if (h?.clis) {
+        setInstalled(h.clis);
+        if (!localStorage.getItem("cli") && !h.clis[cli]) {
+          const first = ALL_CLIS.find((c) => h.clis[c.id]);
+          if (first) setCli(first.id);
+        }
       }
-    }).catch(() => {});
+      if (r) setRouting(r);
+      if (u) {
+        const curCli = localStorage.getItem("cli") || cli;
+        setAlert(budgetAlert(curCli, providerUsagePct(u, acc?.active), r?.budget_warn_pct ?? 80, h?.clis || null));
+      }
+    });
   };
 
   useEffect(() => {
     refreshHealth();
-    const onCli = (e) => { if (e.detail) setCli(e.detail); };
+    const onCli = (e) => { if (e.detail) { setCli(e.detail); setExplicitCli(false); } };
+    const onRoute = (e) => { if (e.detail) setRouting(e.detail); };
     window.addEventListener("aw:cli-changed", onCli);
-    return () => window.removeEventListener("aw:cli-changed", onCli);
+    window.addEventListener("aw:routing-changed", onRoute);
+    return () => {
+      window.removeEventListener("aw:cli-changed", onCli);
+      window.removeEventListener("aw:routing-changed", onRoute);
+    };
   }, []);
 
   useEffect(() => {
@@ -52,8 +73,10 @@ export default function ModeMenu({ label, title, className = "btn small", up = f
 
   const selectCli = (id) => {
     setCli(id);
+    setExplicitCli(true);
     localStorage.setItem("cli", id);
     window.dispatchEvent(new CustomEvent("aw:cli-changed", { detail: id }));
+    setAlert((a) => (a && a.cli !== id ? null : a));
   };
 
   // Show installed CLIs (and keep the currently selected one visible even if unavailable).
@@ -89,12 +112,33 @@ export default function ModeMenu({ label, title, className = "btn small", up = f
               })}
             </div>
           </div>
-          {MODES.filter((m) => !m.hidden).map((m) => (
-            <button key={m.id} className="mode-item" onClick={() => { setPos(null); onPick(m.id, cli); }}>
-              <span className="mode-icon">{m.icon}</span>
-              <span><b>{m.label}</b><small>{m.hint}</small></span>
-            </button>
-          ))}
+          {alert && alert.cli === cli && (
+            <div className="mode-budget-warn">
+              <span>⚠ {CLI_LABELS[alert.cli]} at {alert.pct}%</span>
+              {alert.recommended && (
+                <button type="button" className="btn small" onClick={() => selectCli(alert.recommended)}>
+                  Use {ALL_CLIS.find((c) => c.id === alert.recommended)?.short || alert.recommended}
+                </button>
+              )}
+            </div>
+          )}
+          {MODES.filter((m) => !m.hidden).map((m) => {
+            const routed = !explicitCli && routing?.modes?.[m.id];
+            const effectiveCli = routed || cli;
+            const routedShort = routed ? (ALL_CLIS.find((c) => c.id === routed)?.short || routed) : null;
+            return (
+              <button key={m.id} className="mode-item" onClick={() => { setPos(null); onPick(m.id, effectiveCli); }}>
+                <span className="mode-icon">{m.icon}</span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <b>
+                    {m.label}
+                    {routedShort && <span className="mode-route-tag">→ {routedShort}</span>}
+                  </b>
+                  <small>{m.hint}</small>
+                </span>
+              </button>
+            );
+          })}
         </div>, document.body)}
     </>
   );

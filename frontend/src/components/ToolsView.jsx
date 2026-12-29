@@ -29,8 +29,8 @@ export default function ToolsView({ version, onError }) {
   };
 
   const load = () => {
-    Promise.all([api.skills(), api.guides()])
-      .then(([s, g]) => setCounts({ skills: s.length, guides: g.filter((x) => !x.project_id).length }))
+    Promise.all([api.skills(), api.guides(), api.templates()])
+      .then(([s, g, t]) => setCounts({ skills: s.length, guides: g.filter((x) => !x.project_id).length, templates: t.length }))
       .catch((e) => onError(e.message));
   };
   useEffect(() => { load(); }, [version]);
@@ -100,10 +100,10 @@ export default function ToolsView({ version, onError }) {
             <section className="panel backup-card">
               <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
                 <h4 style={{ margin: 0 }}>Export library</h4>
-                <span className="badge">{counts ? `${counts.skills} skills · ${counts.guides} global guides` : "…"}</span>
+                <span className="badge">{counts ? `${counts.skills} skills · ${counts.guides} guides · ${counts.templates} templates` : "…"}</span>
               </div>
               <p className="muted">
-                Skills and global knowledge guides live only in SQLite. Export a portable <code>.zip</code> snapshot to keep in Drive or iCloud.
+                Skills, global knowledge guides, and templates live only in SQLite. Export a portable <code>.zip</code> snapshot to keep in Drive or iCloud.
                 Repos, projects, tasks, and project-scoped guides are not included.
               </p>
               <div className="backup-actions">
@@ -144,6 +144,7 @@ export default function ToolsView({ version, onError }) {
                 <div className="backup-report">
                   <div><b>Skills:</b> {summary(report.skills)}</div>
                   <div><b>Guides:</b> {summary(report.guides)}</div>
+                  {report.templates && <div><b>Templates:</b> {summary(report.templates)}</div>}
                   {report.reindexing_guides > 0 && (
                     <div className="muted">Reindexing {report.reindexing_guides} guides in the background…</div>
                   )}
