@@ -4,11 +4,14 @@ import Markdown from "./Markdown.jsx";
 import MarkdownEditor from "./MarkdownEditor.jsx";
 import { dialog } from "./Dialog.jsx";
 
+const DOC_ORDER = ["proposal", "spec", "design"];
+
 // Task documents (research, proposal, spec, design...) written by agents or humans.
 export default function DocsView({ task, initialDoc, projectId, version, onOpenTask, onPlan, onError }) {
   const taskId = task.id;
   const [docs, setDocs] = useState([]);
   const [current, setCurrent] = useState(null); // { name, content, saved, isNew, editing }
+  const [saving, setSaving] = useState(false);
 
   const loadList = () => api.docs(taskId).then(setDocs).catch((e) => onError(e.message));
   useEffect(() => { loadList(); }, [taskId, version]);
@@ -20,36 +23,68 @@ export default function DocsView({ task, initialDoc, projectId, version, onOpenT
       c && c.name === d.name && c.content === c.saved ? { ...c, content: d.content, saved: d.content } : c)).catch(() => {});
   }, [version]);
 
-  const open = async (name) => {
-    try { onError(""); const d = await api.doc(taskId, name); setCurrent({ name, content: d.content, saved: d.content, editing: false }); }
-    catch (e) { onError(e.message); }
+  const confirmLeaveDirty = async () => {
+    if (!current || current.content === current.saved) return true;
+    return dialog.confirm(`Discard unsaved changes to "${current.name}"?`, { danger: true, confirmText: "Discard" });
   };
 
-  const DOC_ORDER = ["proposal", "spec", "design"];
+  const open = async (name) => {
+    if (current && current.name === name && !current.isNew) return;
+    if (!(await confirmLeaveDirty())) return;
+    try {
+      onError("");
+      const d = await api.doc(taskId, name);
+      setCurrent({ name, content: d.content, saved: d.content, editing: false });
+    } catch (e) {
+      onError(e.message);
+    }
+  };
+
   const sorted = [...docs].sort((a, b) => (DOC_ORDER.indexOf(a.name) + 1 || 99) - (DOC_ORDER.indexOf(b.name) + 1 || 99));
+  const missingStandard = DOC_ORDER.filter((n) => !docs.some((d) => d.name === n) && current?.name !== n);
+
   useEffect(() => {
     if (!current && sorted.length) open((sorted.find((d) => d.name === initialDoc) || sorted[0]).name);
   }, [docs]);
 
-  const create = async () => {
-    const name = await dialog.prompt("Document name (lowercase letters, digits, - or _):", "research-", { title: "New document", confirmText: "Create" });
-    if (!name || !name.trim()) return;
-    setCurrent({ name: name.trim(), content: "", saved: "", isNew: true, editing: true });
+  const startNewDoc = async (presetName) => {
+    if (!(await confirmLeaveDirty())) return;
+    let name = presetName;
+    if (!name) {
+      const entered = await dialog.prompt("Document name (lowercase letters, digits, - or _):", "research-", {
+        title: "New document",
+        confirmText: "Create",
+      });
+      if (!entered || !entered.trim()) return;
+      name = entered.trim();
+    }
+    setCurrent({ name, content: `# ${name.charAt(0).toUpperCase() + name.slice(1)}\n\n`, saved: "", isNew: true, editing: true });
   };
 
   const save = async () => {
+    if (!current || saving || !current.content.trim()) return;
+    setSaving(true);
     try {
       onError("");
       await api.writeDoc(taskId, current.name, current.content);
-      setCurrent({ ...current, saved: current.content, isNew: false });
+      setCurrent((c) => c && { ...c, saved: c.content, isNew: false });
       loadList();
-    } catch (e) { onError(e.message); }
+    } catch (e) {
+      onError(e.message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const remove = async () => {
     if (!(await dialog.confirm(`Delete "${current.name}"?`, { danger: true, confirmText: "Delete" }))) return;
-    try { if (!current.isNew) await api.deleteDoc(taskId, current.name); setCurrent(null); loadList(); }
-    catch (e) { onError(e.message); }
+    try {
+      if (!current.isNew) await api.deleteDoc(taskId, current.name);
+      setCurrent(null);
+      loadList();
+    } catch (e) {
+      onError(e.message);
+    }
   };
 
   const [newTask, setNewTask] = useState(null); // { title, busy }
@@ -57,7 +92,7 @@ export default function DocsView({ task, initialDoc, projectId, version, onOpenT
     const heading = (current.content.match(/^#\s+(.+)$/m) || [])[1];
     setNewTask({ title: (heading || current.name).trim().slice(0, 300), busy: false });
   };
-  // Creates a task in the same project and repos, and copies the document into it so the planner can start from it.
+
   const createTask = async (e) => {
     e.preventDefault();
     setNewTask((n) => ({ ...n, busy: true }));
@@ -71,67 +106,152 @@ export default function DocsView({ task, initialDoc, projectId, version, onOpenT
       await api.writeDoc(created.id, current.name, current.content);
       setNewTask(null);
       onOpenTask(created.id);
-    } catch (err) { onError(err.message); setNewTask((n) => n && { ...n, busy: false }); }
+    } catch (err) {
+      onError(err.message);
+      setNewTask((n) => n && { ...n, busy: false });
+    }
   };
 
-  const dirty = current && current.content !== current.saved;
+  const dirty = Boolean(current && current.content !== current.saved);
+  const tokens = current ? Math.round(current.content.length / 4) : 0;
 
   return (
     <div className="page wide docs-layout">
-      <aside className="docs-list">
-        <button className="btn small primary" onClick={create}>+ New document</button>
-        {sorted.map((d) => (
-          <button key={d.name} className={`doc-item ${current && current.name === d.name ? "on" : ""}`}
-            title={`${d.size} B · ${d.updated_by}`} onClick={() => open(d.name)}>
-            <span>{d.name}</span><span className="muted">{d.updated_by}</span>
-          </button>
-        ))}
-        {current && current.isNew && <span className="doc-item on"><span>{current.name}</span><span className="muted">new</span></span>}
-        {docs.length === 0 && !current && <span className="muted">No documents yet. Agents write them with <code>aw doc</code>.</span>}
+      <aside className="docs-rail panel">
+        <div className="docs-rail-head">
+          <span className="tpl-side-label" style={{ margin: 0 }}>Documents</span>
+          <button type="button" className="btn small primary" onClick={() => startNewDoc()}>+ New</button>
+        </div>
+
+        <div className="docs-rail-list">
+          {sorted.map((d) => (
+            <button key={d.name} type="button"
+              className={`doc-item ${current && current.name === d.name ? "on" : ""}`}
+              title={`${d.size} B · updated by ${d.updated_by}`}
+              onClick={() => open(d.name)}>
+              <span className="doc-item-name">{d.name}</span>
+              <span className="doc-item-meta muted">{d.updated_by}</span>
+            </button>
+          ))}
+          {current && current.isNew && (
+            <div className="doc-item on draft">
+              <span className="doc-item-name">{current.name}</span>
+              <span className="doc-item-meta muted">draft</span>
+            </div>
+          )}
+          {docs.length === 0 && !current && (
+            <p className="muted" style={{ fontSize: 12.5, margin: "4px 2px", lineHeight: 1.5 }}>
+              Agents write documents with <code>aw doc</code>, or create one below.
+            </p>
+          )}
+        </div>
+
+        {missingStandard.length > 0 && (
+          <div className="docs-presets">
+            <span className="tpl-side-label">Quick start</span>
+            <div className="docs-preset-row">
+              {missingStandard.map((name) => (
+                <button key={name} type="button" className="todo-qchip" onClick={() => startNewDoc(name)}>
+                  + {name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </aside>
-      <section className="docs-main">
+
+      <section
+        className="docs-workspace"
+        onKeyDown={(e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && current?.editing) {
+            e.preventDefault();
+            save();
+          }
+        }}
+      >
         {current ? (
-          <>
-            <div className="row" style={{ justifyContent: "space-between" }}>
-              <h4 style={{ margin: 0 }}>{current.name}{dirty ? " •" : ""}</h4>
-              <div className="seg">
-                <button className={current.editing ? "" : "on"} onClick={() => setCurrent({ ...current, editing: false })}>Read</button>
-                <button className={current.editing ? "on" : ""} onClick={() => setCurrent({ ...current, editing: true })}>Edit</button>
+          <div className="panel docs-sheet">
+            <div className="docs-sheet-head">
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <h3 className="docs-sheet-title">{current.name}</h3>
+                {dirty && <span className="ctx-status dirty">Unsaved</span>}
+                <span className="muted mono" style={{ fontSize: 12 }}>~{tokens.toLocaleString()} tok</span>
+              </div>
+              <div className="row" style={{ gap: 8 }}>
+                <div className="seg" role="tablist">
+                  <button type="button" role="tab" aria-selected={!current.editing} className={current.editing ? "" : "on"}
+                    onClick={() => setCurrent({ ...current, editing: false })}>Read</button>
+                  <button type="button" role="tab" aria-selected={current.editing} className={current.editing ? "on" : ""}
+                    onClick={() => setCurrent({ ...current, editing: true })}>Edit</button>
+                </div>
+                {current.editing && (
+                  <button type="button" className="btn small primary" onClick={save}
+                    disabled={!dirty || !current.content.trim() || saving}>
+                    {saving ? "Saving…" : "Save"}
+                  </button>
+                )}
               </div>
             </div>
-            <div style={{ marginTop: 10 }}>
+
+            <div className="docs-sheet-body">
               {current.editing ? (
-                <MarkdownEditor value={current.content} minHeight={Math.max(380, window.innerHeight - 380)}
+                <MarkdownEditor value={current.content} minHeight={Math.max(380, window.innerHeight - 400)}
                   onChange={(e) => setCurrent({ ...current, content: e.target.value })} />
               ) : (
-                <div className="panel doc-read">
-                  {current.content.trim() ? <Markdown>{current.content}</Markdown> : <span className="muted">Empty document.</span>}
+                <div className="doc-read">
+                  <div className="guide-prose sk-prose">
+                    {current.content.trim() ? <Markdown>{current.content}</Markdown> : <span className="muted">Empty document.</span>}
+                  </div>
                 </div>
               )}
             </div>
-            <div className="row" style={{ marginTop: 10 }}>
-              {current.editing && <button className="btn primary" onClick={save} disabled={!dirty || !current.content.trim()}>Save</button>}
-              <button className="btn" onClick={() => onPlan(current.name)} disabled={dirty || current.isNew || !current.content.trim()}
-                title="Opens a Planner terminal in this task that starts from this document (save your changes first)">🧭 Plan subtasks from this document</button>
-              <button className="btn" onClick={startTask} disabled={dirty || current.isNew || !current.content.trim()}
-                title="Creates a task with this document as its starting point (save your changes first)">↗ Create task from this document</button>
-              <button className="btn danger" style={{ marginLeft: "auto" }} onClick={remove}>Delete</button>
+
+            <div className="docs-sheet-foot">
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <button type="button" className="btn small" onClick={() => onPlan(current.name)}
+                  disabled={dirty || current.isNew || !current.content.trim()}
+                  title="Opens a Planner terminal in this task starting from this document">
+                  Plan subtasks
+                </button>
+                <button type="button" className="btn small" onClick={startTask}
+                  disabled={dirty || current.isNew || !current.content.trim()}
+                  title="Creates a new task seeded with this document">
+                  ↗ Create task from doc
+                </button>
+              </div>
+              <button type="button" className="btn small danger" onClick={remove}>Delete</button>
             </div>
-          </>
-        ) : <div className="empty">Select or create a document.</div>}
+          </div>
+        ) : (
+          <div className="panel task-empty">
+            <div className="task-empty-icon" aria-hidden="true">📄</div>
+            <h3>No documents yet</h3>
+            <p className="muted">
+              Capture the task&apos;s <code>proposal</code>, <code>spec</code>, or <code>design</code> here. Agents read and update them via <code>aw doc</code>.
+            </p>
+            <div className="row" style={{ gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+              <button type="button" className="btn small primary" onClick={() => startNewDoc("proposal")}>+ Create proposal</button>
+              <button type="button" className="btn small" onClick={() => startNewDoc()}>+ Custom document</button>
+            </div>
+          </div>
+        )}
       </section>
-    {newTask && (
+
+      {newTask && (
         <div className="modal-bg" onClick={() => !newTask.busy && setNewTask(null)}>
           <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={createTask}>
-            <h2>Create task from "{current.name}"</h2>
-            <p className="muted">It is created in this project, with the same repos, and the document is copied to the new task. Then open a Planner to break it down.</p>
-            <label className="field">Task title
+            <h2>Create task from &ldquo;{current.name}&rdquo;</h2>
+            <p className="muted">Created in this project with the same repositories, copying this document as the starting point.</p>
+            <label className="field">
+              <span>Task title</span>
               <input className="input" autoFocus required value={newTask.title}
                 onChange={(e) => setNewTask({ ...newTask, title: e.target.value })} />
             </label>
-            <div className="row">
-              <button className="btn primary" disabled={newTask.busy || !newTask.title.trim()}>{newTask.busy ? "Creating…" : "Create task"}</button>
+            <div className="row" style={{ justifyContent: "flex-end" }}>
               <button type="button" className="btn" disabled={newTask.busy} onClick={() => setNewTask(null)}>Cancel</button>
+              <button className="btn primary" disabled={newTask.busy || !newTask.title.trim()}>
+                {newTask.busy ? "Creating…" : "Create task"}
+              </button>
             </div>
           </form>
         </div>

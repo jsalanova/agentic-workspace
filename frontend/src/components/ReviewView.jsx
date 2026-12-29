@@ -5,13 +5,23 @@ import { QualityGates } from "./QualityGates.jsx";
 
 function Check({ repo }) {
   const run = repo.check;
-  if (!run) return <div className="meta">{repo.name} · No verification recorded</div>;
+  if (!run) {
+    return (
+      <div className="review-verif-row">
+        <span className="review-verif-name">{repo.name}</span>
+        <span className="badge">not recorded</span>
+      </div>
+    );
+  }
   return (
     <details className="review-check">
       <summary>
         <span className={`badge ${run.exit_code ? "fail" : "ok"}`}>{run.exit_code ? `Failed (${run.exit_code})` : "Passed"}</span>
-        {" "}{repo.name} · {new Date(`${run.created_at}Z`).toLocaleString()} · {run.duration_ms} ms
-        {run.subtask_id && ` · Subtask #${run.subtask_id}`}
+        <strong>{repo.name}</strong>
+        <span className="muted">
+          {new Date(`${run.created_at}Z`).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })} · {run.duration_ms} ms
+          {run.subtask_id && ` · #${run.subtask_id}`}
+        </span>
       </summary>
       <pre className="combined">{run.command}{"\n"}{run.output}</pre>
     </details>
@@ -20,7 +30,21 @@ function Check({ repo }) {
 
 function Findings({ report, files, onView, onDecide, busy }) {
   const [showHandled, setShowHandled] = useState(false);
-  if (!report) return <p className="meta">No AI report yet. Run AI Review to open a Reviewer session.</p>;
+  if (!report) {
+    return (
+      <section className="panel review-ai-empty">
+        <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+          <div>
+            <strong>AI Review</strong>
+            <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+              No AI report published yet. Once changes exist on a task branch, run AI Review to launch a Reviewer session.
+            </div>
+          </div>
+          <span className="badge">no report</span>
+        </div>
+      </section>
+    );
+  }
   const open = report.findings.filter((f) => f.state === "open");
   return (
     <section className="panel ai-report">
@@ -30,14 +54,17 @@ function Findings({ report, files, onView, onDecide, busy }) {
           const count = open.filter((f) => f.severity === level).length;
           return count > 0 && <span key={level} className={`badge prio-${level}`}>{count} {level}</span>;
         })}
-        {open.length !== report.findings.length && <button className="btn small" onClick={() => setShowHandled(!showHandled)}>
-          {showHandled ? "Hide handled" : `Show handled (${report.findings.length - open.length})`}
-        </button>}
+        {open.length !== report.findings.length && (
+          <button type="button" className="btn small" onClick={() => setShowHandled(!showHandled)}>
+            {showHandled ? "Hide handled" : `Show handled (${report.findings.length - open.length})`}
+          </button>
+        )}
       </div>
-      <div className="meta">Last report · {new Date(`${report.created_at}Z`).toLocaleString()}
+      <div className="meta">
+        Last report · {new Date(`${report.created_at}Z`).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })}
         {report.partial && <span className="badge warn">Partial diff</span>}
       </div>
-      {!report.findings.length && <p>No findings reported for the reviewed changes.</p>}
+      {!report.findings.length && <p className="muted" style={{ margin: "8px 0 0" }}>No findings reported for the reviewed changes.</p>}
       {report.findings.map((item, index) => {
         if (!showHandled && item.state !== "open") return null;
         const a = item.anchor;
@@ -46,18 +73,22 @@ function Findings({ report, files, onView, onDecide, busy }) {
           <article key={index}>
             <div className="meta">
               <span className={`badge prio-${item.severity}`}>{item.severity}</span>
-              {item.repo}/{a.path}:{a.line} ({a.side})
+              <span className="mono">{item.repo}/{a.path}:{a.line} ({a.side})</span>
               {!file && <span className="badge warn">Diff changed or unavailable</span>}
             </div>
             <strong>{item.title}</strong>
             <p>{item.detail}</p>
             <p><b>Acceptance criterion:</b> {item.criterion}</p>
             <div className="agent-actions">
-              {file && item.state === "open" && <button className="btn" onClick={() => onView(file, index)}>View code</button>}
-              {item.state === "open" ? <>
-                <button className="btn primary" disabled={busy || !file} onClick={() => onDecide(index, "create")}>Create subtask</button>
-                <button className="btn" disabled={busy} onClick={() => onDecide(index, "dismiss")}>Dismiss</button>
-              </> : <span className="badge">{item.state === "created" ? `Subtask #${item.subtask_id}` : "Dismissed"}</span>}
+              {file && item.state === "open" && <button type="button" className="btn small" onClick={() => onView(file, index)}>View code</button>}
+              {item.state === "open" ? (
+                <>
+                  <button type="button" className="btn small primary" disabled={busy || !file} onClick={() => onDecide(index, "create")}>Create subtask</button>
+                  <button type="button" className="btn small" disabled={busy} onClick={() => onDecide(index, "dismiss")}>Dismiss</button>
+                </>
+              ) : (
+                <span className="badge">{item.state === "created" ? `Subtask #${item.subtask_id}` : "Dismissed"}</span>
+              )}
             </div>
           </article>
         );
@@ -85,7 +116,10 @@ function FileDiff({ file, notes, report, onComment }) {
   });
   return (
     <section className="review-patch">
-      <header><strong>{file.path}</strong><span className="meta">{file.name} · {file.branch} ← {file.base}</span></header>
+      <header>
+        <strong className="mono">{file.path}</strong>
+        <span className="meta">{file.name} · {file.branch} ← {file.base}</span>
+      </header>
       <div className="review-code">
         {file.rows.map((row, i) => {
           const side = row.new == null ? "old" : "new";
@@ -96,7 +130,7 @@ function FileDiff({ file, notes, report, onComment }) {
               <div className={`review-line ${kind}`}>
                 <span>{row.old}</span><span>{row.new}</span>
                 {line && onComment
-                  ? <button aria-label={`Comment on ${side} line ${line}`} title="Add line comment"
+                  ? <button type="button" aria-label={`Comment on ${side} line ${line}`} title="Add line comment"
                       onClick={() => onComment({ repo_id: file.repo_id, path: file.path, revision: file.revision, side, line })}>+</button>
                   : <span />}
                 <code>{row.text}</code>
@@ -231,71 +265,134 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
 
   return (
     <div className="page wide review">
-      <div className="review-bar">
-        <h2>Code review</h2>
-        <button className="btn primary" disabled={busy || !files.length} onClick={startReview}>Run AI Review</button>
-        <button className="btn" disabled={busy} onClick={() => { onError(""); setRefresh((n) => n + 1); }}>Refresh diff & checks</button>
+      <div className="task-tab-head">
+        <div>
+          <h3>Code review</h3>
+          <p className="muted">Quality gates, AI review findings, subtask approval and line-by-line diff inspection.</p>
+        </div>
+        <div className="row" style={{ gap: 8 }}>
+          <button type="button" className="btn small" disabled={busy} onClick={() => { onError(""); setRefresh((n) => n + 1); }}>
+            ↻ Refresh
+          </button>
+          <button type="button" className="btn small primary" disabled={busy || !files.length} onClick={startReview}
+            title={!files.length ? "Requires file changes on a task branch" : "Launch Reviewer agent session"}>
+            Run AI Review
+          </button>
+        </div>
       </div>
-      {quality === null && <p role="status">Loading changes and checks…</p>}
-      <QualityGates quality={quality} />
+
+      {quality === null && <span className="skeleton" style={{ height: 140, marginBottom: 14 }} />}
+
+      <div className="review-top-grid">
+        <QualityGates quality={quality} />
+
+        <div className="review-side-stack">
+          <section className="panel review-card">
+            <div className="details-subhead">
+              <h4>Subtask decision</h4>
+              {subtask && <span className={`badge status-${subtask.status}`}>{subtask.status.replace("_", " ")}</span>}
+            </div>
+            <div className="review-subtask-bar">
+              <select className="input" aria-label="Review subtask" value={id || ""} disabled={busy || !!draft || subtasks.length === 0}
+                onChange={(e) => { onSelect(Number(e.target.value)); setResult(""); }}>
+                {!id && <option value="">{subtasks.length === 0 ? "No subtasks yet" : "Select a subtask"}</option>}
+                {subtasks.map((s) => <option key={s.id} value={s.id}>#{s.id} · {s.title} · {s.status.replace("_", " ")}</option>)}
+              </select>
+              {pending && (
+                <div className="row" style={{ gap: 6, flex: "none" }}>
+                  <button type="button" className="btn small" disabled={busy || !!draft} onClick={() => setDraft({ subtaskId: id, content: "" })}>Request changes</button>
+                  <button type="button" className="btn small good" disabled={busy || !!draft || !quality || quality.blockers.length > 0} onClick={decide}>Approve</button>
+                </div>
+              )}
+            </div>
+            {subtask?.acceptance_criteria.length > 0 && (
+              <details className="review-details">
+                <summary>Acceptance criteria ({subtask.acceptance_criteria.length})</summary>
+                <ul>{subtask.acceptance_criteria.map((c, i) => <li key={i}>{c}</li>)}</ul>
+              </details>
+            )}
+            {notes.length > 0 && (
+              <details className="review-details">
+                <summary>Line comments on #{id} ({notes.length})</summary>
+                {notes.map((n) => <div className="review-comment" key={n.id}>{n.content}</div>)}
+              </details>
+            )}
+            {result && <div className="ctx-status saved" role="status" style={{ marginTop: 8 }}>{result}</div>}
+          </section>
+
+          <section className="panel review-card">
+            <div className="details-subhead">
+              <h4>Last verification</h4>
+              <span className="muted" style={{ fontSize: 11.5 }}>Recorded runs</span>
+            </div>
+            <div className="review-verif-list">
+              {repos?.map((repo) => <Check key={repo.repo_id} repo={repo} />)}
+            </div>
+          </section>
+        </div>
+      </div>
+
       <Findings key={report?.report_id} report={report} files={files} busy={busy}
         onView={(f, index) => { setFileKey(f.key); setJump(index); }} onDecide={decideFinding} />
-      <div className="panel">
-        <div className="review-bar">
-          <select className="input" aria-label="Review subtask" value={id || ""} disabled={busy || !!draft}
-            onChange={(e) => { onSelect(Number(e.target.value)); setResult(""); }}>
-            {!id && <option value="">Select a subtask</option>}
-            {subtasks.map((s) => <option key={s.id} value={s.id}>#{s.id} · {s.title} · {s.status.replace("_", " ")}</option>)}
-          </select>
-          {pending && <>
-            <button className="btn" disabled={busy || !!draft} onClick={() => setDraft({ subtaskId: id, content: "" })}>Request changes</button>
-            <button className="btn good" disabled={busy || !!draft || !quality || quality.blockers.length > 0} onClick={decide}>Approve</button>
-          </>}
-        </div>
-        {subtask?.acceptance_criteria.length > 0 && <details>
-          <summary>Acceptance criteria ({subtask.acceptance_criteria.length})</summary>
-          <ul>{subtask.acceptance_criteria.map((c, i) => <li key={i}>{c}</li>)}</ul>
-        </details>}
-        {notes.length > 0 && <details>
-          <summary>All line comments on #{id} ({notes.length}), including earlier diffs</summary>
-          {notes.map((n) => <div className="review-comment" key={n.id}>{n.content}</div>)}
-        </details>}
-        {result && <div role="status">{result}</div>}
-      </div>
-      <div className="panel">
-        <strong>Last verification by repository</strong>
-        <p className="meta">Recorded runs may predate these changes.</p>
-        {repos?.map((repo) => <Check key={repo.repo_id} repo={repo} />)}
-      </div>
-      {repos?.map((repo) => <div key={repo.repo_id} className="review-scope">
-        <b>{repo.name}</b> · {repo.error ? <span role="alert">{repo.error}</span> : !repo.branch ? "No task branch" :
-          repo.working ? "Commits and local changes" : "Commits only · another branch is checked out"}
-        {repo.truncated && <span role="alert"> · Partial diff: not all changes are shown</span>}
-      </div>)}
-      {repos && !files.length && <p>No file changes to display.</p>}
-      {file && <div className="review-layout">
-        <nav aria-label="Changed files">
-          {files.map((f) => <button key={f.key} className={`btn ${file.key === f.key ? "active" : ""}`} onClick={() => setFileKey(f.key)}>
-            <small>{f.name}</small>{f.path}
-          </button>)}
-        </nav>
-        <FileDiff key={file.key} file={file} notes={notes} report={report}
-          onComment={id && !busy ? (anchor) => setDraft({ subtaskId: id, anchor, content: "" }) : null} />
-      </div>}
-      {draft && <div className="modal-bg">
-        <form className="modal" onSubmit={submit}>
-          <h2>{draft.anchor ? "Line comment" : "Request changes"} · #{draft.subtaskId}</h2>
-          <p>{draft.anchor ? `${draft.anchor.path}:${draft.anchor.line} (${draft.anchor.side})` :
-            "Return this subtask to To do with feedback for the Executor. No agent will start automatically."}</p>
-          {draft.error && <p role="alert">{draft.error}</p>}
-          <textarea autoFocus required maxLength={5000} className="input" aria-label="Review feedback" value={draft.content}
-            onChange={(e) => setDraft({ ...draft, content: e.target.value })} />
-          <div className="row">
-            <button type="button" className="btn" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>
-            <button className="btn primary" disabled={busy || !draft.content.trim()}>{draft.anchor ? "Save comment" : "Request changes"}</button>
+
+      <section className="review-diff-section">
+        <div className="review-scope-bar">
+          <div className="todo-sec-head" style={{ margin: 0 }}>
+            <h4>Changed files</h4>
+            <span className="kb-topic-n muted">{files.length}</span>
           </div>
-        </form>
-      </div>}
+          <div className="review-scope-pills">
+            {repos?.map((repo) => (
+              <span key={repo.repo_id} className="badge">
+                <b>{repo.name}</b> · {repo.error ? repo.error : !repo.branch ? "no task branch" :
+                  repo.working ? "commits + working tree" : "commits only"}
+                {repo.truncated ? " · partial" : ""}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {repos && !files.length && (
+          <div className="panel git-history-empty muted">
+            No file changes to display. Create a task branch in <b>Git</b> and make changes to review them here.
+          </div>
+        )}
+
+        {file && (
+          <div className="review-layout">
+            <nav aria-label="Changed files">
+              {files.map((f) => (
+                <button key={f.key} type="button" className={`btn ${file.key === f.key ? "active" : ""}`} onClick={() => setFileKey(f.key)}>
+                  <small>{f.name}</small>{f.path}
+                </button>
+              ))}
+            </nav>
+            <FileDiff key={file.key} file={file} notes={notes} report={report}
+              onComment={id && !busy ? (anchor) => setDraft({ subtaskId: id, anchor, content: "" }) : null} />
+          </div>
+        )}
+      </section>
+
+      {draft && (
+        <div className="modal-bg" onClick={() => !busy && setDraft(null)}>
+          <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+            <h2>{draft.anchor ? "Line comment" : "Request changes"} · #{draft.subtaskId}</h2>
+            <p className="muted">
+              {draft.anchor ? `${draft.anchor.path}:${draft.anchor.line} (${draft.anchor.side})` :
+                "Return this subtask to To do with feedback for the Executor. No agent will start automatically."}
+            </p>
+            {draft.error && <p role="alert" style={{ color: "var(--love)" }}>{draft.error}</p>}
+            <textarea autoFocus required maxLength={5000} className="input" rows={4} aria-label="Review feedback" value={draft.content}
+              onChange={(e) => setDraft({ ...draft, content: e.target.value })} />
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <button type="button" className="btn" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>
+              <button type="submit" className="btn primary" disabled={busy || !draft.content.trim()}>
+                {draft.anchor ? "Save comment" : "Request changes"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

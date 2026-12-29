@@ -313,53 +313,76 @@ export default function App() {
     content = <div className="empty">Select or create a project to get started.</div>;
   }
 
+  const projColor = (id) => ["var(--iris)", "var(--foam)", "var(--rose)", "var(--gold)", "var(--love)", "var(--pine)"][id % 6];
+  const cliShort = { copilot: "copilot", agy: "agy", claude: "claude", shell: "shell" }[activeCli] || activeCli;
+
   return (
     <MotionConfig reducedMotion="user">
     <DialogHost />
     <div className="app" style={{ "--sb": collapsed ? "64px" : "260px" }}>
       <aside ref={sideRef} className={`sidebar ${collapsed ? "collapsed" : ""}`}>
         <div className="brand">
-          {!collapsed && <span className="brand-name" style={{ cursor: "pointer" }} onClick={() => go("/")}>Agentic Workspace</span>}
+          <button type="button" className="brand-home" onClick={() => go("/")} title="Agentic Workspace" data-tip={collapsed ? "Agentic Workspace" : undefined}>
+            <span className="brand-mark" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                <path d="M8 1.5L14 5v6l-6 3.5L2 11V5l6-3.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+                <circle cx="8" cy="8" r="2.2" fill="currentColor" />
+              </svg>
+            </span>
+            {!collapsed && <span className="brand-name">Agentic Workspace</span>}
+          </button>
           <div className="brand-actions">
             <span ref={toggleRef}>
               <Classic toggled={theme === "main"} toggle={() => toggleTheme(toggleRef.current)} duration={650}
                 className="theme-btn" title="Toggle theme" placeholder="" />
             </span>
-            <button className="icon-btn" onClick={toggleSidebar} aria-expanded={!collapsed} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            <button type="button" className="icon-btn" onClick={toggleSidebar} aria-expanded={!collapsed} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
               data-tip={collapsed ? "Expand sidebar" : undefined} title={collapsed ? undefined : "Collapse sidebar"}>
               <Icon name={collapsed ? "expand" : "collapse"} />
             </button>
           </div>
         </div>
+
         <CommandPalette collapsed={collapsed} onOpen={(path) => {
           if (window.location.hash === `#${path}`) setRoute((r) => ({ ...r, reopen: (r.reopen || 0) + 1 }));
           go(path);
         }} onCreate={createProject} onTheme={() => toggleTheme(toggleRef.current)} />
-        <NavItem collapsed={collapsed} active={route.page === "home"} icon="home" label="Home" onClick={() => go("/")} />
-        <NavItem collapsed={collapsed} active={route.page === "inbox"} icon="inbox" label="Inbox" onClick={() => go("/inbox")}
-          tipSub={`${center.pendingCount} pending`} trailing={center.pendingCount > 0 && <span className="badge plan warm">{center.pendingCount}</span>} />
-        <NavItem collapsed={collapsed} active={route.page === "agents"} icon="agents" label="Agents" onClick={() => go("/agents")}
-          tipSub={`${center.activeCount} active`} trailing={center.activeCount > 0 && <span className="badge">{center.activeCount}</span>} />
-        <NavItem collapsed={collapsed} active={route.page === "initiatives"} icon="initiatives" label="Initiatives" onClick={() => go("/initiatives")} />
+
+        <nav className="nav-group" aria-label="Workspace">
+          <NavItem collapsed={collapsed} active={route.page === "home"} icon="home" label="Home" onClick={() => go("/")} />
+          <NavItem collapsed={collapsed} active={route.page === "inbox"} icon="inbox" label="Inbox" onClick={() => go("/inbox")}
+            tipSub={`${center.pendingCount} pending`} trailing={center.pendingCount > 0 && <span className="badge plan warm">{center.pendingCount}</span>} />
+          <NavItem collapsed={collapsed} active={route.page === "agents"} icon="agents" label="Agents" onClick={() => go("/agents")}
+            tipSub={`${center.activeCount} active`} trailing={center.activeCount > 0 && <span className="badge">{center.activeCount}</span>} />
+          <NavItem collapsed={collapsed} active={route.page === "initiatives"} icon="initiatives" label="Initiatives" onClick={() => go("/initiatives")} />
+          <NavItem collapsed={collapsed} active={route.page === "todo"} icon="todo" label="Todo" onClick={() => go("/todo")} tipSub={overdueCount > 0 ? `${overdueCount} overdue` : ""}
+            trailing={overdueCount > 0 && <span className="badge plan hot" title="Overdue reminders">{overdueCount}</span>} />
+        </nav>
+
+        <div className="nav-divider" />
+
         <div className="nav-section">
           {!collapsed && <span>Projects</span>}
-          <button className="icon-btn" aria-label="New project" onClick={createProject} title={collapsed ? undefined : "New project"} data-tip={collapsed ? "New project" : undefined}><Icon name="plus" size={16} /></button>
+          <button type="button" className="icon-btn nav-add-btn" aria-label="New project" onClick={createProject} title={collapsed ? undefined : "New project"} data-tip={collapsed ? "New project" : undefined}><Icon name="plus" size={15} /></button>
         </div>
         <div className="project-list">
           <AnimatePresence initial={false}>
             {[...projects].sort((x, y) => (x.status === "ARCHIVED") - (y.status === "ARCHIVED")).map((p) => (
-              <motion.button key={p.id} aria-label={p.name} aria-current={p.id === route.projectId ? "location" : undefined} title={collapsed ? undefined : `${p.name} · ${p.repo.name}`}
+              <motion.button key={p.id} type="button" aria-label={p.name} aria-current={p.id === route.projectId ? "location" : undefined} title={collapsed ? undefined : `${p.name} · ${p.repo.name}`}
                 data-tip={collapsed ? p.name : undefined}
                 data-tip-sub={collapsed ? `${p.repo.name}${running[p.id] > 0 ? ` · ${running[p.id]} agent(s) running` : ""}` : undefined}
                 className={`project-item ${p.id === route.projectId ? "active" : ""} ${p.status === "ARCHIVED" ? "archived" : ""}`}
                 layout initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }}
-                whileHover={{ x: collapsed ? 0 : 3 }} whileTap={{ scale: 0.98 }}
+                whileTap={{ scale: 0.98 }}
                 onClick={() => go(`/project/${p.id}`)}>
                 {collapsed ? (
-                  <span className="avatar">{p.name.charAt(0).toUpperCase()}{running[p.id] > 0 && <span className="live-dot on avatar-dot" />}</span>
+                  <span className="avatar" style={{ "--pc": projColor(p.id) }}>{p.name.charAt(0).toUpperCase()}{running[p.id] > 0 && <span className="live-dot on avatar-dot" />}</span>
                 ) : (
                   <>
-                    <span className="project-name">{p.name}</span>
+                    <span className="project-item-left">
+                      <span className="project-dot" style={{ background: projColor(p.id) }} aria-hidden="true" />
+                      <span className="project-name">{p.name}</span>
+                    </span>
                     {running[p.id] > 0 ? <span className="live-dot on" title={`${running[p.id]} agent(s) running`} /> : null}
                   </>
                 )}
@@ -367,18 +390,28 @@ export default function App() {
             ))}
           </AnimatePresence>
         </div>
+
         <div className="sidebar-footer">
-          <NavItem collapsed={collapsed} active={route.page === "todo"} icon="todo" label="Todo" onClick={() => go("/todo")} tipSub={overdueCount > 0 ? `${overdueCount} overdue` : ""}
-            trailing={overdueCount > 0 && <span className="badge plan hot" title="Overdue reminders">{overdueCount}</span>} />
-          {!collapsed && <span className="nav-label">Library</span>}
-          <NavItem collapsed={collapsed} active={route.page === "skills"} icon="skills" label="Skills" onClick={() => go("/skills")} />
-          <NavItem collapsed={collapsed} active={route.page === "templates"} icon="templates" label="Templates" onClick={() => go("/templates")} />
-          <NavItem collapsed={collapsed} active={route.page === "knowledge"} icon="knowledge" label="Knowledge" onClick={() => go("/knowledge")} />
-          <NavItem collapsed={collapsed} active={route.page === "context"} icon="book" label="Global context" onClick={() => go("/context")} />
-          {!collapsed && <span className="nav-label">System</span>}
-          <NavItem collapsed={collapsed} active={route.page === "repos"} icon="repo" label="Repositories" onClick={() => go("/repos")} />
-          <NavItem collapsed={collapsed} active={route.page === "tools"} icon="tools" label="Tools" onClick={() => go("/tools")} tipSub={planBadge ? `${planBadge.label} ${planBadge.pct}% used` : ""}
-            trailing={planBadge && <span className={`badge plan ${planBadge.pct >= 90 ? "hot" : planBadge.pct >= 70 ? "warm" : ""}`} title={`${planBadge.label} used`}>{planBadge.pct}%</span>} />
+          <div className="nav-divider" />
+          <div className="nav-group">
+            {!collapsed && <span className="nav-label">Library</span>}
+            <NavItem collapsed={collapsed} active={route.page === "skills"} icon="skills" label="Skills" onClick={() => go("/skills")} />
+            <NavItem collapsed={collapsed} active={route.page === "templates"} icon="templates" label="Templates" onClick={() => go("/templates")} />
+            <NavItem collapsed={collapsed} active={route.page === "knowledge"} icon="knowledge" label="Knowledge" onClick={() => go("/knowledge")} />
+            <NavItem collapsed={collapsed} active={route.page === "context"} icon="book" label="Global context" onClick={() => go("/context")} />
+          </div>
+          <div className="nav-group">
+            {!collapsed && <span className="nav-label">System</span>}
+            <NavItem collapsed={collapsed} active={route.page === "repos"} icon="repo" label="Repositories" onClick={() => go("/repos")} />
+            <NavItem collapsed={collapsed} active={route.page === "tools"} icon="tools" label="Tools" onClick={() => go("/tools")}
+              tipSub={planBadge ? `${cliShort} · ${planBadge.pct}% used` : `${cliShort} active`}
+              trailing={
+                <span className={`badge plan ${planBadge ? (planBadge.pct >= 90 ? "hot" : planBadge.pct >= 70 ? "warm" : "") : ""}`}
+                  title={planBadge ? `${planBadge.label}: ${planBadge.pct}% used` : `Active CLI: ${cliShort}`}>
+                  {planBadge ? `${cliShort} · ${planBadge.pct}%` : cliShort}
+                </span>
+              } />
+          </div>
         </div>
         <SidebarTip enabled={collapsed} containerRef={sideRef} />
       </aside>

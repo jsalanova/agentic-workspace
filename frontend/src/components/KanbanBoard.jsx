@@ -31,54 +31,78 @@ export default function KanbanBoard({ columns, data, renderCard, onMove, onOpen,
 
   return (
     <>
-    <div className="board-filter">
-      <input className="input" placeholder="Filter by title, #id or priority…" value={q}
-        onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQ("")} />
-      {needle && <span className="muted">{visible} / {total}</span>}
-      {needle && <button className="btn small" onClick={() => setQ("")}>Clear</button>}
-      {actions && <span style={{ marginLeft: "auto" }}>{actions}</span>}
-    </div>
-    <div className="board" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(200px, 1fr))` }}>
-      {columns.map(([key, label], idx) => (
-        <motion.div key={key} className={`column col-${key} ${over === key ? "over" : ""}`}
-          initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: idx * 0.05, type: "spring", stiffness: 300, damping: 28 }}
-          onDragOver={(e) => { e.preventDefault(); setOver(key); }}
-          onDragLeave={() => setOver(null)}
-          onDrop={(e) => drop(e, key)}>
-          <h3>
-            <span>{label}</span>
-            <motion.span key={shown(key).length} initial={{ scale: 1.5 }} animate={{ scale: 1 }}>
-              {shown(key).length}
-            </motion.span>
-          </h3>
-          <AnimatePresence initial={false} mode="popLayout">
-            {shown(key).map((item) => (
-              <motion.div key={item.id} layout="position"
-                initial={{ opacity: 0, scale: 0.92 }} animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.92 }}
-                whileHover={{ y: -2 }}
-                transition={{ type: "spring", stiffness: 380, damping: 30 }}>
-                <div
-                  className={`card ${readyIds && readyIds.has(item.id) ? "ready" : ""}`}
-                  draggable
-                  onDragStart={(e) => e.dataTransfer.setData("text/plain", String(item.id))}
-                  onClick={() => onOpen(item)}>
-                  {renderCard(item)}
-                </div>
-              </motion.div>
-            ))}
-          </AnimatePresence>
-          {emptyText && !shown(key).length && <div className="column-empty muted">{needle ? "No matches" : emptyText}</div>}
-          {idx === 0 && onAdd && (
-            <form className="add-subtask" onSubmit={submit}>
-              <input className="input" placeholder={addPlaceholder} value={title}
-                onChange={(e) => setTitle(e.target.value)} />
-            </form>
+      <div className="board-filter">
+        <div className="kb-filter-wrap board-filter-wrap">
+          <input className="input board-filter-input" placeholder="Filter by title, #id or priority…" value={q}
+            onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQ("")} />
+          {q && (
+            <button type="button" className="kb-filter-clear" aria-label="Clear filter" onClick={() => setQ("")}>×</button>
           )}
-        </motion.div>
-      ))}
-    </div>
+        </div>
+        <span className="muted" style={{ fontSize: 12 }}>
+          {needle ? `${visible} / ${total}` : `${total} ${total === 1 ? "item" : "items"}`}
+        </span>
+        {actions && <span style={{ marginLeft: "auto" }}>{actions}</span>}
+      </div>
+
+      <div className="board" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(200px, 1fr))` }}>
+        {columns.map(([key, label], idx) => {
+          const items = shown(key);
+          return (
+            <motion.div key={key} className={`column col-${key} ${over === key ? "over" : ""}`}
+              initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: idx * 0.04, type: "spring", stiffness: 320, damping: 28 }}
+              onDragOver={(e) => { e.preventDefault(); setOver(key); }}
+              onDragLeave={() => setOver(null)}
+              onDrop={(e) => drop(e, key)}>
+              <h3>
+                <span className="col-title-wrap">
+                  <span className={`col-dot col-dot-${key}`} aria-hidden="true" />
+                  <span>{label}</span>
+                </span>
+                <motion.span className="col-count-pill" key={items.length} initial={{ scale: 1.3 }} animate={{ scale: 1 }}>
+                  {items.length}
+                </motion.span>
+              </h3>
+
+              {idx === 0 && onAdd && (
+                <form className="add-subtask" onSubmit={submit}>
+                  <input className="input" placeholder={addPlaceholder} value={title}
+                    onChange={(e) => setTitle(e.target.value)} />
+                  {title.trim() && (
+                    <button type="submit" className="btn small primary add-subtask-btn" title="Add">+</button>
+                  )}
+                </form>
+              )}
+
+              <AnimatePresence initial={false} mode="popLayout">
+                {items.map((item) => (
+                  <motion.div key={item.id} layout="position"
+                    initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.94 }}
+                    whileHover={{ y: -2 }}
+                    transition={{ type: "spring", stiffness: 380, damping: 30 }}>
+                    <div
+                      className={`card ${readyIds && readyIds.has(item.id) ? "ready" : ""}`}
+                      draggable
+                      onDragStart={(e) => e.dataTransfer.setData("text/plain", String(item.id))}
+                      onClick={() => onOpen(item)}>
+                      {renderCard(item)}
+                    </div>
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+
+              {!items.length && needle && (
+                <div className="column-empty muted">No matches</div>
+              )}
+              {!items.length && !needle && emptyText && idx > 0 && (
+                <div className="column-empty muted">{emptyText}</div>
+              )}
+            </motion.div>
+          );
+        })}
+      </div>
     </>
   );
 }
