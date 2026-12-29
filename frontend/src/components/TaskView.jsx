@@ -171,8 +171,8 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
             </div>
           </div>
           <div className="row task-actions">
-            <ModeMenu className="btn small primary" label="▸ Terminal" title="Open an agent terminal with a mode (it persists when you switch tabs)"
-              onPick={(mode) => onOpenTerminal(task, mode)} />
+            <ModeMenu className="btn small primary" label="▸ Terminal" title="Open an agent terminal with a mode and CLI (it persists when you switch tabs)"
+              onPick={(mode, cli) => onOpenTerminal(task, mode, false, "", cli)} />
             <div className="menu-wrap" onClick={(e) => e.stopPropagation()}>
               <button className="icon-btn" title="More" onClick={() => setMenu(!menu)}>⋯</button>
               {menu && (

@@ -21,14 +21,22 @@ const REDRAW_GRACE_MS = 3000;
 // Silence for this long after output means the agent stopped (finished, or waiting for the user).
 const QUIET_MS = 4000;
 
-export default function TerminalView({ sessionKey, resume = false, reopen = false, title = "", taskId, initiativeId, mode = "executor", focus = "", visible, active = true, fontSize = 13, onStatus, onActivity, registerSend }) {
+const AI_CLI_ORDER = ["copilot", "agy", "claude"];
+const EFFORTS_BY_CLI = {
+  copilot: ["minimal", "low", "medium", "high", "xhigh", "max"],
+  agy: ["none", "low", "medium", "high", "xhigh", "max"],
+};
+
+export default function TerminalView({ sessionKey, initialCli = "", resume = false, reopen = false, title = "", taskId, initiativeId, mode = "executor", focus = "", visible, active = true, fontSize = 13, onStatus, onActivity, registerSend }) {
   const host = useRef(null);
   const term = useRef(null);
   const fit = useRef(null);
   const socket = useRef(null);
-  const cliRef = useRef(localStorage.getItem("cli") || "copilot");
+  const savedCli = initialCli || localStorage.getItem("cli");
+  const cliRef = useRef(savedCli || "copilot");
   const [cli, setCli] = useState(cliRef.current);
-  // Model options of this session; they start from the mode's defaults.
+  const [installedClis, setInstalledClis] = useState(null);
+  // Model options of this session; they start from the mode's defaults for the selected CLI.
   const [opts, setOpts] = useState({});
   const optsRef = useRef(opts);
   const setOpt = (k) => (e) => {
@@ -37,14 +45,20 @@ export default function TerminalView({ sessionKey, resume = false, reopen = fals
   };
   const [catalog, setCatalog] = useState({});
   useEffect(() => { api.modelCatalog().then(setCatalog).catch(() => {}); }, []);
-  useEffect(() => { // start from the mode's defaults (Tools → Agent modes)
-    api.modeSettings().then((all) => {
+  useEffect(() => { // load the mode's defaults for the selected CLI (Tools → Agent modes)
+    if (cli === "shell") {
+      optsRef.current = {}; setOpts({});
+      return;
+    }
+    let cancelled = false;
+    api.modeSettings(cli).then((all) => {
+      if (cancelled) return;
       const d = all.find((s) => s.mode === mode);
-      if (!d || Object.keys(optsRef.current).length) return;
-      const next = { model: d.model || "", effort: d.effort || "", credits: d.max_credits || "" };
+      const next = d ? { model: d.model || "", effort: d.effort || "", credits: cli === "copilot" ? (d.max_credits || "") : "" } : {};
       optsRef.current = next; setOpts(next);
     }).catch(() => {});
-  }, []);
+    return () => { cancelled = true; };
+  }, [cli, mode]);
   const [status, setStatus] = useState("idle");
   const [started, setStarted] = useState(false);
   const seen = useRef(true); // the user is looking at this terminal (dock open and tab selected)
@@ -111,8 +125,25 @@ export default function TerminalView({ sessionKey, resume = false, reopen = fals
     });
     const mo = new MutationObserver(() => { t.options.theme = themeColors(); });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    const timer = setTimeout(() => connect(resume, reopen), 50); // the timeout avoids a double start under StrictMode
+    let disposed = false;
+    const timer = setTimeout(async () => { // avoids a double start under StrictMode and detects installed CLIs first
+      try {
+        const h = await fetch(`${BRIDGE_HTTP}/health`).then((r) => r.json());
+        if (!disposed && h?.clis) {
+          setInstalledClis(h.clis);
+          if (!savedCli && !resume && !reopen && !h.clis[cliRef.current]) {
+            const avail = AI_CLI_ORDER.find((c) => h.clis[c]);
+            if (avail) {
+              cliRef.current = avail;
+              setCli(avail);
+            }
+          }
+        }
+      } catch { /* bridge unreachable: connect will report the error */ }
+      if (!disposed) connect(resume, reopen);
+    }, 50);
     return () => {
+      disposed = true;
       clearTimeout(timer); clearTimeout(quietTimer.current); ro.disconnect(); mo.disconnect(); sub.dispose();
       const ws = socket.current; socket.current = null; ws?.close();
       t.dispose();
@@ -158,24 +189,33 @@ export default function TerminalView({ sessionKey, resume = false, reopen = fals
     <div className="terminal-wrap" style={{ display: visible ? "flex" : "none" }}>
       <div className="terminal-bar">
         <select className="input" value={cli} disabled={status !== "idle"}
-          onChange={(e) => { setCli(e.target.value); cliRef.current = e.target.value; localStorage.setItem("cli", e.target.value); }}>
-          <option value="copilot">Copilot CLI</option>
-          <option value="claude">Claude CLI</option>
+          onChange={(e) => {
+            const nextCli = e.target.value;
+            setCli(nextCli);
+            cliRef.current = nextCli;
+            localStorage.setItem("cli", nextCli);
+            window.dispatchEvent(new CustomEvent("aw:cli-changed", { detail: nextCli }));
+            optsRef.current = {};
+            setOpts({});
+          }}>
+          <option value="copilot">Copilot CLI{installedClis && !installedClis.copilot ? " (not found)" : ""}</option>
+          <option value="agy">Antigravity CLI (agy){installedClis && !installedClis.agy ? " (not found)" : ""}</option>
+          <option value="claude">Claude CLI{installedClis && !installedClis.claude ? " (not found)" : ""}</option>
           <option value="shell">Shell</option>
         </select>
         {cli !== "shell" && (
           <>
-            <input className="input model-in" list="aw-models" placeholder="model (default)" title="Model for this mode, e.g. a cheaper one to save credits"
+            <input className="input model-in" list={`aw-models-${sessionKey}`} placeholder="model (default)" title="Model for this mode, e.g. a lighter one to save quota"
               value={opts.model || ""} onChange={setOpt("model")} disabled={status !== "idle"} />
+            {EFFORTS_BY_CLI[cli] && (
+              <select className="input" value={opts.effort || ""} onChange={setOpt("effort")} disabled={status !== "idle"} title="Reasoning effort">
+                <option value="">effort</option>
+                {EFFORTS_BY_CLI[cli].map((x) => <option key={x}>{x}</option>)}
+              </select>
+            )}
             {cli === "copilot" && (
-              <>
-                <select className="input" value={opts.effort || ""} onChange={setOpt("effort")} disabled={status !== "idle"} title="Reasoning effort">
-                  <option value="">effort</option>
-                  {["minimal", "low", "medium", "high", "xhigh", "max"].map((x) => <option key={x}>{x}</option>)}
-                </select>
-                <input className="input credits-in" type="number" min="0" step="1" placeholder="max AIC" title="Credit limit for this session"
-                  value={opts.credits || ""} onChange={setOpt("credits")} disabled={status !== "idle"} />
-              </>
+              <input className="input credits-in" type="number" min="0" step="1" placeholder="max AIC" title="Credit limit for this session"
+                value={opts.credits || ""} onChange={setOpt("credits")} disabled={status !== "idle"} />
             )}
           </>
         )}
@@ -190,7 +230,7 @@ export default function TerminalView({ sessionKey, resume = false, reopen = fals
           : <button className="btn danger small" onClick={stop}>Stop</button>}
         <span className="desc">{label}</span>
       </div>
-      <datalist id="aw-models">
+      <datalist id={`aw-models-${sessionKey}`}>
         {(catalog[cli] || []).map((m) => <option key={m.model_id} value={m.model_id}>{m.label}</option>)}
       </datalist>
       <div className="terminal-host"><div className="terminal-inner" ref={host} /></div>

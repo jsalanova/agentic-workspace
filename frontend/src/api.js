@@ -82,8 +82,8 @@ export const api = {
   overview: (keys = []) => request("GET", `/api/overview${keys.length ? `?${new URLSearchParams(keys.map((key) => ["live", key]))}` : ""}`),
   usage: () => request("GET", "/api/usage"),
   modelCatalog: () => request("GET", "/api/model-catalog"),
-  modeSettings: () => request("GET", "/api/mode-settings"),
-  setModeSetting: (mode, b) => request("PUT", `/api/mode-settings/${mode}`, b),
+  modeSettings: (cli) => request("GET", `/api/mode-settings${qs({ cli })}`),
+  setModeSetting: (mode, b, cli) => request("PUT", `/api/mode-settings/${mode}${qs({ cli })}`, b),
   taskContext: (id) => request("GET", `/api/tasks/${id}/context`),
   // subtasks
   createSubtask: (eid, b) => request("POST", `/api/tasks/${eid}/subtasks`, b),

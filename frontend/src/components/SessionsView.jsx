@@ -34,7 +34,7 @@ export default function SessionsView({ taskId, version, onReopen, onError }) {
         <span className="muted" style={{ marginLeft: "auto" }}>Reopen a finished session and the CLI continues the same conversation, in the same mode.</span>
       </div>
       {live === null && rows.length > 0 && <p className="muted">The terminal bridge is not reachable: status shown as ended.</p>}
-      {rows.length === 0 && <div className="empty">No sessions yet. They are recorded when you open a Copilot or Claude terminal.</div>}
+      {rows.length === 0 && <div className="empty">No sessions yet. They are recorded when you open a Copilot, Antigravity (agy), or Claude terminal.</div>}
       <div className="session-grid">
         {rows.map((r) => {
           const alive = isLive(r);

@@ -191,7 +191,7 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
   };
   const startReview = async () => {
     if (localStorage.getItem("cli") === "shell") {
-      onError("Choose Copilot or Claude in the terminal before starting an AI review.");
+      onError("Choose Copilot, Antigravity (agy), or Claude in the terminal before starting an AI review.");
       return;
     }
     if (report && !(await dialog.confirm("The next published report will replace this one. Created subtasks will remain.", { confirmText: "Run AI Review" }))) return;

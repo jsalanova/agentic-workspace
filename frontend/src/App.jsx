@@ -142,23 +142,42 @@ export default function App() {
   const center = useAgentCenter(version, terms, status, activity);
   const notifications = useInboxNotifications(center);
   const { running } = center;
-  const [planPct, setPlanPct] = useState(null);
+  const [activeCli, setActiveCli] = useState(() => localStorage.getItem("cli") || "copilot");
+  useEffect(() => {
+    const onCli = (e) => { if (e.detail) setActiveCli(e.detail); };
+    window.addEventListener("aw:cli-changed", onCli);
+    return () => window.removeEventListener("aw:cli-changed", onCli);
+  }, []);
+  const [planBadge, setPlanBadge] = useState(null);
   useEffect(() => {
     Promise.all([api.usage(), fetch(`${BRIDGE_HTTP}/accounts`).then((r) => r.json()).catch(() => ({}))]).then(([u, acc]) => {
-      const a = u.accounts.find((x) => x.account === acc.active && x.quota) || u.accounts.find((x) => x.quota);
-      setPlanPct(a ? Math.round((a.quota.used / a.quota.limit) * 100) : null);
+      const copilotBadge = () => {
+        const a = u.accounts.find((x) => x.account === acc.active && x.quota) || u.accounts.find((x) => x.quota);
+        return a ? { pct: Math.round((a.quota.used / a.quota.limit) * 100), label: "Copilot plan" } : null;
+      };
+      const agyBadge = () => {
+        const agyGroups = u.cli_quotas?.agy?.payload?.groups || [];
+        const weekly = agyGroups.flatMap((g) => g.buckets || []).filter((b) => b.window === "weekly" && b.remaining_fraction != null);
+        if (!weekly.length) return null;
+        const usedPct = Math.max(...weekly.map((b) => Math.round((1 - b.remaining_fraction) * 100)));
+        return { pct: usedPct, label: "Antigravity weekly quota" };
+      };
+      if (activeCli === "agy") setPlanBadge(agyBadge() || copilotBadge());
+      else if (activeCli === "copilot") setPlanBadge(copilotBadge() || agyBadge());
+      else setPlanBadge(null);
     }).catch(() => {});
-  }, [version]);
+  }, [version, activeCli]);
   const [dockOpen, setDockOpen] = useState(true);
   const [dockHeight, setDockHeight] = useState(() => Math.max(320, Number(localStorage.getItem("dockHeight")) || 520));
   // `focus` is the name of a task document the session starts from (planner only); it always opens a new session.
-  const openTerminal = (task, mode = "executor", forceNew = false, focus = "") => {
-    const existing = terms.find((t) => t.taskId === task.id && t.mode === mode);
+  const openTerminal = (task, mode = "executor", forceNew = false, focus = "", cliOverride = "") => {
+    const chosenCli = cliOverride || localStorage.getItem("cli") || "copilot";
+    const existing = terms.find((t) => t.taskId === task.id && t.mode === mode && (!cliOverride || (t.cli || chosenCli) === chosenCli));
     setDockOpen(true);
     if (existing && !forceNew && !focus) return setActiveTerm(existing.id);
     const n = terms.filter((t) => t.taskId === task.id && t.mode === mode).length + 1;
     const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
-    setTerms((ts) => [...ts, { id, taskId: task.id, mode, ...(focus ? { focus } : {}),
+    setTerms((ts) => [...ts, { id, taskId: task.id, mode, cli: chosenCli, ...(focus ? { focus } : {}),
       title: `${task.title}${focus ? ` — ${focus}` : ""}${n > 1 ? ` (${n})` : ""}` }]);
     setActiveTerm(id);
   };
@@ -358,8 +377,8 @@ export default function App() {
           <NavItem collapsed={collapsed} active={route.page === "context"} icon="book" label="Global context" onClick={() => go("/context")} />
           {!collapsed && <span className="nav-label">System</span>}
           <NavItem collapsed={collapsed} active={route.page === "repos"} icon="repo" label="Repositories" onClick={() => go("/repos")} />
-          <NavItem collapsed={collapsed} active={route.page === "tools"} icon="tools" label="Tools" onClick={() => go("/tools")} tipSub={planPct != null ? `Copilot plan ${planPct}% used` : ""}
-            trailing={planPct != null && <span className={`badge plan ${planPct >= 90 ? "hot" : planPct >= 70 ? "warm" : ""}`} title="Share of the Copilot plan used">{planPct}%</span>} />
+          <NavItem collapsed={collapsed} active={route.page === "tools"} icon="tools" label="Tools" onClick={() => go("/tools")} tipSub={planBadge ? `${planBadge.label} ${planBadge.pct}% used` : ""}
+            trailing={planBadge && <span className={`badge plan ${planBadge.pct >= 90 ? "hot" : planBadge.pct >= 70 ? "warm" : ""}`} title={`${planBadge.label} used`}>{planBadge.pct}%</span>} />
         </div>
         <SidebarTip enabled={collapsed} containerRef={sideRef} />
       </aside>
@@ -377,9 +396,9 @@ export default function App() {
           status={status} setStatus={setStatus} activity={activity} setActivity={setActivity}
           onSelect={setActiveTerm} onClose={closeTerm} onToggle={() => setDockOpen((o) => !o)} onHeight={setHeight}
           onCloseAll={() => { setTerms([]); setActiveTerm(null); }}
-          onNew={(mode) => {
+          onNew={(mode, cli) => {
             const t = terms.find((x) => x.id === activeTerm) || terms[0];
-            if (t && !t.initiativeId) openTerminal({ id: t.taskId, title: t.title.replace(/( — .+)?( \(\d+\))?$/, "") }, mode, true);
+            if (t && !t.initiativeId) openTerminal({ id: t.taskId, title: t.title.replace(/( — .+)?( \(\d+\))?$/, "") }, mode, true, "", cli);
           }} />
       </main>
 
