@@ -110,14 +110,39 @@ def show_subtask(t):
         print(f"\n[{n['author']} {n['created_at']}] {n['content']}")
 
 
+# Role relevance for grouping skills in `aw context` / `aw skills` so each mode sees its own skills first.
+MODE_SKILLS = {
+    "planner": {"aw-proposal", "aw-spec", "aw-design", "aw-subtasks", "solid"},
+    "executor": {"aw-apply", "aw-tdd", "aw-bugfix", "aw-refactor", "aw-ui-review", "impeccable", "solid"},
+    "reviewer": {"aw-code-review-goldfish", "aw-ui-review", "impeccable", "solid"},
+    "researcher": {"aw-research", "solid"},
+}
+
+
+def _split_skills_for_mode(eff):
+    mode = os.environ.get("WORKSPACE_MODE", "executor")
+    preferred = MODE_SKILLS.get(mode)
+    if not preferred:
+        return mode, eff, []
+    known_role_skills = set().union(*MODE_SKILLS.values())
+    primary = [s for s in eff if s["name"] in preferred or s["name"] not in known_role_skills]
+    other = [s for s in eff if s["name"] not in preferred and s["name"] in known_role_skills]
+    return mode, primary, other
+
+
 def skills_hint(path):
-    """Lists the effective skills; the agent must apply them (SKILL.md first)."""
+    """Lists the effective skills grouped by the active mode; the agent must apply its role's skills first."""
     eff = call("GET", path)["effective"]
     if not eff:
         return
-    print("\nActive skills (apply them; read each one with `aw skill <name>`):")
-    for s in eff:
-        print(f"  - {s['name']}: {s['description']}")
+    mode, primary, other = _split_skills_for_mode(eff)
+    if primary:
+        print(f"\nActive skills for {mode} mode (apply them; read each with `aw skill <name>`):")
+        for s in primary:
+            print(f"  - {s['name']}: {s['description']}")
+    if other:
+        names = ", ".join(s["name"] for s in other)
+        print(f"\nOther task skills (for other modes; reference only): {names}")
 
 
 COMMIT_RULE = ("\nCOMMIT RULE (overrides any skill or prompt step): do NOT commit (`aw commit` or git) "
@@ -229,8 +254,15 @@ def cmd_skills(_):
     if not eff:
         print("There are no active skills in this task.")
         return
-    for s in eff:
-        print(f"{s['name']} ({s['file_count']} references)\n  {s['description']}")
+    mode, primary, other = _split_skills_for_mode(eff)
+    if primary:
+        print(f"Relevant for {mode} mode:")
+        for s in primary:
+            print(f"  {s['name']} ({s['file_count']} references)\n    {s['description']}")
+    if other:
+        print("\nOther task skills (for other modes):")
+        for s in other:
+            print(f"  {s['name']} ({s['file_count']} references)")
 
 
 def cmd_skill(a):
