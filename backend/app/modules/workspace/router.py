@@ -1,7 +1,7 @@
 import re
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -56,7 +56,7 @@ def cleanup_task_worktrees(task_id: int, force: bool = Query(False), db: Session
 
 @router.post("/tasks/{task_id}/repos/{repo_id}/commit", response_model=schemas.CommitOut, status_code=201,
              tags=["git"], summary="Commit all changes of a repo on the task branch")
-def task_commit(task_id: int, repo_id: int, body: schemas.CommitIn, db: Session = Depends(get_db)):
+def task_commit(task_id: int, repo_id: int, body: schemas.CommitIn, background: BackgroundTasks, db: Session = Depends(get_db)):
     """Stages everything in that repo and commits on the task branch with the prefix `[task #id]`
     (and `[subtask #id]` if `subtask_id` is given). Fails if there is nothing to commit or the repo is on another branch."""
     task = _call(kanban.get_task, db, task_id)
@@ -64,6 +64,14 @@ def task_commit(task_id: int, repo_id: int, body: schemas.CommitIn, db: Session 
     bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
     if body.subtask_id:
         bus.publish("subtask.note_added", task.project_id, {"id": body.subtask_id, "task_id": task.id})
+    from app.core.database import SessionLocal
+    from app.modules.knowledge import service as knowledge_service
+
+    def _bg_index(pid: int, rid: int):
+        with SessionLocal() as bg_db:
+            knowledge_service.on_repo_committed(bg_db, pid, rid)
+
+    background.add_task(_bg_index, task.project_id, repo_id)
     return out
 
 
@@ -278,3 +286,35 @@ def put_routing(body: schemas.RoutingConfig, db: Session = Depends(get_db)):
     cfg = _call(service.put_routing, db, body)
     bus.publish("workspace.updated", None, {})
     return cfg
+
+
+@router.post("/tasks/{task_id}/pipeline/prepare", response_model=schemas.PipelinePrepareOut, tags=["workspace"],
+             summary="Prepare the next ready subtask for semi-automated execution (branch/worktree + checkpoint)")
+def prepare_pipeline(task_id: int, db: Session = Depends(get_db)):
+    task = _call(kanban.get_task, db, task_id)
+    board = kanban.build_board(db, task)
+    if not board.ready_subtask_ids:
+        raise HTTPException(409, "No ready subtasks to run (all TODO subtasks are blocked or done).")
+    subtask = _call(kanban.get_subtask, db, board.ready_subtask_ids[0])
+    branches = _call(service.start_branches, db, task)
+    cp = _call(
+        checkpoints.create,
+        db,
+        task,
+        schemas.CheckpointIn(
+            name="Pipeline · before #{}".format(subtask.id),
+            description="Auto checkpoint before running subtask #{}: {}".format(subtask.id, subtask.title),
+            source="executor",
+            agent="pipeline",
+        ),
+    )
+    routing = service.get_routing(db)
+    bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
+    return schemas.PipelinePrepareOut(
+        subtask_id=subtask.id,
+        subtask_title=subtask.title,
+        checkpoint_id=cp["id"],
+        branches=branches,
+        executor_cli=routing.modes.get("executor"),
+        reviewer_cli=routing.modes.get("reviewer"),
+    )

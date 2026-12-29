@@ -204,3 +204,12 @@ class RoutingConfig(BaseModel):
         description="Per-mode default CLI ('copilot' | 'agy' | 'claude' | null to follow active CLI).",
     )
     budget_warn_pct: int = Field(80, ge=50, le=99, description="Soft quota warning threshold percentage (50-99).")
+
+
+class PipelinePrepareOut(BaseModel):
+    subtask_id: int
+    subtask_title: str
+    checkpoint_id: Optional[int] = None
+    branches: List[BranchOut] = Field(default_factory=list)
+    executor_cli: Optional[str] = None
+    reviewer_cli: Optional[str] = None

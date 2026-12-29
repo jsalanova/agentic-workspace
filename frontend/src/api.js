@@ -88,6 +88,10 @@ export const api = {
   setModeSetting: (mode, b, cli) => request("PUT", `/api/mode-settings/${mode}${qs({ cli })}`, b),
   routing: () => request("GET", "/api/routing"),
   setRouting: (b) => request("PUT", "/api/routing", b),
+  preparePipeline: (taskId) => request("POST", `/api/tasks/${taskId}/pipeline/prepare`),
+  indexProjectRepo: (projectId) => request("POST", `/api/knowledge/projects/${projectId}/index-repo`),
+  taskLearnings: (taskId) => request("GET", `/api/tasks/${taskId}/learnings`),
+  applyLearning: (taskId, b) => request("POST", `/api/tasks/${taskId}/learnings/apply`, b),
   taskContext: (id) => request("GET", `/api/tasks/${id}/context`),
   // subtasks
   createSubtask: (eid, b) => request("POST", `/api/tasks/${eid}/subtasks`, b),

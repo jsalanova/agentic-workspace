@@ -1587,3 +1587,20 @@ select.input, input[type="date"].input, input[type="datetime-local"].input { col
 .mode-budget-warn { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; margin: 4px 6px 6px; border-radius: 8px; font-size: 11.5px; font-weight: 600; color: var(--gold); background: color-mix(in srgb, var(--gold) 14%, var(--base)); border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent); }
 [data-theme="dawn"] .mode-budget-warn { color: #8c5a09; }
 .mode-route-tag { margin-left: 6px; font-size: 10.5px; font-weight: 600; font-family: ui-monospace, Menlo, monospace; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--iris) 18%, transparent); color: var(--iris); }
+
+/* --- Phase 2.3/2.4/2.5: Pipeline Strip, Repo RAG badge & Learning Loop --- */
+.pipe-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 24px; border-bottom: 1px solid var(--hl-low); background: color-mix(in srgb, var(--pine) 10%, var(--surface)); }
+.pipe-info { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.pipe-steps { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pipe-step { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--hl-med); color: var(--subtle); background: var(--base); }
+.pipe-step.done { border-color: color-mix(in srgb, var(--foam) 55%, transparent); color: var(--foam); }
+.pipe-step.active { border-color: var(--iris); color: var(--iris); font-weight: 600; background: color-mix(in srgb, var(--iris) 14%, var(--base)); }
+.pipe-step.warn { border-color: var(--gold); color: var(--gold); font-weight: 600; background: color-mix(in srgb, var(--gold) 15%, var(--base)); }
+[data-theme="dawn"] .pipe-step.done { border-color: color-mix(in srgb, var(--pine) 50%, transparent); color: var(--pine); }
+[data-theme="dawn"] .pipe-step.warn { color: #8c5a09; }
+.kb-hit-kind { font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; }
+.learn-modal { width: min(780px, 94vw) !important; max-height: 86vh; display: flex; flex-direction: column; }
+.learn-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
+.learn-list { overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; margin-top: 8px; }
+.learn-card { margin-bottom: 0; display: flex; flex-direction: column; gap: 8px; }
+.learn-card.promoted { border-color: color-mix(in srgb, var(--foam) 50%, var(--hl-med)); opacity: .85; }

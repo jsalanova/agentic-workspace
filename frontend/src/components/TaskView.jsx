@@ -10,6 +10,7 @@ import GitView from "./GitView.jsx";
 import ReviewView from "./ReviewView.jsx";
 import Checkpoints from "./Checkpoints.jsx";
 import ActivityFeed from "./ActivityFeed.jsx";
+import LearningsModal from "./LearningsModal.jsx";
 import ModeMenu from "./ModeMenu.jsx";
 import EpicSelect from "./EpicSelect.jsx";
 import RepoMultiSelect from "./RepoMultiSelect.jsx";
@@ -178,6 +179,9 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
   const [board, setBoard] = useState(null);
   const [tab, setTab] = useState(reviewId != null ? "review" : initialDoc ? "docs" : showGit ? "git" : "subtasks");
   const [reviewTarget, setReviewTarget] = useState(reviewId);
+  const [pipeline, setPipeline] = useState(null); // { subtaskId, subtaskTitle, checkpointId, stage, executorCli, reviewerCli, reviewed }
+  const [pipeBusy, setPipeBusy] = useState(false);
+  const [showLearnings, setShowLearnings] = useState(false);
   const taskPath = `#/project/${project.id}/task/${taskId}`;
   const openSubtask = (id) => { window.location.hash = `${taskPath}/subtask/${id}`; };
   const [menu, setMenu] = useState(false);
@@ -193,6 +197,43 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
       .then(([e, b]) => { setTask(e); setBoard(b); })
       .catch((e) => onError(e.message));
   }, [taskId, version]);
+
+  // Semi-automated pipeline progression: once the tracked subtask passes verify & enters IN_REVIEW, launch Reviewer and pause for human approval.
+  useEffect(() => {
+    if (!pipeline || !board || !task) return;
+    const flat = Object.values(board.columns).flat();
+    const cur = flat.find((s) => s.id === pipeline.subtaskId);
+    if (!cur) return;
+    if (cur.status === "IN_REVIEW" && !pipeline.reviewed) {
+      setPipeline((p) => (p ? { ...p, stage: "approval", reviewed: true } : null));
+      onOpenTerminal(task, "reviewer", true, "", pipeline.reviewerCli || "");
+    } else if (cur.status === "DONE" && pipeline.stage !== "done") {
+      setPipeline((p) => (p ? { ...p, stage: "done" } : null));
+    }
+  }, [board, pipeline, task]);
+
+  const startPipeline = async () => {
+    if (pipeBusy || !task) return;
+    setPipeBusy(true);
+    try {
+      onError("");
+      const res = await api.preparePipeline(task.id);
+      setPipeline({
+        subtaskId: res.subtask_id,
+        subtaskTitle: res.subtask_title,
+        checkpointId: res.checkpoint_id,
+        executorCli: res.executor_cli || "",
+        reviewerCli: res.reviewer_cli || "",
+        stage: "executor",
+        reviewed: false,
+      });
+      onOpenTerminal(task, "executor", true, "", res.executor_cli || "");
+    } catch (e) {
+      onError(e.message);
+    } finally {
+      setPipeBusy(false);
+    }
+  };
 
   const run = async (fn) => { try { onError(""); await fn(); } catch (e) { onError(e.message); } };
 
@@ -241,12 +282,27 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
             </div>
           </div>
           <div className="row task-actions">
+            {board.ready_subtask_ids.length > 0 && task.status !== "DONE" && (
+              <button type="button" className="btn small" disabled={pipeBusy} onClick={startPipeline}
+                title="Assisted pipeline: create branch/worktree & checkpoint → launch Executor → auto-launch Reviewer on IN_REVIEW → pause for human approval">
+                {pipeBusy ? "Preparing…" : `▶ Run next (#${board.ready_subtask_ids[0]})`}
+              </button>
+            )}
+            {(task.status === "DONE" || (subtaskTotal > 0 && subtaskCounts.DONE === subtaskTotal)) && (
+              <button type="button" className="btn small" onClick={() => setShowLearnings(true)}
+                title="Extract retrospective learnings into Knowledge Guides or Project Context">
+                ✦ Extract learnings
+              </button>
+            )}
             <ModeMenu className="btn small primary" label="▸ Terminal" title="Open an agent terminal with a mode and CLI (it persists when you switch tabs)"
               onPick={(mode, cli) => onOpenTerminal(task, mode, false, "", cli)} />
             <div className="menu-wrap" onClick={(e) => e.stopPropagation()}>
               <button type="button" className="icon-btn" title="More" aria-label="Task actions" onClick={() => setMenu(!menu)}>⋯</button>
               {menu && (
                 <div className="menu">
+                  <button type="button" className="menu-item" onClick={() => { setMenu(false); setShowLearnings(true); }}>
+                    ✦ Extract learnings…
+                  </button>
                   <button type="button" className="menu-item" onClick={() => { setMenu(false); run(async () => {
                     await api.archiveTask(task.id, !task.archived);
                     if (!task.archived) onBack();
@@ -275,6 +331,35 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
           {tabBtn("agent", "Agent context")}
         </div>
       </div>
+
+      {pipeline && (
+        <div className="pipe-strip">
+          <div className="pipe-info">
+            <span className="badge badge-active">Pipeline</span>
+            <strong>#{pipeline.subtaskId} {pipeline.subtaskTitle}</strong>
+            <div className="pipe-steps">
+              <span className="pipe-step done">1. Checkpoint #{pipeline.checkpointId}</span>
+              <span className={`pipe-step ${pipeline.stage === "executor" ? "active" : "done"}`}>2. Executor</span>
+              <span className={`pipe-step ${pipeline.stage === "approval" ? "active" : pipeline.stage === "done" ? "done" : ""}`}>3. Verify &amp; Reviewer</span>
+              <span className={`pipe-step ${pipeline.stage === "approval" ? "warn" : pipeline.stage === "done" ? "done" : ""}`}>4. Human approval</span>
+            </div>
+          </div>
+          <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+            {pipeline.stage === "approval" && (
+              <>
+                <button type="button" className="btn small" onClick={() => { setReviewTarget(pipeline.subtaskId); setTab("review"); }}>Review code</button>
+                <button type="button" className="btn small good" onClick={() => run(() => api.approve(pipeline.subtaskId))}>✓ Approve</button>
+              </>
+            )}
+            {pipeline.stage === "done" && board.ready_subtask_ids.length > 0 && (
+              <button type="button" className="btn small primary" disabled={pipeBusy} onClick={startPipeline}>
+                ▶ Next (#{board.ready_subtask_ids[0]})
+              </button>
+            )}
+            <button type="button" className="btn small" onClick={() => setPipeline(null)}>Dismiss</button>
+          </div>
+        </div>
+      )}
 
       {tab === "subtasks" && (
         <KanbanBoard
@@ -324,6 +409,9 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
         {allSubtasks.some((s) => s.id === initialSubtask) && <SubtaskDrawer key={initialSubtask} subtaskId={initialSubtask}
           subtasks={allSubtasks} version={version} onOpen={openSubtask} onClose={() => { window.location.hash = taskPath; }}
           onReview={() => { window.location.hash = `${taskPath}/review/${initialSubtask}`; }} onError={onError} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {showLearnings && <LearningsModal task={task} onClose={() => setShowLearnings(false)} onError={onError} />}
       </AnimatePresence>
     </>
   );
