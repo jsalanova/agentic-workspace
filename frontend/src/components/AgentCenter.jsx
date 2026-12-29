@@ -82,12 +82,16 @@ function Session({ agent, onTerminal, onStop, onOpen }) {
   const mode = rec || tab ? modeOf(rec?.mode || tab?.mode) : null;
   const title = rec?.task_title || tab?.title || `Unregistered session · ${agent.key}`;
   const opened = created ? new Date(created * 1000) : rec && new Date(`${rec.last_opened_at}Z`);
+  const badgeClass = state === "Needs input" ? "warn"
+    : state === "Done" ? "good"
+    : connected || state === "Working" ? "badge-active" : "";
   return (
     <article className="panel agent-row">
       <div className="agent-info">
         <div className="agent-meta">
-          <span className={`badge ${state === "Attention" ? "warn" : connected ? "badge-active" : ""}`}>
-            {connected && <span className="live-dot on" />} {state === "Attention" ? "Needs attention" : state}
+          <span className={`badge ${badgeClass}`}>
+            {(state === "Working" || (connected && state === "Running")) && <span className="live-dot on" />}
+            {state === "Done" ? "✓ Done" : state}
           </span>
           {rec?.cli && <span className="badge mono">{rec.cli}</span>}
           {mode && <span>{mode.icon} {mode.label}</span>}
@@ -164,10 +168,11 @@ export default function AgentCenter({ center, notifications, inbox, projects, on
     matches(i.project_name, i.task_title, i.initiative_name, i.title, i.repo_name, i.blocked_reason, labels[i.kind])) : [];
 
   const groups = inbox
-    ? [["Terminals waiting for you", sessions]]
+    ? [["Terminals needing input", sessions]]
     : [
-        ["Needs attention", sessions.filter((a) => a.state === "Attention")],
-        ["Active", sessions.filter((a) => a.state !== "Attention" && (a.connected || a.state === "Connecting"))],
+        ["Needs input", sessions.filter((a) => a.state === "Needs input")],
+        ["Working & active", sessions.filter((a) => a.state === "Working" || a.state === "Running" || a.state === "Connecting")],
+        ["Completed & ready", sessions.filter((a) => a.state === "Done")],
         ["Recent & disconnected", sessions.filter((a) => a.state === "Ended" || a.state === "Unknown")],
       ];
 
@@ -194,7 +199,7 @@ export default function AgentCenter({ center, notifications, inbox, projects, on
               ) : (
                 <>
                   <span className={`todo-kpi ${activeCount > 0 ? "done" : ""}`}>{activeCount} active</span>
-                  {waiting.length > 0 && <span className="todo-kpi over">{waiting.length} attention</span>}
+                  {waiting.length > 0 && <span className="todo-kpi over">{waiting.length} needs input</span>}
                 </>
               )}
             </div>

@@ -47,11 +47,14 @@ export default function useAgentCenter(version, terms, status, activity) {
     const tab = tabs.get(key), rec = records.get(key), session = live?.get(key);
     const connected = status[key] === "running" || !!session;
     if (connected && rec) running[rec.project_id] = (running[rec.project_id] || 0) + 1;
-    const state = activity[key] === "waiting" ? "Attention" : activity[key] === "working" ? "Working"
+    const act = activity[key];
+    const state = (act === "needs_input" || act === "waiting") ? "Needs input"
+      : act === "working" ? "Working"
+      : act === "done" ? "Done"
       : connected ? "Running" : status[key] === "connecting" ? "Connecting" : live ? "Ended" : "Unknown";
     return { key, tab, rec, connected, state, created: session?.created };
   });
-  const waiting = agents.filter((a) => a.state === "Attention");
+  const waiting = agents.filter((a) => a.state === "Needs input");
   return { agents, waiting, running, live, overview, error, bridgeError, refresh,
     activeCount: agents.filter((a) => a.connected).length,
     pendingCount: waiting.length + (overview?.inbox.length || 0) };

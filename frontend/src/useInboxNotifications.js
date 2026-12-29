@@ -33,7 +33,7 @@ export default function useInboxNotifications({ overview, waiting }) {
   useEffect(() => {
     if (!overview) return;
     const items = [
-      ...waiting.map((a) => ({ key: `terminal:${a.key}`, label: "Terminal needs attention" })),
+      ...waiting.map((a) => ({ key: `terminal:${a.key}`, label: "Terminal needs your input" })),
       ...overview.inbox.map((i) => ({ key: `${i.kind}:${i.id}`, label: labels[i.kind] })),
     ];
     // Establish a baseline on load; never replay old items when notifications are enabled.

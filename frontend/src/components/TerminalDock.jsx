@@ -23,7 +23,8 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
     if (!a) { const { [id]: _gone, ...rest } = prev; return rest; }
     return { ...prev, [id]: a };
   });
-  const waiting = terms.filter((t) => activity[t.id] === "waiting").length;
+  const isNeedsInput = (a) => a === "needs_input" || a === "waiting";
+  const waiting = terms.filter((t) => isNeedsInput(activity[t.id])).length;
 
   useEffect(() => {
     document.title = waiting ? `🔔 (${waiting}) ${BASE_TITLE}` : BASE_TITLE;
@@ -76,18 +77,36 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
           {!open && waiting > 0 && <span className="dock-badge">{waiting}</span>}
         </button>
         <div className="dock-tabs">
-          {terms.map((t) => (
-            <div key={t.id} className={`dock-tab ${t.id === activeId ? "active" : ""} ${activity[t.id] === "waiting" ? "attention" : ""}`}
-              title={activity[t.id] === "waiting" ? "Stopped: waiting for you" : activity[t.id] === "working" ? "Working…" : undefined}
-              onClick={() => { onSelect(t.id); if (!open) onToggle(); }}>
-              {activity[t.id] === "waiting"
-                ? <span className="bell" aria-label="waiting for input">🔔</span>
-                : <span className={`dot ${activity[t.id] === "working" ? "working" : status[t.id] || "idle"}`} />}
-              <span title={modeOf(t.mode).label}>{modeOf(t.mode).icon}</span>
-              <span className="dock-tab-title">{t.title}</span>
-              <button className="dock-x" title="Close and kill session" onClick={(e) => { e.stopPropagation(); onClose(t.id); }}>×</button>
-            </div>
-          ))}
+          {terms.map((t) => {
+            const act = activity[t.id];
+            const needsInput = isNeedsInput(act);
+            const isDone = act === "done";
+            const tip = needsInput
+              ? "Needs your input"
+              : act === "working"
+                ? "Working…"
+                : isDone
+                  ? "Finished — ready for next prompt"
+                  : undefined;
+            return (
+              <div key={t.id} className={`dock-tab ${t.id === activeId ? "active" : ""} ${needsInput ? "attention" : isDone ? "done" : ""}`}
+                title={tip}
+                onClick={() => {
+                  onSelect(t.id);
+                  if (!open) onToggle();
+                  if (isDone) setAct(t.id)(null);
+                }}>
+                {needsInput
+                  ? <span className="bell" aria-label="needs input">🔔</span>
+                  : isDone
+                    ? <span className="dock-done-icon" aria-label="done">✓</span>
+                    : <span className={`dot ${act === "working" ? "working" : status[t.id] || "idle"}`} />}
+                <span title={modeOf(t.mode).label}>{modeOf(t.mode).icon}</span>
+                <span className="dock-tab-title">{t.title}</span>
+                <button className="dock-x" title="Close and kill session" onClick={(e) => { e.stopPropagation(); onClose(t.id); }}>×</button>
+              </div>
+            );
+          })}
         </div>
         {active && !active.initiativeId && <SkillMenu taskId={active.taskId} disabled={(status[active.id] || "idle") !== "running" || !open} onPick={applySkill} />}
         <ModeMenu up label="+ Terminal" title="New terminal for the active task" onPick={onNew} />

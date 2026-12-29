@@ -3,6 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { api } from "../api.js";
+import { createTerminalStateTracker } from "../terminalState.js";
 
 export const BRIDGE_HTTP = `http://${window.location.hostname}:8765`;
 const BRIDGE_WS = `ws://${window.location.hostname}:8765`;
@@ -17,9 +18,13 @@ const themeColors = () => ({
 
 // One panel = one tmux session on the host. Closing the WebSocket only disconnects; killing it is explicit (Stop / close tab).
 // Output that follows a reconnect or a resize is the TUI redrawing, not the agent working.
-const REDRAW_GRACE_MS = 3000;
-// Silence for this long after output means the agent stopped (finished, or waiting for the user).
-const QUIET_MS = 4000;
+const REDRAW_GRACE_MS = 2500;
+// Faster settle when the output already looks like an interactive confirmation / permission prompt.
+const NEEDS_INPUT_SETTLE_MS = 1400;
+// Normal silence settle after active output.
+const QUIET_MS = 3200;
+// If the terminal stays completely silent while displaying a static "Thinking..." banner, settle after this.
+const STALE_WORKING_MS = 12000;
 
 const AI_CLI_ORDER = ["copilot", "agy", "claude"];
 const EFFORTS_BY_CLI = {
@@ -60,19 +65,51 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
     return () => { cancelled = true; };
   }, [cli, mode]);
   const [status, setStatus] = useState("idle");
+  const [actState, setActState] = useState(null); // null | "working" | "needs_input" | "done"
   const [started, setStarted] = useState(false);
   const seen = useRef(true); // the user is looking at this terminal (dock open and tab selected)
   seen.current = visible && active;
-  const activity = useRef(null); // null | "working" | "waiting"
+  const activity = useRef(null); // null | "working" | "needs_input" | "done"
   const quietTimer = useRef(0);
+  const staleTimer = useRef(0);
   const ignoreUntil = useRef(0);
-  const setActivity = (a) => { if (activity.current !== a) { activity.current = a; onActivity?.(a); } };
-  const settle = () => setActivity(seen.current ? null : "waiting");
+  const tracker = useRef(null);
+  if (!tracker.current) tracker.current = createTerminalStateTracker();
+
+  const setActivity = (a) => {
+    if (activity.current !== a) {
+      activity.current = a;
+      setActState(a);
+      onActivity?.(a);
+    }
+  };
+  const clearTimers = () => {
+    clearTimeout(quietTimer.current);
+    clearTimeout(staleTimer.current);
+  };
+  const settle = (isClosed = false) => {
+    clearTimers();
+    const verdict = tracker.current.classify({ cli: cliRef.current, isClosed });
+    if (verdict === "needs_input") {
+      setActivity("needs_input");
+    } else if (verdict === "working" && !isClosed) {
+      setActivity("working");
+      staleTimer.current = setTimeout(() => {
+        const recheck = tracker.current.classify({ cli: cliRef.current, isClosed: false });
+        setActivity(recheck === "needs_input" ? "needs_input" : "done");
+      }, STALE_WORKING_MS);
+    } else if (isClosed || activity.current === "working") {
+      setActivity("done");
+    }
+  };
 
   const updateStatus = (s) => { setStatus(s); onStatus?.(s); };
 
   const connect = (resuming = false, reopening = false) => {
     socket.current?.close();
+    clearTimers();
+    tracker.current.reset();
+    setActivity(null);
     const t = term.current;
     t.reset();
     fit.current.fit();
@@ -84,19 +121,21 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
     ws.onopen = () => { updateStatus("running"); t.focus(); };
     ws.onmessage = (e) => {
       t.write(e.data);
-      if (Date.now() < ignoreUntil.current) return;
+      const hasVisible = tracker.current.push(e.data);
+      if (!hasVisible || Date.now() < ignoreUntil.current) return;
+      const instant = tracker.current.classify({ cli: cliRef.current, isClosed: false });
       setActivity("working");
-      clearTimeout(quietTimer.current);
-      quietTimer.current = setTimeout(settle, QUIET_MS);
+      clearTimers();
+      const delay = instant === "needs_input" ? NEEDS_INPUT_SETTLE_MS : QUIET_MS;
+      quietTimer.current = setTimeout(() => settle(false), delay);
     };
     ws.onclose = () => {
       if (socket.current !== ws) return;
       updateStatus("idle");
-      clearTimeout(quietTimer.current);
-      settle(); // a session that ended also needs a look
+      settle(true);
     };
     ws.onerror = () => {
-      t.write("\r\n\x1b[31mCannot connect to the terminal bridge on your Mac.\x1b[0m\r\n" +
+      t.write("\r\n\x1b[31mCannot connect to the host terminal bridge.\x1b[0m\r\n" +
         "Start it with: \x1b[1m./host/run.sh\x1b[0m\r\n");
       updateStatus("idle");
     };
@@ -121,7 +160,11 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
     ro.observe(host.current);
     const sub = t.onData((data) => {
       const ws = socket.current;
-      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "input", data }));
+      if (ws && ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: "input", data }));
+        // User answered or typed a new prompt: clear needs_input / done immediately.
+        if (activity.current === "needs_input" || activity.current === "done") setActivity(null);
+      }
     });
     const mo = new MutationObserver(() => { t.options.theme = themeColors(); });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
@@ -144,7 +187,7 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
     }, 50);
     return () => {
       disposed = true;
-      clearTimeout(timer); clearTimeout(quietTimer.current); ro.disconnect(); mo.disconnect(); sub.dispose();
+      clearTimeout(timer); clearTimers(); ro.disconnect(); mo.disconnect(); sub.dispose();
       const ws = socket.current; socket.current = null; ws?.close();
       t.dispose();
     };
@@ -152,7 +195,6 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
 
   useEffect(() => {
     if (visible && fit.current) requestAnimationFrame(() => { fit.current.fit(); if (active) term.current.focus(); });
-    if (visible && active && activity.current === "waiting") setActivity(null);
   }, [visible, active]);
 
   useEffect(() => {
@@ -171,6 +213,7 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
     registerSend?.((text) => {
       const ws = socket.current;
       if (!ws || ws.readyState !== 1) return false;
+      if (activity.current === "needs_input" || activity.current === "done") setActivity(null);
       ws.send(JSON.stringify({ type: "input", data: text }));
       setTimeout(() => ws.readyState === 1 && ws.send(JSON.stringify({ type: "input", data: "\r" })), 200);
       term.current?.focus();
@@ -183,7 +226,13 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
     socket.current?.close();
     updateStatus("idle");
   };
-  const label = { running: "● running", connecting: "connecting…", idle: "no session" }[status];
+  const stateChip = actState === "needs_input"
+    ? { cls: "warn", text: "🔔 needs input" }
+    : actState === "working"
+      ? { cls: "working", text: "● working…" }
+      : actState === "done"
+        ? { cls: "good", text: "✓ done" }
+        : { cls: "", text: { running: "● running", connecting: "connecting…", idle: "no session" }[status] };
 
   return (
     <div className="terminal-wrap" style={{ display: visible ? "flex" : "none" }}>
@@ -228,7 +277,7 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
               )}
             </>
           : <button className="btn danger small" onClick={stop}>Stop</button>}
-        <span className="desc">{label}</span>
+        <span className={`term-state-pill ${stateChip.cls}`}>{stateChip.text}</span>
       </div>
       <datalist id={`aw-models-${sessionKey}`}>
         {(catalog[cli] || []).map((m) => <option key={m.model_id} value={m.model_id}>{m.label}</option>)}
