@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.events import bus
-from app.modules.kanban import activity, schemas, service
+from app.modules.kanban import activity, learnings, schemas, service
 from app.modules.knowledge import service as knowledge
 from app.modules.skills import service as skills
 from app.modules.kanban.models import Project, ProjectStatus, Subtask, SubtaskStatus
@@ -377,6 +377,21 @@ def get_task_activity(
 ):
     """Chronological timeline aggregating subtasks, notes, docs, git/verify runs, checkpoints, sessions and reviews for one task."""
     return activity.task_activity(db, _call(service.get_task, db, task_id), limit=limit)
+
+
+@router.get("/tasks/{task_id}/learnings", response_model=List[schemas.LearningProposal], tags=["learnings"],
+            summary="Extract grounded retrospective learning proposals from a task's history")
+def get_task_learnings(task_id: int, db: Session = Depends(get_db)):
+    return learnings.extract_learnings(db, _call(service.get_task, db, task_id))
+
+
+@router.post("/tasks/{task_id}/learnings/apply", response_model=schemas.LearningApplyOut, tags=["learnings"],
+             summary="Promote a human-approved learning into a Knowledge Guide or Project Context")
+def apply_task_learning(task_id: int, body: schemas.LearningApplyIn, db: Session = Depends(get_db)):
+    task = _call(service.get_task, db, task_id)
+    res = _call(learnings.apply_learning, db, task, body)
+    _emit("context.updated" if body.target == "project_context" else "task.journal_changed", task.project_id, id=task.id)
+    return res
 
 
 # ---------- Real-time ----------

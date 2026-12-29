@@ -33,20 +33,20 @@
   - Endpoints unificados (`GET /api/tasks/{id}/activity` y `GET /api/projects/{id}/activity`) combinando en orden cronológico tareas, subtareas, notas, documentos, commits, `aw verify`, checkpoints, sesiones y AI reviews.
   - Pestaña **Activity** en `TaskView` y `ProjectView` con actualización en tiempo real vía SSE, agrupación por día, deep-links y filtros por categoría y búsqueda.
 
-### Fase 2 — Nivel 2: Diferenciadores Core (Paralelismo e Inteligencia) (en curso)
+### Fase 2 — Nivel 2: Diferenciadores Core (Paralelismo e Inteligencia) (Completada)
 - [x] **Git Worktrees por tarea** *(base para ejecución paralela aislada)*:
   - Toggle por proyecto (*Isolated git worktrees*, off por defecto para preservar compatibilidad).
   - Un worktree por `(task, git_root)` dentro de `WORKSPACE_REPOS_HOST/.aw-worktrees/` con puntero `.git` relativo para compatibilidad nativa entre Docker (`/repos`) y host (macOS y Linux).
   - `Executor`, `Reviewer`, `Checkpoints`, `Diff`, `Code Review`, `Verify` y `terminal_bridge` operan sobre el worktree aislado; detección de solapamiento de archivos entre tareas activas (`GET /api/tasks/{id}/overlaps`); limpieza explícita segura (`DELETE /api/tasks/{id}/worktrees`) que rechaza cambios pendientes sin `force`.
-- [ ] **Orquestación semi-automática con aprobación humana (Pipeline Runner)**:
-  - Modo *"Run next ready subtask"* / bucle asistido: Checkpoint → Executor → `aw verify` → Reviewer → pausa obligatoria en **Inbox** para aprobación humana (`Approve`).
+- [x] **Orquestación semi-automática con aprobación humana (Pipeline Runner)**:
+  - Endpoint `POST /api/tasks/{id}/pipeline/prepare` + acción **"▶ Run next"** y barra de estado de pipeline en `TaskView`: crea rama/worktree + Checkpoint → lanza `Executor` (con CLI enrutado) → al pasar `verify` y entrar en `IN_REVIEW`, lanza automáticamente `Reviewer` y pausa de forma obligatoria para aprobación humana (`Approve`).
 - [x] **Multi-CLI inteligente / Routing por rol y Budget Guards**:
   - Endpoints `GET/PUT /api/routing` + tarjeta **Role routing & budget guard** en `Tools → Agent modes` (incluye preset *Cross-review* para asignar un segundo proveedor al `Reviewer`/`Planner`).
   - Alertas suaves configurables (80 % por defecto) con recomendación y cambio rápido de CLI tanto en `Tools → Usage & Quotas` como en el desplegable `▸ Terminal` (`ModeMenu`).
-- [ ] **Indexación real de código y ADRs propios del repo en el RAG**:
-  - Indexar `README.md`, `AGENTS.md`, `CLAUDE.md`, ADRs, esquemas OpenAPI/DB y mapa de módulos de cada repositorio registrado (con reindexado incremental tras commits).
-- [ ] **Learning Loop / Retrospectiva automática al cerrar una tarea**:
-  - Acción *"Extract learnings"* al completar una tarea: analiza fallos de verificación, comentarios de review y notas `discarded` para proponer nuevas guías en `Knowledge`, actualizaciones de `Project context` o mejoras en `Skills` (siempre con aprobación humana).
+- [x] **Indexación real de código y ADRs propios del repo en el RAG**:
+  - Nuevo indexador `repo_indexer.py` + `POST /api/knowledge/projects/{id}/index-repo` (y reindexado incremental en segundo plano tras cada `commit`): indexa `README.md`, `AGENTS.md`, `CLAUDE.md`, `ROADMAP.md`, `docs/`/`adr/` y un **Architecture & Module Map** autogenerado con rutas HTTP y símbolos exportados, visible en `Knowledge` y `aw search`.
+- [x] **Learning Loop / Retrospectiva automática al cerrar una tarea**:
+  - Endpoints `GET /api/tasks/{id}/learnings` y `POST /api/tasks/{id}/learnings/apply` + modal **✦ Extract learnings** en `TaskView`: analiza fallos de `verify`, comentarios de code review, findings aceptados, bloqueos y decisiones/`discarded` del diario para proponer nuevas guías en `Knowledge` o reglas en `Project context` (siempre bajo aprobación explícita humana).
 
 ### Fase 3 — Nivel 3: Operaciones, Seguridad y Benchmarks
 - [ ] **Execution Runner en Host para `verify_command`** (macOS + Linux):

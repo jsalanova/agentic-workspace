@@ -292,3 +292,25 @@ class ActivityEvent(BaseModel):
     repo_name: Optional[str] = None
     duration_ms: Optional[int] = None
     meta: Optional[dict] = None
+
+
+class LearningProposal(BaseModel):
+    id: str
+    source: Literal["verify_failure", "decision", "discarded", "review", "ai_finding", "blocker"]
+    target: Literal["guide", "project_context"]
+    title: str
+    content: str
+    evidence: str
+
+
+class LearningApplyIn(BaseModel):
+    target: Literal["guide", "project_context"]
+    title: str = Field(..., min_length=1, max_length=200)
+    content: str = Field(..., min_length=1, max_length=50000)
+    scope: Literal["project", "global"] = "project"
+
+
+class LearningApplyOut(BaseModel):
+    target: Literal["guide", "project_context"]
+    guide_id: Optional[int] = None
+    message: str
