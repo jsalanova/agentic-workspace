@@ -25,7 +25,7 @@ import app.modules.initiatives.models  # noqa: F401
 from app.modules.knowledge import vectorstore
 import app.modules.workspace.models  # noqa: F401
 from app.core.config import settings
-from app.core.database import Base, engine
+from app.core.database import Base, engine, init_db
 from app.main import app
 
 
@@ -33,7 +33,9 @@ from app.main import app
 def client():
     vectorstore.reset_for_tests()
     Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP TABLE IF EXISTS schema_migrations")
+    init_db()
     for entry in os.listdir(settings.repos_root):
         shutil.rmtree(os.path.join(settings.repos_root, entry), ignore_errors=True)
     return TestClient(app)

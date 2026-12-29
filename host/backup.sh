@@ -26,7 +26,8 @@ case "$cmd" in
     curl -fsS -D "$hdr" -o "$out" "$API/api/backup/export" || { rm -f "$out"; echo "Backend not reachable at $API" >&2; exit 1; }
     skills=$(awk -F': ' 'tolower($1)=="x-aw-skills"{print $2+0}' "$hdr")
     guides=$(awk -F': ' 'tolower($1)=="x-aw-guides"{print $2+0}' "$hdr")
-    echo "Saved $out ($skills skills, $guides guides)"
+    templates=$(awk -F': ' 'tolower($1)=="x-aw-templates"{print $2+0}' "$hdr")
+    echo "Saved $out ($skills skills, $guides guides, $templates templates)"
     if [ -n "$keep" ]; then
       ls -1t "$dir"/aw-backup-*.zip | tail -n +"$((keep + 1))" | while read -r old; do rm -f "$old"; echo "Removed old backup $old"; done
     fi

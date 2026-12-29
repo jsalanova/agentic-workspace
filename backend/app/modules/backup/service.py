@@ -96,6 +96,8 @@ def _read_zip(data: bytes) -> Dict[str, str]:
 
 def import_zip(db: Session, data: bytes, mode: str) -> Tuple[dict, List[int]]:
     """Returns (report, ids of guides to (re)index). `overwrite` updates items that exist, `skip` keeps them."""
+    if mode == "keep":
+        mode = "skip"
     if mode not in MODES:
         raise Conflict("mode must be one of: {}.".format(", ".join(MODES)))
     entries = _read_zip(data)

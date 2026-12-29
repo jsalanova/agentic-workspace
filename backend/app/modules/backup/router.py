@@ -1,14 +1,43 @@
 from datetime import datetime
+import os
+import tempfile
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.core.database import engine, get_db, system_status
 from app.core.events import bus
+from app.core.migrations import hot_backup_sqlite, _sqlite_path
 from app.modules.backup import service
 from app.modules.kanban.service import Conflict
 
 router = APIRouter(prefix="/api/backup", tags=["backup"])
+
+
+@router.get("/system-status", summary="Database schema version, migration history, integrity, and auto-backups")
+def get_system_status():
+    return system_status(engine)
+
+
+@router.get("/db-snapshot", summary="Download a consistent hot snapshot of the full SQLite database")
+def download_db_snapshot():
+    path = _sqlite_path(engine)
+    if not path or not os.path.isfile(path):
+        raise HTTPException(409, "No file-backed SQLite database available to snapshot.")
+    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as tf:
+        tmp = tf.name
+    try:
+        hot_backup_sqlite(path, tmp)
+        with open(tmp, "rb") as f:
+            data = f.read()
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    name = "aw-db-{}.db".format(datetime.now().strftime("%Y%m%d-%H%M%S"))
+    return Response(data, media_type="application/octet-stream", headers={
+        "Content-Disposition": 'attachment; filename="{}"'.format(name),
+        "Access-Control-Expose-Headers": "Content-Disposition",
+    })
 
 
 @router.get("/export", summary="Download the skills and global guides as a zip")

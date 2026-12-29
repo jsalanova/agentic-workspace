@@ -134,6 +134,7 @@ export const api = {
   // knowledge
   knowledgeStatus: () => request("GET", "/api/knowledge/status"),
   knowledgeReindex: () => request("POST", "/api/knowledge/reindex"),
+  systemStatus: () => request("GET", "/api/backup/system-status"),
   importBackup: async (file, mode) => {
     const res = await fetch(`/api/backup/import?mode=${mode}`, { method: "POST", headers: { "Content-Type": "application/zip" }, body: file });
     const data = await res.json().catch(() => ({}));

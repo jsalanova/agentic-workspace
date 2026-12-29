@@ -21,6 +21,7 @@
 - [x] **Notificaciones nativas cross-platform** en `host/terminal_bridge.py`: `osascript` en macOS y `notify-send` en Linux (para recordatorios de Todo y alertas del bridge).
 - [x] **`aw shot` y `aw doctor-ui` cross-platform** (`host/ui/ui_shot.js` y `host/aw`): compatibilidad ESM en Node 20+ y autodetección de Chrome/Chromium/Edge en macOS y Linux.
 - [x] **Gestión de servicio unificada** (`host/service.sh`): soporta `launchd` en macOS (envolviendo `launchagent.sh`) y `systemd --user` en Linux (`install | uninstall | restart | status | logs`), y limpieza portátil de puerto en `host/run.sh`.
+- [x] **Actualizaciones seguras multi-máquina y migraciones versionadas** (`host/update.sh`, `backend/app/core/migrations.py`, `UPGRADING.md`): registro `schema_migrations`, snapshots automáticos en caliente de SQLite antes de migrar, guarda contra apertura de DB más nueva, `host/update.sh` (`--check`, `status`, `rollback`) con detección de cambios en `.env.example`, rebuild inteligente y panel **Safe updates & database migrations** en `Tools → Backup & Updates`.
 
 ### Fase 1 — Nivel 1: Observabilidad, Plantillas y Timeline (Completada)
 - [x] **Detección real de estado del agente en terminal (`Working / Needs input / Done`)**:

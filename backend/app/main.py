@@ -55,7 +55,15 @@ app.include_router(backup_router)
 
 @app.get("/api/health", tags=["meta"])
 def health():
-    return {"status": "ok"}
+    from app.core.database import LATEST_SCHEMA_VERSION, current_schema_version, engine
+    schema_version = current_schema_version(engine)
+    return {
+        "status": "ok",
+        "version": app.version,
+        "schema_version": schema_version,
+        "latest_schema_version": LATEST_SCHEMA_VERSION,
+        "up_to_date": schema_version == LATEST_SCHEMA_VERSION,
+    }
 
 
 # Serve the built SPA (present in the Docker image); must be mounted last.

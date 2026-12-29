@@ -12,9 +12,18 @@ const CLI_CHOICES = [
   { id: "claude", short: "Claude", label: "Claude CLI", hint: "Anthropic Claude Code CLI (claude)" },
 ];
 
+const fmtBytes = (b) => {
+  if (!b) return "0 B";
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+  return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+};
+
 export default function ToolsView({ version, onError }) {
   const [counts, setCounts] = useState(null);
-  const [mode, setMode] = useState("keep");
+  const [sysStatus, setSysStatus] = useState(null);
+  const [copiedCmd, setCopiedCmd] = useState("");
+  const [mode, setMode] = useState("skip");
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState(null);
   const [tab, setTab] = useState(localStorage.getItem("tools-tab") || "usage");
@@ -29,9 +38,18 @@ export default function ToolsView({ version, onError }) {
   };
 
   const load = () => {
-    Promise.all([api.skills(), api.guides(), api.templates()])
-      .then(([s, g, t]) => setCounts({ skills: s.length, guides: g.filter((x) => !x.project_id).length, templates: t.length }))
+    Promise.all([api.skills(), api.guides(), api.templates(), api.systemStatus().catch(() => null)])
+      .then(([s, g, t, sys]) => {
+        setCounts({ skills: s.length, guides: g.filter((x) => !x.project_id).length, templates: t.length });
+        if (sys) setSysStatus(sys);
+      })
       .catch((e) => onError(e.message));
+  };
+  const copyCmd = (cmd) => {
+    navigator.clipboard?.writeText(cmd).then(() => {
+      setCopiedCmd(cmd);
+      setTimeout(() => setCopiedCmd((c) => (c === cmd ? "" : c)), 1800);
+    }).catch(() => {});
   };
   useEffect(() => { load(); }, [version]);
   useEffect(() => {
@@ -85,7 +103,7 @@ export default function ToolsView({ version, onError }) {
           </div>
         </div>
         <div className="tabs">
-          {[["usage", "Usage & Quotas"], ["modes", "Agent modes"], ["backup", "Backup"]].map(([id, label]) => (
+          {[["usage", "Usage & Quotas"], ["modes", "Agent modes"], ["backup", "Backup & Updates"]].map(([id, label]) => (
             <button key={id} className={`tab ${tab === id ? "active" : ""}`} onClick={() => pick(id)}>{label}</button>
           ))}
         </div>
@@ -125,7 +143,7 @@ export default function ToolsView({ version, onError }) {
               <label className="field" style={{ marginBottom: 10 }}>
                 Conflict strategy
                 <select className="input" value={mode} onChange={(e) => setMode(e.target.value)}>
-                  <option value="keep">Keep existing (only add new items)</option>
+                  <option value="skip">Keep existing (only add new items)</option>
                   <option value="overwrite">Overwrite existing items with archive</option>
                 </select>
               </label>
@@ -151,6 +169,72 @@ export default function ToolsView({ version, onError }) {
                   {report.errors.map((m, i) => <div key={i} className="due-over">⚠ {m}</div>)}
                 </div>
               )}
+            </section>
+
+            <section className="panel backup-card backup-card-wide">
+              <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                <div>
+                  <h4 style={{ margin: 0 }}>Safe updates & database migrations</h4>
+                  <p className="muted" style={{ marginTop: 4 }}>
+                    Update across macOS and Linux with automatic hot SQLite backups, <code>.env</code> drift checks, smart rebuilds, and one-command rollback.
+                  </p>
+                </div>
+                <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                  {sysStatus ? (
+                    <>
+                      <span className={`badge ${sysStatus.up_to_date ? "ok" : ""}`}>
+                        Schema v{sysStatus.schema_version}/v{sysStatus.latest_schema_version}
+                      </span>
+                      <span className={`badge ${sysStatus.integrity_ok ? "ok" : "warn"}`}>
+                        {sysStatus.integrity_ok ? "Integrity OK" : "Integrity check failed"}
+                      </span>
+                      <span className="badge">{fmtBytes(sysStatus.db_size_bytes)}</span>
+                    </>
+                  ) : (
+                    <span className="badge">Loading status…</span>
+                  )}
+                </div>
+              </div>
+
+              <div className="update-cmd-grid">
+                {[
+                  { cmd: "./host/update.sh --check", label: "Preview incoming changes & migrations" },
+                  { cmd: "./host/update.sh", label: "Backup, pull, migrate, rebuild & verify" },
+                  { cmd: "./host/update.sh rollback", label: "Restore previous commit + SQLite snapshot" },
+                ].map(({ cmd, label }) => (
+                  <div key={cmd} className="update-cmd-row">
+                    <div className="update-cmd-meta">
+                      <code>{cmd}</code>
+                      <span className="muted">{label}</span>
+                    </div>
+                    <button type="button" className="btn ghost sm" onClick={() => copyCmd(cmd)}>
+                      {copiedCmd === cmd ? "Copied ✓" : "Copy"}
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="backup-actions" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+                <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
+                  <a className="btn secondary" href="/api/backup/db-snapshot" download>↓ Full DB snapshot (.db)</a>
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    Auto pre-migration backups in volume: {sysStatus ? sysStatus.auto_backups.length : "…"}
+                  </span>
+                </div>
+                {sysStatus && sysStatus.applied_migrations.length > 0 && (
+                  <details className="migrations-details">
+                    <summary>Migration history ({sysStatus.applied_migrations.length})</summary>
+                    <ul className="migrations-list">
+                      {sysStatus.applied_migrations.map((m) => (
+                        <li key={m.version}>
+                          <code>v{m.version}</code> <span>{m.name}</span>
+                          <span className="muted">{m.applied_at}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
             </section>
           </div>
         )}
