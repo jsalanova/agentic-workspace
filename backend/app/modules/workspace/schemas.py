@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -124,6 +124,10 @@ class AccountQuotaIn(BaseModel):
     limit: int = Field(..., gt=0)
 
 
+class CliQuotaIn(BaseModel):
+    payload: Dict[str, Any] = Field(default_factory=dict)
+
+
 class TerminalUsageBatch(BaseModel):
     sessions: List[TerminalUsageIn] = Field(..., max_length=2000)
 
@@ -166,6 +170,7 @@ class ModeSettingIn(BaseModel):
 
 
 class ModeSettingOut(ModeSettingIn):
+    cli: str = "copilot"
     mode: str
 
 

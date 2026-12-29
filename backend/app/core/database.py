@@ -89,6 +89,33 @@ def migrate_epic_naming(eng) -> bool:
     return True
 
 
+def migrate_mode_settings_cli(eng) -> bool:
+    """Adds `cli` to the composite primary key of `mode_settings`, tagging legacy rows as `copilot`."""
+    insp = inspect(eng)
+    if not insp.has_table("mode_settings"):
+        return False
+    cols = {c["name"] for c in insp.get_columns("mode_settings")}
+    if "cli" in cols:
+        return False
+    with eng.begin() as conn:
+        conn.execute(text("ALTER TABLE mode_settings RENAME TO mode_settings_old"))
+        conn.execute(text(
+            "CREATE TABLE mode_settings ("
+            "cli VARCHAR(20) NOT NULL, "
+            "mode VARCHAR(20) NOT NULL, "
+            "model VARCHAR(60), "
+            "effort VARCHAR(20), "
+            "max_credits VARCHAR(20), "
+            "PRIMARY KEY (cli, mode))"
+        ))
+        conn.execute(text(
+            "INSERT INTO mode_settings (cli, mode, model, effort, max_credits) "
+            "SELECT 'copilot', mode, model, effort, max_credits FROM mode_settings_old"
+        ))
+        conn.execute(text("DROP TABLE mode_settings_old"))
+    return True
+
+
 def init_db() -> None:
     import app.modules.repos.models  # noqa: F401  (registers tables)
     import app.modules.kanban.models  # noqa: F401
@@ -102,6 +129,7 @@ def init_db() -> None:
 
     _check_legacy_schema()
     migrate_epic_naming(engine)
+    migrate_mode_settings_cli(engine)
     Base.metadata.create_all(engine)
     _add_missing_columns()  # before the indexes: a new indexed column must exist first
     for table in Base.metadata.sorted_tables:

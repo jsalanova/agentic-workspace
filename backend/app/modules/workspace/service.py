@@ -18,7 +18,7 @@ from app.modules.knowledge.models import KnowledgeDoc
 from app.modules.repos.models import Repo
 from app.modules.skills.models import Skill
 from app.modules.workspace import git, schemas
-from app.modules.workspace.models import AccountQuota, CommandRun, TaskBranch, ModeSetting, ModelOption, TerminalSession
+from app.modules.workspace.models import AccountQuota, CliQuota, CommandRun, TaskBranch, ModeSetting, ModelOption, TerminalSession
 from app.modules.workspace.runner import run
 
 _locks: Dict[str, threading.Lock] = {}
@@ -371,6 +371,15 @@ def put_account_quota(db: Session, account: str, data: schemas.AccountQuotaIn) -
     db.commit()
 
 
+def put_cli_quota(db: Session, cli: str, data: schemas.CliQuotaIn) -> None:
+    if cli not in SYNCABLE_CLIS:
+        raise NotFound("Unknown CLI '{}'".format(cli))
+    rec = db.get(CliQuota, cli) or CliQuota(cli=cli)
+    rec.payload, rec.synced_at = data.payload, func.now()
+    db.add(rec)
+    db.commit()
+
+
 def search_workspace(db: Session, q: str) -> list:
     """Return navigation metadata only. Keep a few matches per type so documents don't crowd out tasks."""
     results = []
@@ -485,31 +494,44 @@ def usage_summary(db: Session) -> dict:
             by_project[e["project"]] = by_project.get(e["project"], 0) + e["aic"]
         a["by_project"] = sorted(({"project": k, "aic": round(v, 2)} for k, v in by_project.items()), key=lambda p: -p["aic"])
         out.append(a)
-    return {"accounts": sorted(out, key=lambda a: -a["aic"])}
+    cli_quotas = {
+        q.cli: {"payload": q.payload, "synced_at": q.synced_at.isoformat()}
+        for q in db.scalars(select(CliQuota))
+    }
+    return {"accounts": sorted(out, key=lambda a: -a["aic"]), "cli_quotas": cli_quotas}
 
 
 # ---------- Mode settings ----------
-def list_mode_settings(db: Session) -> List[schemas.ModeSettingOut]:
-    saved = {m.mode: m for m in db.scalars(select(ModeSetting))}
-    return [schemas.ModeSettingOut(mode=m, model=saved[m].model, effort=saved[m].effort, max_credits=saved[m].max_credits)
-            if m in saved else schemas.ModeSettingOut(mode=m) for m in schemas.AGENT_MODES]
+def list_mode_settings(db: Session, cli: str = "copilot") -> List[schemas.ModeSettingOut]:
+    if cli not in SYNCABLE_CLIS:
+        raise NotFound("Unknown CLI '{}'".format(cli))
+    saved = {m.mode: m for m in db.scalars(select(ModeSetting).where(ModeSetting.cli == cli))}
+    return [schemas.ModeSettingOut(cli=cli, mode=m, model=saved[m].model, effort=saved[m].effort, max_credits=saved[m].max_credits)
+            if m in saved else schemas.ModeSettingOut(cli=cli, mode=m) for m in schemas.AGENT_MODES]
 
 
-def put_mode_setting(db: Session, mode: str, data: schemas.ModeSettingIn) -> schemas.ModeSettingOut:
+def put_mode_setting(db: Session, mode: str, data: schemas.ModeSettingIn, cli: str = "copilot") -> schemas.ModeSettingOut:
+    if cli not in SYNCABLE_CLIS:
+        raise NotFound("Unknown CLI '{}'".format(cli))
     if mode not in schemas.AGENT_MODES:
         raise NotFound("Unknown mode '{}'".format(mode))
-    rec = db.get(ModeSetting, mode) or ModeSetting(mode=mode)
+    rec = db.get(ModeSetting, (cli, mode)) or ModeSetting(cli=cli, mode=mode)
     rec.model, rec.effort, rec.max_credits = data.model or None, data.effort or None, data.max_credits or None
     db.add(rec)
     db.commit()
-    return schemas.ModeSettingOut(mode=mode, model=rec.model, effort=rec.effort, max_credits=rec.max_credits)
+    return schemas.ModeSettingOut(cli=cli, mode=mode, model=rec.model, effort=rec.effort, max_credits=rec.max_credits)
 
 
 # ---------- Model catalog ----------
-SYNCABLE_CLIS = ("copilot", "claude")
+SYNCABLE_CLIS = ("copilot", "claude", "agy")
 BUILTIN_MODELS = {  # shown until the first sync; the Claude CLI accepts these aliases
     "copilot": [("auto", "Auto")],
     "claude": [("opus", "Opus (alias)"), ("sonnet", "Sonnet (alias)"), ("haiku", "Haiku (alias)")],
+    "agy": [
+        ("gemini-4-neon-high", "Gemini Neon (High)"),
+        ("gemini-helium-high", "Gemini Helium (High)"),
+        ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)"),
+    ],
 }
 
 

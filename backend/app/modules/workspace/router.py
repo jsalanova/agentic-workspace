@@ -197,6 +197,12 @@ def put_account_quota(account: str, body: schemas.AccountQuotaIn, db: Session = 
     service.put_account_quota(db, account, body)
 
 
+@router.put("/cli-quota/{cli}", status_code=204, tags=["terminals"],
+            summary="Store a structured quota snapshot of a CLI provider (e.g. agy)")
+def put_cli_quota(cli: str, body: schemas.CliQuotaIn, db: Session = Depends(get_db)):
+    _call(service.put_cli_quota, db, cli, body)
+
+
 @router.get("/search", tags=["workspace"], summary="Find workspace items for the command palette")
 def search_workspace(q: str = Query(..., min_length=1, max_length=120, pattern=r"\S"), db: Session = Depends(get_db)):
     return service.search_workspace(db, q.strip())
@@ -221,16 +227,16 @@ def delete_terminal_session(session_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/mode-settings", response_model=List[schemas.ModeSettingOut], tags=["terminals"],
-            summary="Default model options of every agent mode")
-def list_mode_settings(db: Session = Depends(get_db)):
-    return service.list_mode_settings(db)
+            summary="Default model options of every agent mode for a CLI")
+def list_mode_settings(cli: str = Query("copilot"), db: Session = Depends(get_db)):
+    return _call(service.list_mode_settings, db, cli)
 
 
 @router.put("/mode-settings/{mode}", response_model=schemas.ModeSettingOut, tags=["terminals"],
-            summary="Set the default model, reasoning effort and credit limit of an agent mode")
-def put_mode_setting(mode: str, body: schemas.ModeSettingIn, db: Session = Depends(get_db)):
+            summary="Set the default model, reasoning effort and credit limit of an agent mode for a CLI")
+def put_mode_setting(mode: str, body: schemas.ModeSettingIn, cli: str = Query("copilot"), db: Session = Depends(get_db)):
     """Empty values mean 'the CLI's own default'. Terminals of that mode start with these (editable per session)."""
-    return _call(service.put_mode_setting, db, mode, body)
+    return _call(service.put_mode_setting, db, mode, body, cli)
 
 
 @router.get("/model-catalog", response_model=dict, tags=["terminals"],

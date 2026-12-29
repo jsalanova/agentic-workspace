@@ -413,21 +413,46 @@ def test_mode_settings(client):
     rows = {r["mode"]: r for r in client.get("/api/mode-settings").json()}
     assert set(rows) == {"executor", "planner", "reviewer", "researcher", "initiative"} and rows["planner"]["model"] is None
     r = client.put("/api/mode-settings/planner", json={"model": "claude-haiku-4.5", "effort": "low"})
-    assert r.status_code == 200 and r.json()["model"] == "claude-haiku-4.5"
+    assert r.status_code == 200 and r.json()["model"] == "claude-haiku-4.5" and r.json()["cli"] == "copilot"
     assert {x["mode"]: x for x in client.get("/api/mode-settings").json()}["planner"]["effort"] == "low"
+    # Per-CLI isolation: agy settings do not collide with copilot settings
+    agy_put = client.put("/api/mode-settings/planner?cli=agy", json={"model": "gemini-helium-high", "effort": "medium"})
+    assert agy_put.status_code == 200 and agy_put.json()["cli"] == "agy" and agy_put.json()["model"] == "gemini-helium-high"
+    assert {x["mode"]: x for x in client.get("/api/mode-settings?cli=agy").json()}["planner"]["model"] == "gemini-helium-high"
+    assert {x["mode"]: x for x in client.get("/api/mode-settings?cli=copilot").json()}["planner"]["model"] == "claude-haiku-4.5"
     assert client.put("/api/mode-settings/planner", json={}).json()["model"] is None
     assert client.put("/api/mode-settings/nope", json={}).status_code == 404
+    assert client.put("/api/mode-settings/planner?cli=nope", json={}).status_code == 404
+    assert client.get("/api/mode-settings?cli=nope").status_code == 404
     assert client.put("/api/mode-settings/planner", json={"effort": "ultra"}).status_code == 422
 
 
 def test_model_catalog(client):
     cat = client.get("/api/model-catalog").json()
     assert cat["copilot"][0]["model_id"] == "auto" and cat["claude"][0]["synced_at"] is None
+    assert cat["agy"][0]["model_id"] == "gemini-4-neon-high" and cat["agy"][0]["synced_at"] is None
     models = [{"model_id": "gpt-6.1-sol", "label": "GPT-6.1 Sol", "category": "Powerful"},
               {"model_id": "claude-haiku-4.5", "label": "Claude Haiku 4.5"},
               {"model_id": "gpt-6.1-sol", "label": "dup"}]
     assert len(client.put("/api/model-catalog/copilot", json={"models": models}).json()) == 2
     got = client.get("/api/model-catalog").json()["copilot"]
     assert [m["model_id"] for m in got] == ["gpt-6.1-sol", "claude-haiku-4.5"] and got[0]["synced_at"]
+    agy_models = [{"model_id": "gemini-4-neon-high", "label": "Gemini Neon (High)", "category": "Gemini"}]
+    assert len(client.put("/api/model-catalog/agy", json={"models": agy_models}).json()) == 1
     assert client.put("/api/model-catalog/nope", json={"models": models}).status_code == 404
     assert client.put("/api/model-catalog/copilot", json={"models": [{"model_id": "bad id"}]}).status_code == 422
+
+
+def test_cli_quota_in_usage(client):
+    payload = {
+        "description": "Shared limits",
+        "groups": [{
+            "name": "Gemini Models",
+            "buckets": [{"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.7}],
+        }],
+    }
+    assert client.put("/api/cli-quota/agy", json={"payload": payload}).status_code == 204
+    assert client.put("/api/cli-quota/unknown", json={"payload": payload}).status_code == 404
+    usage = client.get("/api/usage").json()
+    assert usage["cli_quotas"]["agy"]["payload"]["groups"][0]["name"] == "Gemini Models"
+    assert usage["cli_quotas"]["agy"]["synced_at"]

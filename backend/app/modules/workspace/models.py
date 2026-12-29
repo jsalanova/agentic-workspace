@@ -74,10 +74,11 @@ class TerminalSession(Base):
 
 
 class ModeSetting(Base):
-    """Default model options of an agent mode; terminals start with these unless overridden."""
+    """Default model options of an agent mode per CLI; terminals start with these unless overridden."""
 
     __tablename__ = "mode_settings"
 
+    cli: Mapped[str] = mapped_column(String(20), primary_key=True, default="copilot")
     mode: Mapped[str] = mapped_column(String(20), primary_key=True)
     model: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
     effort: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
@@ -92,6 +93,16 @@ class AccountQuota(Base):
     account: Mapped[str] = mapped_column(String(100), primary_key=True)
     used: Mapped[int] = mapped_column(Integer)
     limit: Mapped[int] = mapped_column(Integer)
+    synced_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class CliQuota(Base):
+    """Structured quota snapshot of a CLI provider (e.g. Antigravity `agy usage --json`)."""
+
+    __tablename__ = "cli_quotas"
+
+    cli: Mapped[str] = mapped_column(String(20), primary_key=True)
+    payload: Mapped[dict] = mapped_column(JSON)
     synced_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 

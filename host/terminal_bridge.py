@@ -31,6 +31,19 @@ import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
+from cli_adapters import (
+    AI_CLIS,
+    CLIS,
+    MODEL_RE,
+    MODES,
+    UUID_RE,
+    agy_brain_ids,
+    build_argv,
+    cli_session_exists,
+    parse_agy_models,
+    parse_agy_usage,
+)
+
 ROOT = Path(__file__).resolve().parent.parent
 HOST_DIR = str(Path(__file__).resolve().parent)
 API = os.environ.get("WORKSPACE_API", "http://127.0.0.1:8000")
@@ -40,8 +53,7 @@ ALLOWED_ORIGINS = {
         "BRIDGE_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000,http://localhost:5173"
     ).split(",")
 }
-ALLOWED_HOSTS = {"localhost", "127.0.0.1", "[::1]"}  # anti DNS-rebinding: the bridge opens shells on your Mac
-CLIS = {"copilot": "copilot", "claude": "claude", "shell": os.environ.get("SHELL", "/bin/zsh")}
+ALLOWED_HOSTS = {"localhost", "127.0.0.1", "[::1]"}  # anti DNS-rebinding: the bridge opens shells on the host
 
 app = FastAPI(title="Agentic Workspace terminal bridge")
 app.add_middleware(CORSMiddleware, allow_origins=sorted(ALLOWED_ORIGINS), allow_methods=["GET", "POST", "DELETE"])
@@ -102,11 +114,11 @@ TMUX_SETUP = [  # global options of the isolated server; the UI is xterm.js, so 
 
 
 SECRET_NAME = re.compile(r"(TOKEN|SECRET|PASSW|PASSWD|API_?KEY|CREDENTIAL|PRIVATE|_KEY$|^AWS_|^NPM_CONFIG_)", re.I)
-CLI_ENV_KEEP = re.compile(r"^(COPILOT_|GH_TOKEN$|GITHUB_TOKEN$|ANTHROPIC_|CLAUDE_)")  # the CLIs' own credentials
+CLI_ENV_KEEP = re.compile(r"^(COPILOT_|GH_TOKEN$|GITHUB_TOKEN$|ANTHROPIC_|CLAUDE_|ANTIGRAVITY_|GEMINI_|GOOGLE_)")  # the CLIs' own credentials
 
 
 def agent_env() -> dict:
-    """Agent environment: the bridge's own, minus variables that look like secrets (except Copilot/Claude ones)."""
+    """Agent environment: the bridge's own, minus variables that look like secrets (except supported CLI ones)."""
     return {k: v for k, v in os.environ.items() if CLI_ENV_KEEP.match(k) or not SECRET_NAME.search(k)}
 
 
@@ -143,18 +155,6 @@ def tmux_kill(name: str):
     tmux_run("kill-session", "-t", f"={name}")
 
 
-NET_DENY = ["shell(curl:*)", "shell(wget:*)", "shell(nc:*)"]  # the agent uses `aw`, not the API by hand (e.g. verify_command)
-READ_ONLY_DENY = ["write", "shell(git commit:*)", "shell(git push:*)", "shell(git checkout:*)",
-                  "shell(git reset:*)", "shell(rm:*)", "shell(sudo:*)"] + NET_DENY
-DESTRUCTIVE_DENY = ["shell(git push:*)", "shell(git reset --hard:*)", "shell(git clean:*)", "shell(git branch -D:*)",
-                    "shell(git checkout:*)", "shell(git switch:*)", "shell(rm -rf:*)", "shell(sudo:*)"] + NET_DENY
-MODES = {  # mode -> Copilot --deny-tool flags (aw also applies its own per-mode list)
-    "executor": DESTRUCTIVE_DENY,
-    "planner": READ_ONLY_DENY,
-    "reviewer": READ_ONLY_DENY,
-    "researcher": READ_ONLY_DENY,
-    "initiative": READ_ONLY_DENY,
-}
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 
 
@@ -172,20 +172,8 @@ FOCUS_PROMPT = (
 )
 
 
-MODEL_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,60}$")
 CREDITS_RE = re.compile(r"^\d{1,6}(\.\d{1,2})?$")
 EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh", "max"}
-UUID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
-
-
-def cli_session_exists(cli: str, sid: str) -> bool:
-    """Does the CLI still keep the conversation `sid` on this Mac? (it may have been pruned or deleted)"""
-    home = Path.home()
-    if cli == "copilot":
-        return (home / ".copilot" / "session-state" / sid).is_dir()
-    if cli == "claude":
-        return any((home / ".claude" / "projects").glob(f"*/{sid}.jsonl"))
-    return False
 
 
 def copilot_account() -> Optional[str]:
@@ -365,27 +353,56 @@ async def kill_all_sessions():
     return {"killed": keys}
 
 
-MODEL_ROW = re.compile(r"^\s*(?:❯\s*)?(?P<label>\S.*?)\s{2,}(?P<cat>Powerful|Versatile|Lightweight)\s+\S+\s+\S+")
+MODEL_ROW_LEGACY = re.compile(r"^\s*(?:❯\s*)?(?P<label>\S.*?)\s{2,}(?P<cat>Powerful|Versatile|Lightweight)\s+\S+\s+\S+")
+MODEL_ROW_V2 = re.compile(
+    r"^\s*(?:❯\s*)?(?P<label>\S.*?)\s{2,}(?P<ctx>\d+(?:\.\d+)?[KM])\s{2,}(?P<reason>Low|Medium|High|XHigh|Max|—|-)(?:\s{2,}(?P<status>\S.*))?$",
+    re.I,
+)
+MODEL_SECTIONS = {
+    "recent models": "Recent",
+    "local and self-hosted": "Local",
+    "recommended models": "Recommended",
+    "new models": "New",
+    "other models": "Other",
+    "unavailable models": "Unavailable",
+}
 
 
 def model_id_from_label(label: str) -> str:
-    """Copilot lists display names; the id is the lowercased name (e.g. 'GPT-6.1 Sol' -> gpt-6.1-sol)."""
-    label = re.sub(r"\s*\((default|preview)\)|\s*✓", "", label, flags=re.I)
-    label = label.replace("(fast mode)", "fast")
-    return re.sub(r"[^a-z0-9.]+", "-", label.lower()).strip("-")
+    """Copilot lists display names; the id is the lowercased name (e.g. 'GPT-6.1 Sol' -> gpt-6.1-sol).
+    Local model identifiers that already contain ':' (e.g. 'qwen3.6:27b-q4_K_M') are kept intact."""
+    clean = re.sub(r"\s*(?:\((?:default|preview)\)|!\s*Retiring|✓|\*)", "", label, flags=re.I).strip()
+    if ":" in clean and " " not in clean:
+        return clean
+    clean = clean.replace("(fast mode)", "fast")
+    return re.sub(r"[^a-z0-9.]+", "-", clean.lower()).strip("-")
 
 
 def parse_copilot_models(screen: str) -> List[dict]:
     out, seen = [{"model_id": "auto", "label": "Auto", "category": ""}], {"auto"}
+    section = ""
     for line in screen.splitlines():
-        m = MODEL_ROW.match(line)
-        if not m:
+        stripped = line.strip()
+        if stripped.lower() in MODEL_SECTIONS:
+            section = MODEL_SECTIONS[stripped.lower()]
             continue
-        label = re.sub(r"\s*\(default\)|\s*✓", "", m["label"]).strip()
-        mid = model_id_from_label(label)
+        if section == "Unavailable":
+            continue
+        m = MODEL_ROW_LEGACY.match(line)
+        if m:
+            cat = m["cat"]
+            raw_label = m["label"]
+        else:
+            m = MODEL_ROW_V2.match(line)
+            if not m:
+                continue
+            cat = section
+            raw_label = m["label"]
+        label = re.sub(r"\s*(?:\((?:default|preview)\)|!\s*Retiring|✓|\*)", "", raw_label, flags=re.I).strip()
+        mid = model_id_from_label(raw_label)
         if mid and mid not in seen and MODEL_RE.match(mid):
             seen.add(mid)
-            out.append({"model_id": mid, "label": label.replace("(Preview)", "").strip(), "category": m["cat"]})
+            out.append({"model_id": mid, "label": label[:100], "category": cat[:30]})
     return out
 
 
@@ -536,29 +553,56 @@ def live_quotas(max_files: int = 40, tail_bytes: int = 600_000) -> Dict[int, dic
     return best
 
 
-PLAN_RE = re.compile(r"([\d,]+)\s*/\s*([\d,]+)\s*AIC")
+PLAN_RE = re.compile(r"(\d[\d.,\u00a0 ]*)\s*/\s*(\d[\d.,\u00a0 ]*)\s*AIC")
+
+
+def _parse_aic_int(raw: str) -> int:
+    """Parses locale-formatted integers like '5,700', '20.000', or '20 000'."""
+    s = raw.replace("\u00a0", "").replace(" ", "").strip()
+    if re.fullmatch(r"\d{1,3}([.,]\d{3})+", s):
+        return int(re.sub(r"[.,]", "", s))
+    return round(float(s.replace(",", ".")))
 
 
 def parse_copilot_plan(screen: str) -> Optional[dict]:
-    """`5,700 / 20,000 AIC` on the /usage screen: credits used and the plan's limit for the active account."""
+    """`5,700 / 20,000 AIC` or `20.000 / 20.000 AIC` on the /usage screen: credits used and plan limit."""
     found = PLAN_RE.findall(screen)  # the last one: older output may still be on screen above
     if not found:
         return None
     m = found[-1]
-    used, limit = int(m[0].replace(",", "")), int(m[1].replace(",", ""))
+    used, limit = _parse_aic_int(m[0]), _parse_aic_int(m[1])
     return {"used": used, "limit": limit} if limit > 0 else None
+
+
+def read_agy_models(binary: str) -> List[dict]:
+    """Reads available models directly from `agy models` (no tmux scraping needed)."""
+    res = subprocess.run([binary, "models"], capture_output=True, text=True, env=agent_env(), timeout=30)
+    if res.returncode != 0:
+        raise RuntimeError((res.stderr or res.stdout or "agy models failed").strip()[:300])
+    models = parse_agy_models(res.stdout)
+    if not models:
+        raise RuntimeError("No models returned by `agy models`")
+    return models
+
+
+def read_agy_usage(binary: str) -> dict:
+    """Reads quota buckets directly from `agy usage --json`."""
+    res = subprocess.run([binary, "usage", "--json"], capture_output=True, text=True, env=agent_env(), timeout=30)
+    if res.returncode != 0:
+        raise RuntimeError((res.stderr or res.stdout or "agy usage failed").strip()[:300])
+    return parse_agy_usage(res.stdout)
 
 
 @app.post("/models/sync/{cli}", dependencies=[Depends(check_origin)])
 async def sync_models(cli: str):
-    """Reads the models the CLI offers on this Mac and stores them in the workspace (Tools → Agent modes)."""
-    if cli != "copilot":
-        raise HTTPException(400, "Only Copilot can be synced for now; Claude uses the built-in aliases (opus, sonnet, haiku).")
+    """Reads the models the CLI offers on this host and stores them in the workspace (Tools → Agent modes)."""
+    if cli not in ("copilot", "agy"):
+        raise HTTPException(400, "Only Copilot and Antigravity (agy) can be synced; Claude uses built-in aliases (opus, sonnet, haiku).")
     binary = shutil.which(CLIS[cli])
-    if not binary or not TMUX:
-        raise HTTPException(400, "Cannot find 'copilot' (and tmux) in your Mac's PATH")
+    if not binary or (cli == "copilot" and not TMUX):
+        raise HTTPException(400, f"Cannot find '{CLIS[cli]}'{' (and tmux)' if cli == 'copilot' else ''} in your host PATH")
     try:
-        models = await read_copilot_models(binary)
+        models = await (read_copilot_models(binary) if cli == "copilot" else asyncio.to_thread(read_agy_models, binary))
         async with httpx.AsyncClient(timeout=10) as client:
             r = await client.put(f"{API}/api/model-catalog/{cli}", json={"models": models})
             r.raise_for_status()
@@ -619,22 +663,35 @@ async def run_quota_job(binary: str, logins: List[str]) -> None:
 
 @app.post("/usage/sync", dependencies=[Depends(check_origin)])
 async def sync_usage(others: bool = False):
-    """Stores the usage of every registered Copilot session (read from its log, fast) and starts reading the plan
-    credits of the account(s) in the background: poll GET /usage/sync/status for the progress."""
+    """Syncs Copilot session/account usage (if present) and Antigravity (`agy usage --json`) quota (if installed)."""
+    usage = []
+    agy_synced, agy_error = False, None
     try:
         async with httpx.AsyncClient(timeout=10) as client:
             r = await client.get(f"{API}/api/terminal-sessions", params={"cli": "copilot"})
             r.raise_for_status()
-            usage = []
             for rec in r.json():
                 if UUID_RE.match(rec["cli_session"]):
                     u = await asyncio.to_thread(read_copilot_usage, rec["cli_session"])
                     if u:
                         usage.append({"cli_session": rec["cli_session"], **u})
-            r = await client.put(f"{API}/api/terminal-usage", json={"sessions": usage})
-            r.raise_for_status()
+            if usage:
+                r = await client.put(f"{API}/api/terminal-usage", json={"sessions": usage})
+                r.raise_for_status()
     except Exception as e:
         raise HTTPException(502, f"Could not sync the usage: {e}")
+
+    agy_bin = shutil.which(CLIS["agy"])
+    if agy_bin:
+        try:
+            payload = await asyncio.to_thread(read_agy_usage, agy_bin)
+            async with httpx.AsyncClient(timeout=10) as client:
+                r = await client.put(f"{API}/api/cli-quota/agy", json={"payload": payload})
+                r.raise_for_status()
+            agy_synced = True
+        except Exception as e:
+            agy_error = str(e)
+
     info = copilot_accounts()
     binary = shutil.which(CLIS["copilot"])
     wanted = sorted((a for a in info["accounts"] if a == info["active"] or others), key=lambda a: a != info["active"]) if info["active"] else []
@@ -642,7 +699,8 @@ async def sync_usage(others: bool = False):
         QUOTA_JOB.update(running=True, started_at=time.time(),
                          accounts={l: {"state": "waiting", "current": False, "error": None} for l in wanted})
         asyncio.create_task(run_quota_job(binary, wanted))
-    return {"sessions": len(usage), "active": info["active"], "job": QUOTA_JOB}
+    return {"sessions": len(usage), "active": info["active"], "job": QUOTA_JOB,
+            "agy": {"synced": agy_synced, "error": agy_error}}
 
 
 @app.get("/usage/sync/status", dependencies=[Depends(check_origin)])
@@ -663,11 +721,14 @@ def set_active_account(body: dict):
     return copilot_accounts()
 
 
-def notify_mac(title: str, message: str) -> None:
-    """Native macOS notification (the container cannot reach the host's notification center)."""
-    esc = lambda t: t.replace("\\", "\\\\").replace('"', '\\"')
-    script = 'display notification "{}" with title "Agentic Workspace" subtitle "{}" sound name "Glass"'.format(esc(message), esc(title))
-    subprocess.run(["osascript", "-e", script], capture_output=True, timeout=10)
+def notify_host(title: str, message: str) -> None:
+    """Native desktop notification (macOS via osascript, Linux via notify-send if installed)."""
+    if sys.platform == "darwin" and shutil.which("osascript"):
+        esc = lambda t: t.replace("\\", "\\\\").replace('"', '\\"')
+        script = 'display notification "{}" with title "Agentic Workspace" subtitle "{}" sound name "Glass"'.format(esc(message), esc(title))
+        subprocess.run(["osascript", "-e", script], capture_output=True, timeout=10)
+    elif shutil.which("notify-send"):
+        subprocess.run(["notify-send", f"Agentic Workspace — {title}", message], capture_output=True, timeout=10)
 
 
 async def reminders_loop():
@@ -678,7 +739,7 @@ async def reminders_loop():
             async with httpx.AsyncClient(timeout=5) as client:
                 due = (await client.post(f"{API}/api/reminders/claim-due")).json()
             for r in due:
-                await asyncio.to_thread(notify_mac, "Reminder", r["title"])
+                await asyncio.to_thread(notify_host, "Reminder", r["title"])
         except Exception:
             pass  # the workspace may be restarting: try again next tick
 
@@ -700,6 +761,25 @@ def health():
     return {"ok": True, "tmux": TMUX is not None, "clis": {k: shutil.which(v) is not None for k, v in CLIS.items()}}
 
 
+async def register_agy_when_ready(task_id: int, before_ids: set, payload_base: dict) -> None:
+    """Polls ~/.gemini/antigravity-cli/brain/ for the newly allocated agy conversation ID and registers it."""
+    for _ in range(60):  # up to 30 s
+        await asyncio.sleep(0.5)
+        new_ids = agy_brain_ids() - before_ids
+        if new_ids:
+            # Pick the most recently modified directory if multiple appeared simultaneously.
+            root = Path.home() / ".gemini" / "antigravity-cli" / "brain"
+            cid = max(new_ids, key=lambda i: (root / i).stat().st_mtime)
+            try:
+                async with httpx.AsyncClient(timeout=5) as client:
+                    await client.post(f"{API}/api/tasks/{task_id}/terminal-sessions", json={
+                        **payload_base, "cli_session": cid,
+                    })
+            except Exception:
+                pass
+            return
+
+
 @app.websocket("/ws/terminal")
 async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(0), cli: str = Query("copilot"), mode: str = Query("executor"),
                    session: str = Query(...), focus: str = "", resume: bool = False, reopen: bool = False, rec_id: int = Query(0, alias="rec"),
@@ -714,7 +794,7 @@ async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(
         await ws.close()
 
     if not TMUX:
-        return await fail("tmux is required on your Mac (brew install tmux). It uses its own server and does not touch your tmux.")
+        return await fail("tmux is required on the host. It uses its own server and does not touch your tmux.")
     if not KEY_RE.match(session):
         return await fail("Invalid session key")
     if (mode == "initiative") != bool(initiative) or not (task or initiative):
@@ -735,10 +815,10 @@ async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(
         cli, mode, focus, cli_session = rec["cli"], rec["mode"], rec["focus"], rec["cli_session"]
         model, effort, credits = (model or rec.get("model") or "", effort or rec.get("effort") or "",
                                   credits or rec.get("max_credits") or "")
-    if not (model or effort or credits) and not reopen:  # API callers that send no options get the mode's defaults
+    if not (model or effort or credits) and not reopen and cli in AI_CLIS:  # API callers that send no options get the mode's defaults
         try:
             async with httpx.AsyncClient(timeout=5) as client:
-                for s in (await client.get(f"{API}/api/mode-settings")).json():
+                for s in (await client.get(f"{API}/api/mode-settings", params={"cli": cli})).json():
                     if s["mode"] == mode:
                         model, effort, credits = s["model"] or "", s["effort"] or "", s["max_credits"] or ""
         except Exception:
@@ -759,7 +839,7 @@ async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(
         return await fail("The session no longer exists (it ended or you killed it). Press «Restart» to open a new one.")
     binary = shutil.which(CLIS[cli])
     if not exists and not binary:
-        return await fail(f"Cannot find '{CLIS[cli]}' in your Mac's PATH.")
+        return await fail(f"Cannot find '{CLIS[cli]}' in your host PATH.")
 
     if not exists:
         try:
@@ -780,37 +860,36 @@ async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(
             if missing:
                 return await fail(f"Repos outside WORKSPACE_REPOS_HOST (.env) or missing on the host: {', '.join(missing)}")
             cwd, extra = host_paths[0], host_paths[1:]
-        argv = [binary]
-        if cli in ("copilot", "claude"):
-            # Reopening continues the CLI's own conversation (no bootstrap prompt again); if the CLI no longer has
-            # it, the same id starts a fresh conversation with the bootstrap prompt.
-            resumable = reopen and cli_session_exists(cli, cli_session)
-            cli_session = cli_session or str(uuid.uuid4())
-            for p in extra:
-                argv += ["--add-dir", p]
-            if mode in ("executor", "reviewer"):
-                # screenshots from `aw shot` live here; the agent must be able to open them
-                shots = Path(HOST_DIR) / ".ui-shots"
-                shots.mkdir(exist_ok=True)
-                argv += ["--add-dir", str(shots)]
-            if model:
-                argv += [f"--model={model}"]
-            if cli == "copilot":
-                argv += ([f"--reasoning-effort={effort}"] if effort else []) + ([f"--max-ai-credits={credits}"] if credits else [])
-            prompt = bootstrap_prompt(initiative or task, data["title"], mode, focus)
-            if cli == "copilot":
-                argv += ["--allow-tool=shell(aw:*)"] + [f"--deny-tool={d}" for d in MODES[mode]]
-                argv += [f"--session-id={cli_session}"] + ([] if resumable else ["-i", prompt])
-            elif resumable:
-                argv += ["--resume", cli_session]
-            else:
-                argv += ["--session-id", cli_session, prompt]
+
+        shots_dir = None
+        if cli in AI_CLIS and mode in ("executor", "reviewer"):
+            # screenshots from `aw shot` live here; the agent must be able to open them
+            shots = Path(HOST_DIR) / ".ui-shots"
+            shots.mkdir(exist_ok=True)
+            shots_dir = str(shots)
+
+        resumable = False
+        before_agy_ids: set = set()
+        prompt = bootstrap_prompt(initiative or task, data["title"], mode, focus) if cli in AI_CLIS else ""
+        if cli in AI_CLIS:
+            resumable = reopen and bool(cli_session) and cli_session_exists(cli, cli_session)
+            if cli in ("copilot", "claude"):
+                cli_session = cli_session or str(uuid.uuid4())
+            elif cli == "agy" and not resumable:
+                cli_session = ""
+                before_agy_ids = agy_brain_ids()
+
+        argv = build_argv(
+            cli=cli, binary=binary, mode=mode, extra_dirs=extra, shots_dir=shots_dir,
+            model=model, effort=effort, credits=credits, prompt=prompt,
+            cli_session=cli_session, resumable=resumable,
+        )
 
         if not initiative and mode == "executor" and cli != "shell":
             try:
                 async with httpx.AsyncClient(timeout=120) as client:
                     response = await client.post(f"{API}/api/tasks/{task}/checkpoints", json={
-                        "name": "Before Executor", "source": "executor", "agent": f"{cli} · {cli_session}"})
+                        "name": "Before Executor", "source": "executor", "agent": f"{cli} · {cli_session or session}"})
                     if response.status_code == 409:
                         return await fail(f"Executor checkpoint failed: {response.json()['detail']}")
                     response.raise_for_status()
@@ -831,16 +910,20 @@ async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(
         r = tmux_run(*create)
         if r.returncode != 0:
             return await fail(f"Could not create the tmux session: {r.stderr.strip()}")
-        if cli_session and not initiative:  # initiative drafts live in the DB; their sessions are not registered
+        reg_base = {
+            "key": session, "cli": cli, "mode": mode, "focus": focus,
+            "title": title[:300] or data["title"],
+            "model": model or None, "effort": effort or None, "max_credits": credits or None,
+            "account": copilot_account() if cli == "copilot" else None,
+        }
+        if not initiative and cli_session:
             try:
                 async with httpx.AsyncClient(timeout=5) as client:
-                    await client.post(f"{API}/api/tasks/{task}/terminal-sessions", json={
-                        "key": session, "cli_session": cli_session, "cli": cli, "mode": mode, "focus": focus,
-                        "title": title[:300] or data["title"],
-                        "model": model or None, "effort": effort or None, "max_credits": credits or None,
-                        "account": copilot_account() if cli == "copilot" else None})
+                    await client.post(f"{API}/api/tasks/{task}/terminal-sessions", json={**reg_base, "cli_session": cli_session})
             except Exception:
                 pass  # the registry only powers "reopen"; never block the terminal because of it
+        elif not initiative and cli == "agy":
+            asyncio.create_task(register_agy_when_ready(task, before_agy_ids, reg_base))
 
     attach = tmux_cmd("attach-session", "-d", "-t", f"={name}")
     pid, fd = pty.fork()

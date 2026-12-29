@@ -2,7 +2,7 @@ import sqlite3
 
 from sqlalchemy import create_engine, inspect
 
-from app.core.database import migrate_epic_naming
+from app.core.database import migrate_epic_naming, migrate_mode_settings_cli
 
 OLD = """
 CREATE TABLE projects (id INTEGER PRIMARY KEY);
@@ -54,3 +54,26 @@ def test_init_db_adds_new_indexed_column_to_existing_table(tmp_path):
     finally:
         database.engine = old
     assert "epic_id" in {c["name"] for c in inspect(eng).get_columns("tasks")}
+
+
+def test_migrate_mode_settings_adds_cli_pk(tmp_path):
+    path = tmp_path / "modes.db"
+    con = sqlite3.connect(path)
+    con.executescript("""
+        CREATE TABLE mode_settings (
+            mode VARCHAR(20) PRIMARY KEY,
+            model VARCHAR(60),
+            effort VARCHAR(20),
+            max_credits VARCHAR(20)
+        );
+        INSERT INTO mode_settings VALUES ('planner', 'gpt-6.1-sol', 'low', '15');
+    """)
+    con.close()
+    eng = create_engine(f"sqlite:///{path}")
+
+    assert migrate_mode_settings_cli(eng) is True
+    assert {"cli", "mode", "model", "effort", "max_credits"} == {c["name"] for c in inspect(eng).get_columns("mode_settings")}
+    with eng.connect() as c:
+        rows = c.exec_driver_sql("SELECT cli, mode, model, effort, max_credits FROM mode_settings").all()
+    assert rows == [("copilot", "planner", "gpt-6.1-sol", "low", "15")]
+    assert migrate_mode_settings_cli(eng) is False  # idempotent
