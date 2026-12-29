@@ -18,6 +18,7 @@ function EditProjectModal({ project, onClose, onSaved, onError }) {
   const [name, setName] = useState(project.name || "");
   const [description, setDescription] = useState(project.description || "");
   const [defaultTemplateId, setDefaultTemplateId] = useState(project.default_template_id ? String(project.default_template_id) : "");
+  const [useWorktrees, setUseWorktrees] = useState(Boolean(project.use_worktrees));
   const [templates, setTemplates] = useState([]);
   const [busy, setBusy] = useState(false);
 
@@ -35,6 +36,7 @@ function EditProjectModal({ project, onClose, onSaved, onError }) {
         name: name.trim(),
         description: description.trim(),
         default_template_id: defaultTemplateId ? Number(defaultTemplateId) : null,
+        use_worktrees: useWorktrees,
       });
       onSaved({ ...project, ...updated });
     } catch (err) {
@@ -70,6 +72,13 @@ function EditProjectModal({ project, onClose, onSaved, onError }) {
             ))}
           </select>
           <small className="muted">Pre-selected when opening “+ New task” in this project.</small>
+        </label>
+        <label className="wt-toggle">
+          <input type="checkbox" checked={useWorktrees} onChange={(e) => setUseWorktrees(e.target.checked)} />
+          <span>
+            <b>Isolated git worktrees</b>
+            <small className="muted">Give each task its own worktree directory under <code>.aw-worktrees/</code> so multiple agents can work in parallel without branch collisions.</small>
+          </span>
         </label>
         <div className="row" style={{ justifyContent: "flex-end" }}>
           <button type="button" className="btn" disabled={busy} onClick={onClose}>Cancel</button>
@@ -263,6 +272,9 @@ export default function ProjectView({ projectId, center, repos, version, onOpenT
             {project.description && <div className="desc">{project.description}</div>}
             <div className="project-meta">
               <span className="badge" title={project.repo.path}>🗂 {project.repo.name}</span>
+              {project.use_worktrees && (
+                <span className="badge src-git" title="Each task gets an isolated git worktree for parallel agent runs">⎇ worktrees</span>
+              )}
               <span className="progress-block">
                 {stats ? (
                   <>

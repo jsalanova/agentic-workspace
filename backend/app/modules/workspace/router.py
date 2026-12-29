@@ -31,12 +31,27 @@ def get_workspace(task_id: int, db: Session = Depends(get_db)):
 @router.post("/tasks/{task_id}/branch", response_model=List[schemas.BranchOut], tags=["git"],
              summary="Create or check out the task branch in all its repos")
 def task_branch(task_id: int, db: Session = Depends(get_db)):
-    """Creates `task-<id>-<slug>` from each repo's current branch and checks it out; idempotent.
+    """Creates `task-<id>-<slug>` from each repo's current branch (or an isolated git worktree when enabled on the project); idempotent.
     Call this before editing files for a task."""
     task = _call(kanban.get_task, db, task_id)
     out = _call(service.start_branches, db, task)
     bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
     return out
+
+
+@router.get("/tasks/{task_id}/overlaps", response_model=List[schemas.TaskOverlap], tags=["git"],
+            summary="Detect file overlaps with other active tasks in the same repositories")
+def task_overlaps(task_id: int, db: Session = Depends(get_db)):
+    return _call(service.overlaps, db, _call(kanban.get_task, db, task_id))
+
+
+@router.delete("/tasks/{task_id}/worktrees", tags=["git"],
+               summary="Safely remove isolated git worktrees for a task (branches and commits are kept)")
+def cleanup_task_worktrees(task_id: int, force: bool = Query(False), db: Session = Depends(get_db)):
+    task = _call(kanban.get_task, db, task_id)
+    res = _call(service.cleanup_worktrees, db, task, force=force)
+    bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
+    return res
 
 
 @router.post("/tasks/{task_id}/repos/{repo_id}/commit", response_model=schemas.CommitOut, status_code=201,

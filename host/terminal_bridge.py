@@ -855,7 +855,17 @@ async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(
             scratch.mkdir(exist_ok=True)
             cwd, extra = str(scratch), []
         else:
-            host_paths = [to_host_path(r["path"]) for r in data["repos"]]
+            if data.get("use_worktrees") and mode in ("executor", "reviewer") and not all(r.get("worktree_path") for r in data["repos"]):
+                try:
+                    async with httpx.AsyncClient(timeout=30) as client:
+                        br = await client.post(f"{API}/api/tasks/{task}/branch")
+                        if br.status_code == 200:
+                            refreshed = await client.get(f"{API}/api/tasks/{task}")
+                            if refreshed.status_code == 200:
+                                data = refreshed.json()
+                except Exception:
+                    pass  # fall back to existing paths if branch creation is skipped/deferred
+            host_paths = [to_host_path(r.get("worktree_path") or r["path"]) for r in data["repos"]]
             missing = [r["name"] for r, p in zip(data["repos"], host_paths) if not p or not os.path.isdir(p)]
             if missing:
                 return await fail(f"Repos outside WORKSPACE_REPOS_HOST (.env) or missing on the host: {', '.join(missing)}")

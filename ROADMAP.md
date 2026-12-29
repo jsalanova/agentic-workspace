@@ -33,11 +33,11 @@
   - Endpoints unificados (`GET /api/tasks/{id}/activity` y `GET /api/projects/{id}/activity`) combinando en orden cronológico tareas, subtareas, notas, documentos, commits, `aw verify`, checkpoints, sesiones y AI reviews.
   - Pestaña **Activity** en `TaskView` y `ProjectView` con actualización en tiempo real vía SSE, agrupación por día, deep-links y filtros por categoría y búsqueda.
 
-### Fase 2 — Nivel 2: Diferenciadores Core (Paralelismo e Inteligencia)
-- [ ] **Git Worktrees por tarea** *(base para ejecución paralela aislada)*:
-  - Toggle por proyecto (*Isolated worktrees*, off por defecto para preservar compatibilidad).
-  - Un worktree por `(task, git_root)` dentro de `WORKSPACE_REPOS_HOST` para que Docker (`/repos`) y host (macOS/Linux) compartan exactamente las mismas rutas y metadatos Git.
-  - `Executor`, `Reviewer`, `Checkpoints`, `Diff`, `Code Review` y `Verify` operan sobre el worktree de la tarea; aviso de solapamiento de archivos entre tareas activas; limpieza explícita segura que rechaza cambios pendientes o sesiones activas.
+### Fase 2 — Nivel 2: Diferenciadores Core (Paralelismo e Inteligencia) (en curso)
+- [x] **Git Worktrees por tarea** *(base para ejecución paralela aislada)*:
+  - Toggle por proyecto (*Isolated git worktrees*, off por defecto para preservar compatibilidad).
+  - Un worktree por `(task, git_root)` dentro de `WORKSPACE_REPOS_HOST/.aw-worktrees/` con puntero `.git` relativo para compatibilidad nativa entre Docker (`/repos`) y host (macOS y Linux).
+  - `Executor`, `Reviewer`, `Checkpoints`, `Diff`, `Code Review`, `Verify` y `terminal_bridge` operan sobre el worktree aislado; detección de solapamiento de archivos entre tareas activas (`GET /api/tasks/{id}/overlaps`); limpieza explícita segura (`DELETE /api/tasks/{id}/worktrees`) que rechaza cambios pendientes sin `force`.
 - [ ] **Orquestación semi-automática con aprobación humana (Pipeline Runner)**:
   - Modo *"Run next ready subtask"* / bucle asistido: Checkpoint → Executor → `aw verify` → Reviewer → pausa obligatoria en **Inbox** para aprobación humana (`Approve`).
 - [ ] **Multi-CLI inteligente / Routing por rol y Budget Guards**:

@@ -16,6 +16,7 @@ class TaskBranch(Base):
     repo_id: Mapped[int] = mapped_column(ForeignKey("repos.id"), primary_key=True)
     branch: Mapped[str] = mapped_column(String(200))
     base_branch: Mapped[str] = mapped_column(String(200))
+    worktree_path: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
 
 
 class Checkpoint(Base):

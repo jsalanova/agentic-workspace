@@ -511,8 +511,9 @@ def cmd_note(a):
 def cmd_status(_):
     for r in call("GET", f"/api/tasks/{task_id()}/workspace"):
         state = "clean" if r["clean"] else "with changes"
+        wt = f"; worktree: {r['worktree_path']}" if r.get("worktree_path") else ""
         print(f"repo {r['repo_id']} {r['repo_name']}: branch {r['current_branch']} ({state}); "
-              f"task branch: {r['task_branch'] or '-'}; verify: {r['verify_command'] or '-'}")
+              f"task branch: {r['task_branch'] or '-'}{wt}; verify: {r['verify_command'] or '-'}")
 
 
 def cmd_branch(_):

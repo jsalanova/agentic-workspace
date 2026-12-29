@@ -48,6 +48,7 @@ class ProjectCreate(BaseModel):
     repo_id: int = Field(..., description="Primary repo of the project (from GET /api/repos).")
     context_md: str = Field("", description="Project-wide context in Markdown.")
     default_template_id: Optional[int] = Field(None, description="Optional default task template ID for new tasks.")
+    use_worktrees: bool = Field(False, description="Isolate each task in its own git worktree for parallel agent runs.")
 
 
 class ProjectUpdate(BaseModel):
@@ -57,6 +58,7 @@ class ProjectUpdate(BaseModel):
     status: Optional[ProjectStatus] = Field(None, description="Use ARCHIVED to hide a finished project.")
     repo_id: Optional[int] = None
     default_template_id: Optional[int] = Field(None, description="Default task template ID; send null to clear.")
+    use_worktrees: Optional[bool] = Field(None, description="Isolate each task in its own git worktree.")
 
 
 class ProjectOut(ORM):
@@ -67,6 +69,7 @@ class ProjectOut(ORM):
     repo_id: int
     repo: RepoOut
     default_template_id: Optional[int] = None
+    use_worktrees: bool = False
     created_at: datetime
     updated_at: datetime
     quality_rules: QualityRules
@@ -75,6 +78,11 @@ class ProjectOut(ORM):
     @classmethod
     def default_rules(cls, value):
         return {} if value is None else value
+
+    @field_validator("use_worktrees", mode="before")
+    @classmethod
+    def _null_worktrees(cls, v):
+        return bool(v)
 
 
 class ProjectDetail(ProjectOut):
@@ -145,6 +153,7 @@ class TaskOut(ORM):
 
 class TaskDetail(TaskOut):
     repos: List[RepoOut] = Field(..., description="All repos of the task; first is the project's primary repo.")
+    use_worktrees: bool = False
 
 
 class TaskBoard(BaseModel):

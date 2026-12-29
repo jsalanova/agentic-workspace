@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
+import { dialog } from "./Dialog.jsx";
 
 const diffClass = (l) => (l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : "");
 
-// Per-task git operations: one branch per repo, commit, diff, verification and command history.
+// Per-task git operations: one branch (or isolated worktree) per repo, commit, diff, overlaps, verification and command history.
 export default function GitView({ task, version, onError }) {
   const [ws, setWs] = useState([]);
+  const [overlaps, setOverlaps] = useState([]);
   const [runs, setRuns] = useState([]);
   const [diffs, setDiffs] = useState(null);
   const [verif, setVerif] = useState(null);
@@ -15,9 +17,17 @@ export default function GitView({ task, version, onError }) {
 
   const load = () => {
     api.workspace(task.id).then(setWs).catch((e) => onError(e.message));
+    api.taskOverlaps(task.id).then(setOverlaps).catch(() => {});
     api.commands(task.project_id, task.id).then(setRuns).catch(() => {});
   };
   useEffect(load, [task.id, version]);
+
+  const hasWorktrees = ws.some((r) => Boolean(r.worktree_path));
+
+  const cleanupWorktrees = async () => {
+    if (!(await dialog.confirm("Remove isolated worktree directories for this task? Git branches and commits are kept. Dirty worktrees are rejected unless forced.", { confirmText: "Clean up" }))) return;
+    run("cleanup", () => api.cleanupWorktrees(task.id, false));
+  };
 
   const run = async (key, fn) => {
     setBusy(key);
@@ -42,7 +52,7 @@ export default function GitView({ task, version, onError }) {
         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
           <button type="button" className="btn small primary" disabled={!!busy}
             onClick={() => run("branches", () => api.startBranches(task.id))}>
-            {busy === "branches" ? "Working…" : "⎇ Create / switch branches"}
+            {busy === "branches" ? "Working…" : task.use_worktrees ? "⎇ Create / open worktrees" : "⎇ Create / switch branches"}
           </button>
           <button type="button" className="btn small" disabled={!!busy}
             onClick={() => run("diff", async () => setDiffs(await api.diff(task.id)))}>
@@ -52,8 +62,34 @@ export default function GitView({ task, version, onError }) {
             onClick={() => run("verify", async () => setVerif(await api.verify(task.id)))}>
             {busy === "verify" ? "Verifying…" : "Verify all"}
           </button>
+          {hasWorktrees && (
+            <button type="button" className="btn small" disabled={!!busy} onClick={cleanupWorktrees}
+              title="Remove isolated worktree directories once changes are committed (branches are kept)">
+              {busy === "cleanup" ? "Cleaning…" : "Clean up worktrees"}
+            </button>
+          )}
         </div>
       </div>
+
+      {overlaps.length > 0 && (
+        <div className="panel git-overlap-banner" role="alert">
+          <div className="git-overlap-head">
+            <span className="badge warn">⚠ File overlap detected</span>
+            <span className="muted">Other active tasks are modifying the same files — coordinate before merging.</span>
+          </div>
+          <ul className="git-overlap-list">
+            {overlaps.map((o) => (
+              <li key={`${o.repo_id}-${o.other_task_id}`}>
+                <a href={`#/project/${task.project_id}/task/${o.other_task_id}`}>
+                  #{o.other_task_id} {o.other_task_title}
+                </a>{" "}
+                <span className="muted">in {o.repo_name}:</span>{" "}
+                <code className="mono">{o.files.slice(0, 5).join(", ")}{o.files.length > 5 ? ` (+${o.files.length - 5} more)` : ""}</code>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="git-repo-list">
         {ws.map((r) => (
@@ -62,8 +98,11 @@ export default function GitView({ task, version, onError }) {
               <div className="git-repo-id">
                 <span className="avatar repo-avatar" aria-hidden="true">{(r.repo_name || "?")[0].toUpperCase()}</span>
                 <div style={{ minWidth: 0 }}>
-                  <div className="git-repo-name">{r.repo_name}</div>
-                  <div className="git-repo-path muted">{r.path}</div>
+                  <div className="git-repo-name">
+                    {r.repo_name}
+                    {r.worktree_path && <span className="badge badge-active" style={{ marginLeft: 8 }}>worktree</span>}
+                  </div>
+                  <div className="git-repo-path muted">{r.worktree_path || r.path}</div>
                 </div>
               </div>
 

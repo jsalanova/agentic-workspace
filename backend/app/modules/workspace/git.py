@@ -123,6 +123,70 @@ def checkout(repo: str, name: str, create: bool = False) -> None:
         _git(repo, "checkout", name)
 
 
+def _relativize_worktree_gitfile(wt_root: str) -> None:
+    """Rewrite `<wt_root>/.git` to a relative `gitdir:` so the worktree works identically inside Docker (/repos) and on macOS/Linux hosts."""
+    dotgit = os.path.join(wt_root, ".git")
+    if not os.path.isfile(dotgit):
+        return
+    with open(dotgit, "r", encoding="utf-8") as f:
+        raw = f.read().strip()
+    if not raw.startswith("gitdir:"):
+        return
+    target = raw.split("gitdir:", 1)[1].strip()
+    if os.path.isabs(target):
+        rel = os.path.relpath(target, wt_root).replace("\\", "/")
+        with open(dotgit, "w", encoding="utf-8") as f:
+            f.write("gitdir: {}\n".format(rel))
+
+
+def worktree_add(repo_root: str, wt_root: str, branch: str, create: bool = False, start_point: Optional[str] = None) -> None:
+    """Create a linked git worktree at `wt_root` for `branch` and relativize its `.git` file."""
+    os.makedirs(os.path.dirname(wt_root), exist_ok=True)
+    if create:
+        args = ["worktree", "add", "-b", branch, wt_root]
+        if start_point:
+            args.append(start_point)
+        _git(repo_root, *args)
+    else:
+        _git(repo_root, "worktree", "add", wt_root, branch)
+    _relativize_worktree_gitfile(wt_root)
+
+
+def worktree_remove(repo_root: str, wt_root: str, force: bool = False) -> None:
+    """Remove a linked git worktree and prune stale metadata."""
+    args = ["worktree", "remove"]
+    if force:
+        args.append("--force")
+    args.append(wt_root)
+    if os.path.exists(wt_root):
+        _git(repo_root, *args)
+    _git(repo_root, "worktree", "prune")
+    # Clean up empty parent task folder inside `.aw-worktrees`
+    parent = os.path.dirname(wt_root)
+    try:
+        if os.path.isdir(parent) and not os.listdir(parent):
+            os.rmdir(parent)
+    except OSError:
+        pass
+
+
+def changed_files(repo: str, base: str, branch: str) -> List[str]:
+    """Files touched on `branch` relative to `merge-base(base, branch)` (committed + working tree when checked out)."""
+    working = current_branch(repo) == branch
+    start = _git(repo, "merge-base", base, branch).output.strip()
+    end = () if working else (branch,)
+    names = set()
+    diff_out = _git(repo, "-c", "core.quotePath=false", "diff", "--name-only", "--relative", "-z", start, *end, "--", ".",
+                    limit=MAX_DIFF * 5).output
+    if not diff_out.startswith("...[truncated]...\n"):
+        names.update(n for n in diff_out.split("\0") if n)
+    if working:
+        extra = _git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", ".", limit=MAX_DIFF * 5).output
+        if not extra.startswith("...[truncated]...\n"):
+            names.update(n for n in extra.split("\0") if n)
+    return sorted(names)
+
+
 def commit_all(repo: str, message: str) -> str:
     _git(repo, "add", "-A", "--", ".")
     if _git(repo, "diff", "--cached", "--name-only", "--", ".").output.strip() == "":

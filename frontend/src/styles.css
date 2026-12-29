@@ -1564,3 +1564,14 @@ select.input, input[type="date"].input, input[type="datetime-local"].input { col
   .act-card-top { flex-direction: column; gap: 2px; }
   .act-link { margin-left: 0; }
 }
+
+/* --- Phase 2.1: Isolated Git Worktrees & Overlap Warnings --- */
+.wt-toggle { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; margin: 4px 0 14px; border-radius: 10px; border: 1px solid var(--hl-med); background: color-mix(in srgb, var(--pine) 8%, var(--base)); cursor: pointer; }
+.wt-toggle input { margin-top: 3px; accent-color: var(--pine); }
+.wt-toggle span { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.wt-toggle small { font-size: 12px; line-height: 1.4; }
+.git-overlap-banner { margin-bottom: 14px; padding: 12px 14px; border-color: color-mix(in srgb, var(--gold) 55%, var(--hl-med)); background: color-mix(in srgb, var(--gold) 10%, var(--surface)); display: flex; flex-direction: column; gap: 8px; }
+.git-overlap-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
+.git-overlap-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.git-overlap-list a { color: var(--iris); font-weight: 600; text-decoration: none; }
+.git-overlap-list a:hover { text-decoration: underline; }

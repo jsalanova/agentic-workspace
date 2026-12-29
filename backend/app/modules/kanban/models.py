@@ -57,6 +57,7 @@ class Project(Base):
     default_template_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("task_templates.id", ondelete="SET NULL"), nullable=True
     )
+    use_worktrees: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True, default=False)
     repo_id: Mapped[int] = mapped_column(ForeignKey("repos.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

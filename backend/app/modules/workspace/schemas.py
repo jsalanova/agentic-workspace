@@ -41,6 +41,7 @@ class RepoWorkspace(BaseModel):
     repo_id: int
     repo_name: str
     path: str
+    worktree_path: Optional[str] = Field(None, description="Isolated git worktree path when worktree mode is active.")
     verify_command: Optional[str]
     is_repo: bool
     current_branch: Optional[str]
@@ -54,6 +55,15 @@ class BranchOut(BaseModel):
     repo_name: str
     branch: str
     base_branch: str
+    worktree_path: Optional[str] = None
+
+
+class TaskOverlap(BaseModel):
+    other_task_id: int
+    other_task_title: str
+    repo_id: int
+    repo_name: str
+    files: List[str]
 
 
 class CommitIn(BaseModel):

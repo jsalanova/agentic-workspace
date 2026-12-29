@@ -63,21 +63,47 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40] or "task"
 
 
+def working_path(repo: Repo, branch: Optional[TaskBranch], require_exists: bool = True) -> str:
+    """Effective directory for git/verify/checkpoint operations: isolated worktree when active, else main repo."""
+    if branch and branch.worktree_path:
+        if os.path.isdir(branch.worktree_path):
+            return branch.worktree_path
+        if require_exists:
+            raise Conflict(
+                "Worktree for '{}' is missing at {}. Recreate branches or clean up worktrees.".format(
+                    repo.name, branch.worktree_path
+                )
+            )
+    return repo.path
+
+
+def _worktree_root(task: Task, git_root: str) -> str:
+    root_slug = re.sub(r"[^a-z0-9._-]+", "-", os.path.basename(os.path.realpath(git_root)).lower()).strip("-") or "repo"
+    return os.path.join(os.path.realpath(settings.repos_root), ".aw-worktrees", "task-{}".format(task.id), root_slug)
+
+
+def _worktree_repo_path(repo: Repo, git_root: str, wt_root: str) -> str:
+    rel = os.path.relpath(os.path.realpath(repo.path), os.path.realpath(git_root))
+    return wt_root if rel == "." else os.path.join(wt_root, rel)
+
+
 # ---------- Status ----------
 def status(db: Session, task: Task) -> List[schemas.RepoWorkspace]:
     branches = _branches(db, task)
     out = []
     for r in task_repos(db, task):
         b = branches.get(r.id)
+        wt = b.worktree_path if (b and b.worktree_path) else None
+        effective = wt or r.path
         item = schemas.RepoWorkspace(
-            repo_id=r.id, repo_name=r.name, path=r.path, verify_command=r.verify_command, is_repo=False,
-            current_branch=None, clean=None, task_branch=b.branch if b else None,
+            repo_id=r.id, repo_name=r.name, path=r.path, worktree_path=wt, verify_command=r.verify_command,
+            is_repo=False, current_branch=None, clean=None, task_branch=b.branch if b else None,
             base_branch=b.base_branch if b else None)
-        if os.path.isdir(r.path) and git.is_repo(r.path):
+        if os.path.isdir(effective) and git.is_repo(effective):
             try:
                 item.is_repo = True
-                item.current_branch = git.current_branch(r.path)
-                item.clean = git.is_clean(r.path)
+                item.current_branch = git.current_branch(effective)
+                item.clean = git.is_clean(effective)
             except git.GitError:
                 item.is_repo = False
         out.append(item)
@@ -98,55 +124,201 @@ def _default_base(repo_path: str, name: str) -> str:
 
 
 def start_branches(db: Session, task: Task) -> List[schemas.BranchOut]:
-    """Create (or check out) the task branch in every repo of the task. Idempotent."""
+    """Create (or check out) the task branch in every repo of the task.
+    When `project.use_worktrees` is enabled, provisions an isolated git worktree per git root."""
     existing = _branches(db, task)
+    use_wt = bool(task.project.use_worktrees)
     result = []
-    by_root = {}  # folders of one monorepo share a working tree and therefore one task branch
+    by_root = {}  # folders of one monorepo share a working tree (or worktree) and therefore one task branch
     for repo in task_repos(db, task):
         _ensure_dir(repo)
         with repo_lock(repo):
             rec = existing.get(repo.id)
             root = git.find_root(repo.path)
             name = task.branch_name or "task-{}-{}".format(task.id, _slug(task.title))
-            if root in by_root and git.current_branch(repo.path) == by_root[root][0]:
-                branch, base = by_root[root]
-                if rec:
-                    rec.branch, rec.base_branch = branch, base
-                else:
-                    rec = TaskBranch(task_id=task.id, repo_id=repo.id, branch=branch, base_branch=base)
-                    db.add(rec)
-                db.commit()
-            elif rec and git.branch_exists(repo.path, rec.branch):
-                _git_call(git.checkout, repo.path, rec.branch)
-                _log(db, task, None, repo, "git", "git checkout {}".format(rec.branch), 0)
-            else:
-                base = _git_call(git.current_branch, repo.path)
-                if base.startswith(("task-", "epic-")) or base in _all_task_branches(db):
-                    raise Conflict("Repo '{}' is on task branch '{}'. Check out its base branch first.".format(
-                        repo.name, base))
-                exists = git.branch_exists(repo.path, name)
-                if exists and not task.branch_name:
-                    raise Conflict("Branch '{}' already exists in '{}'".format(name, repo.name))
-                if exists:  # user-defined branch that already exists: reuse it
-                    if base == name:
-                        base = _default_base(repo.path, name)
+            if use_wt:
+                wt_root = _worktree_root(task, root)
+                wt_path = _worktree_repo_path(repo, root, wt_root)
+                if root in by_root:
+                    branch, base = by_root[root]
+                    if rec:
+                        rec.branch, rec.base_branch, rec.worktree_path = branch, base, wt_path
                     else:
-                        _git_call(git.checkout, repo.path, name)
+                        rec = TaskBranch(task_id=task.id, repo_id=repo.id, branch=branch, base_branch=base, worktree_path=wt_path)
+                        db.add(rec)
+                    db.commit()
+                elif rec and rec.worktree_path and os.path.isdir(rec.worktree_path) and git.is_repo(rec.worktree_path):
+                    if _git_call(git.current_branch, rec.worktree_path) != rec.branch:
+                        _git_call(git.checkout, rec.worktree_path, rec.branch)
                 else:
-                    _git_call(git.checkout, repo.path, name, True)
-                if rec:
-                    rec.branch, rec.base_branch = name, base
+                    cur = _git_call(git.current_branch, root)
+                    if cur.startswith(("task-", "epic-")) or cur in _all_task_branches(db):
+                        base = _default_base(root, name)
+                    else:
+                        base = cur
+                    if rec and git.branch_exists(root, rec.branch):
+                        target = rec.branch
+                        if not os.path.isdir(wt_root):
+                            _git_call(git.worktree_add, root, wt_root, target, False)
+                        rec.worktree_path = wt_path
+                        db.commit()
+                        _log(db, task, None, repo, "git", "git worktree add {} {}".format(wt_root, target), 0)
+                    else:
+                        exists = git.branch_exists(root, name)
+                        if exists and not task.branch_name:
+                            raise Conflict("Branch '{}' already exists in '{}'".format(name, repo.name))
+                        if exists:
+                            if base == name:
+                                base = _default_base(root, name)
+                            _git_call(git.worktree_add, root, wt_root, name, False)
+                        else:
+                            _git_call(git.worktree_add, root, wt_root, name, True, base)
+                        if rec:
+                            rec.branch, rec.base_branch, rec.worktree_path = name, base, wt_path
+                        else:
+                            rec = TaskBranch(task_id=task.id, repo_id=repo.id, branch=name, base_branch=base, worktree_path=wt_path)
+                            db.add(rec)
+                        db.commit()
+                        _log(db, task, None, repo, "git",
+                             "git worktree add {} {} (from {})".format(wt_root, name, base), 0)
+                by_root[root] = (rec.branch, rec.base_branch)
+            else:
+                if root in by_root and git.current_branch(repo.path) == by_root[root][0]:
+                    branch, base = by_root[root]
+                    if rec:
+                        rec.branch, rec.base_branch = branch, base
+                    else:
+                        rec = TaskBranch(task_id=task.id, repo_id=repo.id, branch=branch, base_branch=base)
+                        db.add(rec)
+                    db.commit()
+                elif rec and git.branch_exists(repo.path, rec.branch):
+                    _git_call(git.checkout, repo.path, rec.branch)
+                    _log(db, task, None, repo, "git", "git checkout {}".format(rec.branch), 0)
                 else:
-                    rec = TaskBranch(task_id=task.id, repo_id=repo.id, branch=name, base_branch=base)
-                    db.add(rec)
-                db.commit()
-                _log(db, task, None, repo, "git",
-                     "git checkout {} (from {})".format(name, base) if exists
-                     else "git checkout -b {} (from {})".format(name, base), 0)
-            by_root[root] = (rec.branch, rec.base_branch)
+                    base = _git_call(git.current_branch, repo.path)
+                    if base.startswith(("task-", "epic-")) or base in _all_task_branches(db):
+                        raise Conflict("Repo '{}' is on task branch '{}'. Check out its base branch first.".format(
+                            repo.name, base))
+                    exists = git.branch_exists(repo.path, name)
+                    if exists and not task.branch_name:
+                        raise Conflict("Branch '{}' already exists in '{}'".format(name, repo.name))
+                    if exists:  # user-defined branch that already exists: reuse it
+                        if base == name:
+                            base = _default_base(repo.path, name)
+                        else:
+                            _git_call(git.checkout, repo.path, name)
+                    else:
+                        _git_call(git.checkout, repo.path, name, True)
+                    if rec:
+                        rec.branch, rec.base_branch = name, base
+                    else:
+                        rec = TaskBranch(task_id=task.id, repo_id=repo.id, branch=name, base_branch=base)
+                        db.add(rec)
+                    db.commit()
+                    _log(db, task, None, repo, "git",
+                         "git checkout {} (from {})".format(name, base) if exists
+                         else "git checkout -b {} (from {})".format(name, base), 0)
+                by_root[root] = (rec.branch, rec.base_branch)
         result.append(schemas.BranchOut(repo_id=repo.id, repo_name=repo.name, branch=rec.branch,
-                                        base_branch=rec.base_branch))
+                                        base_branch=rec.base_branch, worktree_path=rec.worktree_path))
     return result
+
+
+def cleanup_worktrees(db: Session, task: Task, force: bool = False) -> dict:
+    """Safely remove isolated git worktrees for a task, preserving branches and commits.
+    Refuses if any worktree has uncommitted changes unless `force=True`."""
+    branches = _branches(db, task)
+    targets = []  # (repo, rec, main_root, wt_root)
+    seen_roots = set()
+    for repo in task_repos(db, task):
+        rec = branches.get(repo.id)
+        if not rec or not rec.worktree_path:
+            continue
+        _ensure_dir(repo)
+        main_root = git.find_root(repo.path)
+        wt_root = _worktree_root(task, main_root)
+        targets.append((repo, rec, main_root, wt_root))
+
+    if not targets:
+        return {"removed": 0, "paths": []}
+
+    if not force:
+        checked = set()
+        for repo, rec, _main_root, wt_root in targets:
+            if wt_root in checked or not os.path.isdir(wt_root):
+                continue
+            checked.add(wt_root)
+            with repo_lock(repo):
+                if git.is_repo(wt_root) and not _git_call(git.is_clean, wt_root):
+                    raise Conflict(
+                        "Worktree for '{}' has uncommitted changes. Commit, checkpoint, or remove with force.".format(
+                            repo.name
+                        )
+                    )
+
+    removed = []
+    for repo, rec, main_root, wt_root in targets:
+        if wt_root not in seen_roots:
+            seen_roots.add(wt_root)
+            with repo_lock(repo):
+                _git_call(git.worktree_remove, main_root, wt_root, force)
+            removed.append(wt_root)
+            _log(db, task, None, repo, "git", "git worktree remove {}".format(wt_root), 0)
+        rec.worktree_path = None
+    db.commit()
+    return {"removed": len(removed), "paths": removed}
+
+
+def overlaps(db: Session, task: Task) -> List[schemas.TaskOverlap]:
+    """Detect files modified by this task that are also modified by other active tasks in the same repos."""
+    my_branches = _branches(db, task)
+    if not my_branches:
+        return []
+    repos = {r.id: r for r in task_repos(db, task)}
+    out: List[schemas.TaskOverlap] = []
+    for repo_id, my_rec in my_branches.items():
+        repo = repos.get(repo_id)
+        if not repo:
+            continue
+        my_dir = working_path(repo, my_rec, require_exists=False)
+        if not os.path.isdir(my_dir) or not git.is_repo(my_dir):
+            continue
+        try:
+            with repo_lock(repo):
+                my_files = set(git.changed_files(my_dir, my_rec.base_branch, my_rec.branch))
+        except git.GitError:
+            continue
+        if not my_files:
+            continue
+        other_rows = db.execute(
+            select(TaskBranch, Task)
+            .join(Task, Task.id == TaskBranch.task_id)
+            .where(
+                TaskBranch.repo_id == repo_id,
+                TaskBranch.task_id != task.id,
+                Task.archived.isnot(True),
+                Task.status != TaskStatus.DONE,
+            )
+        ).all()
+        for other_rec, other_task in other_rows:
+            other_dir = working_path(repo, other_rec, require_exists=False)
+            if not os.path.isdir(other_dir) or not git.is_repo(other_dir):
+                continue
+            try:
+                with repo_lock(repo):
+                    other_files = set(git.changed_files(other_dir, other_rec.base_branch, other_rec.branch))
+            except git.GitError:
+                continue
+            shared = sorted(my_files & other_files)
+            if shared:
+                out.append(schemas.TaskOverlap(
+                    other_task_id=other_task.id,
+                    other_task_title=other_task.title,
+                    repo_id=repo.id,
+                    repo_name=repo.name,
+                    files=shared,
+                ))
+    return out
 
 
 def _repo_of_task(db: Session, task: Task, repo_id: int) -> Repo:
@@ -168,14 +340,15 @@ def commit(db: Session, task: Task, repo_id: int, data: schemas.CommitIn) -> sch
         if not subtask or subtask.task_id != task.id:
             raise Conflict("Subtask {} does not belong to this task".format(data.subtask_id))
     _ensure_dir(repo)
+    wpath = working_path(repo, rec)
     full = "[task #{}] {}".format(task.id, data.message)
     if subtask:
         full = "[task #{}][subtask #{}] {}".format(task.id, subtask.id, data.message)
     with repo_lock(repo):
-        if _git_call(git.current_branch, repo.path) != rec.branch:
+        if _git_call(git.current_branch, wpath) != rec.branch:
             raise Conflict("Repo '{}' is not on '{}'. POST /api/tasks/{{id}}/branch to check it out.".format(
                 repo.name, rec.branch))
-        sha = _git_call(git.commit_all, repo.path, full)
+        sha = _git_call(git.commit_all, wpath, full)
     _log(db, task, subtask, repo, "git", "git commit: {}".format(full), 0, sha)
     if subtask:
         db.add(SubtaskNote(subtask_id=subtask.id, author="system", content="Commit {} in {}: {}".format(sha, repo.name, data.message)))
@@ -191,9 +364,10 @@ def diff(db: Session, task: Task) -> List[schemas.RepoDiff]:
         if not rec:
             continue
         _ensure_dir(repo)
+        wpath = working_path(repo, rec)
         with repo_lock(repo):
-            commits, patch, truncated = _git_call(git.committed_diff, repo.path, rec.base_branch, rec.branch)
-            dirty = (_git_call(git.current_branch, repo.path) == rec.branch) and not _git_call(git.is_clean, repo.path)
+            commits, patch, truncated = _git_call(git.committed_diff, wpath, rec.base_branch, rec.branch)
+            dirty = (_git_call(git.current_branch, wpath) == rec.branch) and not _git_call(git.is_clean, wpath)
         out.append(schemas.RepoDiff(
             repo_id=repo.id, repo_name=repo.name, base_branch=rec.base_branch, branch=rec.branch, diff=patch,
             truncated=truncated, uncommitted_changes=dirty,
@@ -203,8 +377,9 @@ def diff(db: Session, task: Task) -> List[schemas.RepoDiff]:
 
 def _review_files(repo: Repo, branch: TaskBranch) -> dict:
     _ensure_dir(repo)
+    wpath = working_path(repo, branch)
     with repo_lock(repo):
-        patch, working, truncated = _git_call(git.review_patch, repo.path, branch.base_branch, branch.branch)
+        patch, working, truncated = _git_call(git.review_patch, wpath, branch.base_branch, branch.branch)
     return {"branch": branch.branch, "base": branch.base_branch, "working": working,
             "truncated": truncated, "files": git.review_files(patch)}
 
@@ -250,16 +425,17 @@ def review_comment(db: Session, subtask: Subtask, data: ReviewComment) -> Subtas
 # ---------- Verification ----------
 def verification_digest(repo: Repo, branch: Optional[TaskBranch]) -> Optional[str]:
     try:
-        if branch and git.current_branch(repo.path) != branch.branch:
+        wpath = working_path(repo, branch, require_exists=False)
+        if branch and git.current_branch(wpath) != branch.branch:
             return None
-        return git.worktree_digest(repo.path)
+        return git.worktree_digest(wpath)
     except (git.GitError, OSError) as e:
         logging.getLogger(__name__).warning("Cannot fingerprint repository %s: %s", repo.id, e)
         return None
 
 
 def verify(db: Session, task: Task, subtask: Optional[Subtask] = None) -> List[CommandRun]:
-    """Run each repo's verify_command in that repo. Repos without a command are skipped."""
+    """Run each repo's verify_command in that repo (or its isolated worktree). Repos without a command are skipped."""
     repos = [r for r in task_repos(db, task) if r.verify_command]
     if not repos:
         raise Conflict("None of the task's repos has a verify_command")
@@ -267,10 +443,12 @@ def verify(db: Session, task: Task, subtask: Optional[Subtask] = None) -> List[C
     rows = []
     for repo in repos:
         _ensure_dir(repo)
+        rec = branches.get(repo.id)
+        wpath = working_path(repo, rec)
         with repo_lock(repo):
-            before = verification_digest(repo, branches.get(repo.id))
-            res = run(repo.verify_command, cwd=repo.path, timeout=settings.command_timeout, shell=True)
-            current = before if res.ok and before and before == verification_digest(repo, branches.get(repo.id)) else None
+            before = verification_digest(repo, rec)
+            res = run(repo.verify_command, cwd=wpath, timeout=settings.command_timeout, shell=True)
+            current = before if res.ok and before and before == verification_digest(repo, rec) else None
             rows.append(_log(db, task, subtask, repo, "verify", repo.verify_command, res.exit_code, res.output,
                              res.duration_ms, worktree_digest=current))
     return rows

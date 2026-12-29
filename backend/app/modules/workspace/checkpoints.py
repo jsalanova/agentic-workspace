@@ -10,6 +10,7 @@ import tempfile
 import zlib
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 from sqlalchemy import select
 
@@ -25,15 +26,19 @@ MAX_FILES = 2000
 @contextmanager
 def _locked(db, task):
     repos = task_repos(db, task)
+    branches = service._branches(db, task)
     roots = {}
+    targets = []
     for repo in repos:
         service._ensure_dir(repo)
         roots[git.find_root(repo.path)] = service.repo_lock(repo)
+        wpath = service.working_path(repo, branches.get(repo.id))
+        targets.append(SimpleNamespace(id=repo.id, name=repo.name, path=wpath))
     with ExitStack() as stack:
         for root in sorted(roots):
             stack.enter_context(roots[root])
         try:
-            yield repos
+            yield targets
         except (OSError, subprocess.SubprocessError, git.GitError) as exc:
             raise Conflict(f"Checkpoint operation failed: {exc}") from exc
 

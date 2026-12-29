@@ -152,8 +152,19 @@ def create_task(project_id: int, body: schemas.TaskCreate, db: Session = Depends
 
 
 def _detail(db: Session, task) -> schemas.TaskDetail:
-    return schemas.TaskDetail(**schemas.TaskOut.model_validate(task).model_dump(),
-                              repos=[RepoOut.model_validate(r) for r in service.task_repos(db, task)])
+    branches = workspace_service._branches(db, task)
+    repos_out = []
+    for r in service.task_repos(db, task):
+        b = branches.get(r.id)
+        item = RepoOut.model_validate(r)
+        if b and b.worktree_path:
+            item.worktree_path = b.worktree_path
+        repos_out.append(item)
+    return schemas.TaskDetail(
+        **schemas.TaskOut.model_validate(task).model_dump(),
+        repos=repos_out,
+        use_worktrees=bool(task.project.use_worktrees),
+    )
 
 
 @router.get("/tasks/{task_id}", response_model=schemas.TaskDetail, tags=["tasks"], summary="Get task")

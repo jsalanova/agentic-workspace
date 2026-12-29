@@ -59,12 +59,28 @@ def task_repos(db: Session, task: Task) -> List[Repo]:
 
 
 def agent_context(db: Session, task: Task) -> schemas.AgentContext:
+    from app.modules.workspace.models import TaskBranch
     project = task.project
     repos = task_repos(db, task)
+    branches = {b.repo_id: b for b in db.scalars(select(TaskBranch).where(TaskBranch.task_id == task.id))}
     g = get_global_context(db)
-    repo_lines = "\n".join("- {}{}: `{}`{}".format(
-        r.name, " (primary)" if i == 0 else "", r.path,
-        " — verify: `{}`".format(r.verify_command) if r.verify_command else "") for i, r in enumerate(repos))
+    repo_outs = []
+    lines = []
+    for i, r in enumerate(repos):
+        b = branches.get(r.id)
+        wt = b.worktree_path if (b and b.worktree_path) else None
+        effective = wt or r.path
+        out = schemas.RepoOut.model_validate(r)
+        out.worktree_path = wt
+        repo_outs.append(out)
+        lines.append("- {}{}: `{}`{}{}".format(
+            r.name,
+            " (primary)" if i == 0 else "",
+            effective,
+            " [isolated worktree]" if wt else "",
+            " — verify: `{}`".format(r.verify_command) if r.verify_command else "",
+        ))
+    repo_lines = "\n".join(lines)
     combined = (
         "# Global context\n\n{g}\n\n# Project: {pn}\n\n{pc}\n\n# Task #{eid}: {et}\n\n{ed}\n\n# Repositories\n\n{rl}\n"
     ).format(g=g, pn=project.name, pc=project.context_md, eid=task.id, et=task.title, ed=task.description, rl=repo_lines)
@@ -74,7 +90,7 @@ def agent_context(db: Session, task: Task) -> schemas.AgentContext:
             "- [{}] {}".format(n.kind, " ".join(n.content.split())) for n in notes) + "\n"
     return schemas.AgentContext(
         global_context=g, project_context=project.context_md, task_title=task.title,
-        task_description=task.description, repos=[schemas.RepoOut.model_validate(r) for r in repos],
+        task_description=task.description, repos=repo_outs,
         combined=combined,
     )
 

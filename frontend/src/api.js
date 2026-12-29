@@ -109,6 +109,8 @@ export const api = {
   // git / verification (per task, per repo)
   workspace: (eid) => request("GET", `/api/tasks/${eid}/workspace`),
   startBranches: (eid) => request("POST", `/api/tasks/${eid}/branch`),
+  taskOverlaps: (eid) => request("GET", `/api/tasks/${eid}/overlaps`),
+  cleanupWorktrees: (eid, force = false) => request("DELETE", `/api/tasks/${eid}/worktrees${force ? "?force=true" : ""}`),
   commit: (eid, repoId, message) => request("POST", `/api/tasks/${eid}/repos/${repoId}/commit`, { message }),
   diff: (eid) => request("GET", `/api/tasks/${eid}/diff`),
   quality: (id) => request("GET", `/api/tasks/${id}/quality?include_review=true`),

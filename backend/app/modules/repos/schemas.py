@@ -29,6 +29,7 @@ class RepoOut(BaseModel):
     name: str
     path: str
     verify_command: Optional[str]
+    worktree_path: Optional[str] = None
     created_at: datetime
 
 
