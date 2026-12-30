@@ -119,8 +119,21 @@ def ensure_repo(path: str, clone_url: str = None) -> None:
     match_owner(path, settings.repos_root)
 
 
+def has_head(repo: str) -> bool:
+    """Return True if HEAD resolves to a commit, False on an unborn repository with no commits yet."""
+    try:
+        _git(repo, "rev-parse", "--verify", "--quiet", "HEAD")
+        return True
+    except GitError:
+        return False
+
+
 def current_branch(repo: str) -> str:
-    return _git(repo, "rev-parse", "--abbrev-ref", "HEAD").output.strip()
+    try:
+        return _git(repo, "rev-parse", "--abbrev-ref", "HEAD").output.strip()
+    except GitError:
+        # Unborn repository (git init with no commits yet): HEAD is a symbolic ref without an object.
+        return _git(repo, "symbolic-ref", "--short", "HEAD").output.strip()
 
 
 def is_clean(repo: str) -> bool:
@@ -129,9 +142,13 @@ def is_clean(repo: str) -> bool:
 
 def worktree_digest(repo: str) -> str:
     """Hash HEAD and actual changed files, not the size-limited patch shown by Review."""
-    head = _git(repo, "rev-parse", "HEAD").output.strip()
-    changed = _git(repo, "diff", "--no-ext-diff", "--no-renames", "--relative", "--name-only", "-z",
-                   "HEAD", "--", ".", limit=MAX_DIFF * 10).output
+    if has_head(repo):
+        head = _git(repo, "rev-parse", "HEAD").output.strip()
+        changed = _git(repo, "diff", "--no-ext-diff", "--no-renames", "--relative", "--name-only", "-z",
+                       "HEAD", "--", ".", limit=MAX_DIFF * 10).output
+    else:
+        head = ""
+        changed = _git(repo, "ls-files", "-z", "--", ".", limit=MAX_DIFF * 10).output
     added = _git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", ".", limit=MAX_DIFF * 10).output
     digest = hashlib.sha256(head.encode())
     root = os.path.realpath(repo)

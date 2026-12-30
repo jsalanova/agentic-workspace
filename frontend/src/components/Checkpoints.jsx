@@ -112,7 +112,7 @@ export default function Checkpoints({ taskId, version, onError }) {
               {row.description && <p className="chk-desc">{row.description}</p>}
               {row.repos.map((repo) => (
                 <details key={repo.id} className="review-details">
-                  <summary>{repo.name} · <span className="mono">{repo.branch}</span> · <span className="mono">{repo.head.slice(0, 8)}</span> · {repo.files.length} local changes</summary>
+                  <summary>{repo.name} · <span className="mono">{repo.branch}</span> · <span className="mono">{repo.head ? repo.head.slice(0, 8) : "no commits"}</span> · {repo.files.length} local changes</summary>
                   <div className="chk-file-list">
                     {repo.files.map((file) => <div key={file} className="mono">{file}</div>)}
                   </div>

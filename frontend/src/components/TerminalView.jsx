@@ -73,6 +73,8 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
   const quietTimer = useRef(0);
   const staleTimer = useRef(0);
   const ignoreUntil = useRef(0);
+  const fontSizeRef = useRef(fontSize);
+  fontSizeRef.current = fontSize;
   const tracker = useRef(null);
   if (!tracker.current) tracker.current = createTerminalStateTracker();
 
@@ -166,6 +168,70 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
         if (activity.current === "needs_input" || activity.current === "done") setActivity(null);
       }
     });
+    // Route wheel / Mac trackpad scrolling to tmux (scrollback or inner TUI mouse) instead of letting
+    // xterm.js translate wheel events in tmux's alternate buffer into Up/Down arrow keys in the input box.
+    let wheelPx = 0;
+    let pendingLines = 0;
+    let pendingPos = { col: 1, row: 1 };
+    let wheelTimer = 0;
+    const sendScroll = (lines, col = 1, row = 1) => {
+      const ws = socket.current;
+      if (!lines || !ws || ws.readyState !== 1) return;
+      ignoreUntil.current = Math.max(ignoreUntil.current, Date.now() + 900);
+      ws.send(JSON.stringify({ type: "scroll", lines, col, row }));
+    };
+    const flushWheel = () => {
+      wheelTimer = 0;
+      const lines = pendingLines;
+      pendingLines = 0;
+      sendScroll(lines, pendingPos.col, pendingPos.row);
+    };
+    t.attachCustomWheelEventHandler((ev) => {
+      if (ev.ctrlKey || ev.metaKey || ev.deltaY === 0) return true; // keep browser zoom and horizontal scroll
+      const ws = socket.current;
+      if (!ws || ws.readyState !== 1) return true;
+      ev.preventDefault();
+      let lines = 0;
+      if (ev.deltaMode === 1) {
+        lines = Math.trunc(ev.deltaY) || Math.sign(ev.deltaY);
+      } else if (ev.deltaMode === 2) {
+        lines = Math.sign(ev.deltaY) * Math.max(1, t.rows - 2);
+      } else {
+        const linePx = Math.max(16, fontSizeRef.current * 1.4);
+        if (wheelPx * ev.deltaY < 0) wheelPx = 0;
+        wheelPx += ev.deltaY;
+        lines = Math.trunc(wheelPx / linePx);
+        wheelPx -= lines * linePx;
+      }
+      if (lines !== 0) {
+        const screen = host.current?.querySelector(".xterm-screen");
+        if (screen) {
+          const rect = screen.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            pendingPos = {
+              col: Math.max(1, Math.min(t.cols, Math.floor(((ev.clientX - rect.left) / rect.width) * t.cols) + 1)),
+              row: Math.max(1, Math.min(t.rows, Math.floor(((ev.clientY - rect.top) / rect.height) * t.rows) + 1)),
+            };
+          }
+        }
+        pendingLines += lines;
+        if (!wheelTimer) wheelTimer = setTimeout(flushWheel, 24);
+      }
+      return false;
+    });
+    t.attachCustomKeyEventHandler((ev) => {
+      if (ev.type === "keydown" && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        if (ev.key === "PageUp") {
+          sendScroll(-Math.max(1, t.rows - 2));
+          return false;
+        }
+        if (ev.key === "PageDown") {
+          sendScroll(Math.max(1, t.rows - 2));
+          return false;
+        }
+      }
+      return true;
+    });
     const mo = new MutationObserver(() => { t.options.theme = themeColors(); });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     let disposed = false;
@@ -187,7 +253,7 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
     }, 50);
     return () => {
       disposed = true;
-      clearTimeout(timer); clearTimers(); ro.disconnect(); mo.disconnect(); sub.dispose();
+      clearTimeout(timer); clearTimeout(wheelTimer); clearTimers(); ro.disconnect(); mo.disconnect(); sub.dispose();
       const ws = socket.current; socket.current = null; ws?.close();
       t.dispose();
     };

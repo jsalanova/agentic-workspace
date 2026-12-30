@@ -93,3 +93,56 @@ def test_checkpoint_rolls_back_partial_writes_and_rejects_symlinks(client, monke
     assert client.get(url).json()[0]["source"] == "backup"
     (root / "link").symlink_to(root / "a")
     assert client.post(url, json={"name": "Unsafe"}).status_code == 409
+
+
+def test_checkpoint_and_git_on_unborn_repo_without_commits(client):
+    unborn = Path(settings.repos_root) / "fresh-empty"
+    unborn.mkdir()
+    git._git(str(unborn), "init", "-b", "main")
+    assert git.has_head(str(unborn)) is False
+    assert git.current_branch(str(unborn)) == "main"
+
+    repo_id = mk_repo(client, "fresh-empty")
+    status = client.get(f"/api/repos/{repo_id}/status").json()
+    assert status["is_repo"] is True and status["current_branch"] == "main"
+
+    project_id = mk_project(client, "Fresh", repo=repo_id)
+    task_id = mk_task(client, project_id)
+    url = f"/api/tasks/{task_id}/checkpoints"
+
+    # Digest works with untracked & staged files on an unborn repo.
+    write("fresh-empty", "hello.txt", "v1\n")
+    d1 = git.worktree_digest(str(unborn))
+    write("fresh-empty", "hello.txt", "v2\n")
+    assert git.worktree_digest(str(unborn)) != d1
+
+    # Executor auto-checkpoint succeeds on an unborn repo with head == "".
+    saved = client.post(url, json={"name": "Before Executor", "source": "executor"}).json()
+    assert saved["repos"][0]["branch"] == "main"
+    assert saved["repos"][0]["head"] == ""
+    assert saved["repos"][0]["files"] == ["hello.txt"]
+
+    # Compare and restore work before any commit exists.
+    write("fresh-empty", "hello.txt", "mutated\n")
+    write("fresh-empty", "extra.txt", "new\n")
+    key = f"{url}/{saved['id']}"
+    preview = client.get(key + "/compare").json()
+    assert [(f["path"], f["action"]) for f in preview["files"]] == [
+        ("extra.txt", "delete"),
+        ("hello.txt", "modify"),
+    ]
+    res = client.post(key + "/restore", json={"preview": preview["preview"], "confirm": True})
+    assert res.status_code == 200
+    assert (unborn / "hello.txt").read_text() == "v2\n"
+    assert not (unborn / "extra.txt").exists()
+
+    # Worktrees enabled on an unborn repo returns a clear actionable error (not raw git fatal).
+    assert client.patch(f"/api/projects/{project_id}", json={"use_worktrees": True}).status_code == 200
+    wt_err = client.post(f"/api/tasks/{task_id}/branch")
+    assert wt_err.status_code == 409 and "initial commit" in wt_err.json()["detail"].lower()
+
+    # Once an initial commit is made, HEAD changes from "" to a SHA, invalidating pre-commit restore.
+    git._git(str(unborn), "add", "hello.txt")
+    git._git(str(unborn), "commit", "-m", "initial")
+    assert git.has_head(str(unborn)) is True
+    assert client.get(key + "/compare").status_code == 409

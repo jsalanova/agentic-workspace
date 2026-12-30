@@ -8,6 +8,7 @@
 #   host/update.sh --stash              Auto-stash dirty working tree before pulling
 #   host/update.sh --force-build        Force Docker rebuild even if only host files changed
 #   host/update.sh --no-backup          Skip pre-update DB/library snapshot (not recommended)
+#   host/update.sh --no-bridge-restart  Do not restart the host bridge (used when triggered from the UI)
 #   host/update.sh status               Show version, upstream drift, .env check, health & snapshots
 #   host/update.sh rollback [snap_dir]  Roll back git commit + SQLite DB to a pre-update snapshot
 set -euo pipefail
@@ -438,16 +439,18 @@ AUTO_YES=0
 AUTO_STASH=0
 NO_BACKUP=0
 FORCE_BUILD=0
+SKIP_BRIDGE_RESTART=0
 SUBCMD="update"
 SUBCMD_ARG=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --check|--dry-run) CHECK_ONLY=1; shift ;;
-    -y|--yes)          AUTO_YES=1; shift ;;
-    --stash)           AUTO_STASH=1; shift ;;
-    --no-backup)       NO_BACKUP=1; shift ;;
-    --force-build)     FORCE_BUILD=1; shift ;;
+    --check|--dry-run)   CHECK_ONLY=1; shift ;;
+    -y|--yes)            AUTO_YES=1; shift ;;
+    --stash)             AUTO_STASH=1; shift ;;
+    --no-backup)         NO_BACKUP=1; shift ;;
+    --force-build)       FORCE_BUILD=1; shift ;;
+    --no-bridge-restart) SKIP_BRIDGE_RESTART=1; shift ;;
     status)            SUBCMD="status"; shift ;;
     rollback)          SUBCMD="rollback"; shift; [ $# -gt 0 ] && [[ "$1" != -* ]] && { SUBCMD_ARG="$1"; shift; } ;;
     -h|--help)         usage 0 ;;
@@ -587,7 +590,11 @@ if [ "$NEEDS_UI_NPM" = "1" ] && [ -d "$SCRIPT_DIR/ui" ] && command -v npm >/dev/
 fi
 
 if [ "$NEEDS_BRIDGE_RESTART" = "1" ]; then
-  restart_host_bridge
+  if [ "$SKIP_BRIDGE_RESTART" = "1" ]; then
+    ok "Host bridge restart deferred to caller"
+  else
+    restart_host_bridge
+  fi
 fi
 
 info "6/6 Verifying health & database migrations"

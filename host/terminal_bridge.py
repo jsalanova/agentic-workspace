@@ -23,6 +23,7 @@ import signal
 from pathlib import Path
 import struct
 import sys
+import tempfile
 import termios
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -166,6 +167,64 @@ def tmux_has(name: str) -> bool:
 
 def tmux_kill(name: str):
     tmux_run("kill-session", "-t", f"={name}")
+
+
+def scroll_pane(name: str, lines: int, col: int = 1, row: int = 1) -> bool:
+    """Scrolls a tmux pane by `lines` (<0 up, >0 down) without needing tmux mouse mode (keeps native browser selection).
+
+    Returns True if the pane is now in tmux copy-mode, False otherwise.
+    - If the inner app requested mouse reporting (e.g. Copilot CLI), forwards SGR/X10 wheel events to it.
+    - If the inner app is in alternate screen without mouse (e.g. less/vim), sends Up/Down arrows.
+    - Otherwise (normal buffer: agy, claude, shell), scrolls tmux's 50k-line history via `copy-mode -e`.
+    """
+    lines = max(-50, min(50, int(lines)))
+    if lines == 0:
+        return False
+    target = f"={name}:"
+    info = tmux_run(
+        "list-panes", "-t", target, "-F",
+        "#{pane_in_mode}|#{alternate_on}|#{mouse_any_flag}|#{mouse_sgr_flag}|#{history_size}",
+    )
+    if info.returncode != 0 or not info.stdout.strip():
+        return False
+    parts = info.stdout.strip().splitlines()[0].split("|")
+    if len(parts) < 5:
+        return False
+    in_mode, alt_on, mouse_any, mouse_sgr, hist_size = (int(x or 0) for x in parts[:5])
+    count = abs(lines)
+
+    if mouse_any and not in_mode:
+        c = max(1, int(col))
+        r = max(1, int(row))
+        btn = 64 if lines < 0 else 65
+        if mouse_sgr:
+            seq = f"\x1b[<{btn};{c};{r}M"
+        else:
+            seq = f"\x1b[M{chr(32 + btn)}{chr(32 + min(c, 95))}{chr(32 + min(r, 95))}"
+        tmux_run("send-keys", "-t", target, "-l", seq * min(count, 10))
+        return False
+
+    if alt_on and not in_mode:
+        arrow = "\x1b[A" if lines < 0 else "\x1b[B"
+        tmux_run("send-keys", "-t", target, "-l", arrow * min(count, 10))
+        return False
+
+    if lines < 0:
+        if in_mode:
+            tmux_run("send-keys", "-t", target, "-X", "-N", str(count), "scroll-up")
+            return True
+        if hist_size <= 0:
+            return False
+        tmux_run("copy-mode", "-e", "-t", target, ";", "send-keys", "-t", target, "-X", "-N", str(count), "scroll-up")
+        return True
+
+    if not in_mode:
+        return False
+    res = tmux_run(
+        "send-keys", "-t", target, "-X", "-N", str(count), "scroll-down",
+        ";", "display-message", "-p", "-t", target, "#{pane_in_mode}",
+    )
+    return res.stdout.strip() == "1"
 
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
@@ -734,6 +793,228 @@ def set_active_account(body: dict):
     return copilot_accounts()
 
 
+# ---------- Self-updater (backed by host/update.sh) ----------
+_UPDATE_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+_UPDATE_STATE_FILE = Path(tempfile.gettempdir()) / f"aw-update-job-{os.getuid() if hasattr(os, 'getuid') else 0}.json"
+UPDATE_JOB: dict = {
+    "running": False, "state": "idle", "step": "", "old_sha": "", "new_sha": "",
+    "rebuilt_app": False, "restarting_bridge": False, "manual_bridge_restart": False,
+    "error": None, "log": "", "started_at": None, "finished_at": None,
+}
+
+
+def _persist_update_job() -> None:
+    try:
+        tmp = _UPDATE_STATE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({**UPDATE_JOB, "pid": os.getpid()}), encoding="utf-8")
+        os.replace(tmp, _UPDATE_STATE_FILE)
+    except OSError:
+        pass
+
+
+def _load_update_job() -> dict:
+    if UPDATE_JOB["state"] != "idle":
+        return UPDATE_JOB
+    try:
+        if _UPDATE_STATE_FILE.is_file():
+            saved = json.loads(_UPDATE_STATE_FILE.read_text(encoding="utf-8"))
+            if isinstance(saved, dict):
+                # If a previous bridge process died mid-update, don't report it as still running.
+                if saved.get("running") and saved.get("pid") != os.getpid():
+                    saved["running"] = False
+                    if saved.get("state") == "running":
+                        saved["state"] = "idle"
+                saved.pop("pid", None)
+                return {**UPDATE_JOB, **saved}
+    except Exception:
+        pass
+    return UPDATE_JOB
+
+
+def _bridge_service_installed() -> bool:
+    if sys.platform == "darwin":
+        return (Path.home() / "Library" / "LaunchAgents" / "com.agentic-workspace.bridge.plist").is_file()
+    if sys.platform.startswith("linux"):
+        cfg = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+        return (cfg / "systemd" / "user" / "agentic-workspace-bridge.service").is_file()
+    return False
+
+
+def _git_root_run(repo_dir: Path, *args: str, timeout: int = 20) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", "--no-optional-locks", *args],
+        cwd=str(repo_dir), capture_output=True, text=True, timeout=timeout,
+    )
+
+
+def check_updates(repo_dir: Path = ROOT) -> dict:
+    """Fetches origin and reports whether the workspace repo is behind its upstream (origin/main)."""
+    fetch = _git_root_run(repo_dir, "fetch", "--quiet", "origin", timeout=25)
+    if fetch.returncode != 0:
+        raise RuntimeError((fetch.stderr or fetch.stdout or "git fetch origin failed").strip()[:300])
+
+    branch_r = _git_root_run(repo_dir, "rev-parse", "--abbrev-ref", "HEAD")
+    sha_r = _git_root_run(repo_dir, "rev-parse", "--short", "HEAD")
+    if branch_r.returncode != 0 or sha_r.returncode != 0:
+        raise RuntimeError("Could not read current Git branch/commit.")
+    branch = branch_r.stdout.strip()
+    current_sha = sha_r.stdout.strip()
+
+    up_r = _git_root_run(repo_dir, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    if up_r.returncode == 0 and up_r.stdout.strip():
+        upstream = up_r.stdout.strip()
+    else:
+        has_origin_main = _git_root_run(repo_dir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main").returncode == 0
+        upstream = "origin/main" if has_origin_main else f"origin/{branch}"
+
+    dirty = bool(_git_root_run(repo_dir, "status", "--porcelain").stdout.strip())
+    log_r = _git_root_run(repo_dir, "log", "--pretty=format:%h\t%s", f"HEAD..{upstream}")
+    commits = []
+    if log_r.returncode == 0:
+        for line in log_r.stdout.splitlines():
+            if "\t" in line:
+                h, subj = line.split("\t", 1)
+                commits.append({"sha": h.strip(), "subject": subj.strip()})
+    ahead_r = _git_root_run(repo_dir, "rev-list", "--count", f"{upstream}..HEAD")
+    ahead = int(ahead_r.stdout.strip()) if ahead_r.returncode == 0 and ahead_r.stdout.strip().isdigit() else 0
+
+    return {
+        "branch": branch,
+        "current_sha": current_sha,
+        "upstream": upstream,
+        "up_to_date": len(commits) == 0,
+        "behind": len(commits),
+        "ahead": ahead,
+        "dirty": dirty,
+        "commits": commits,
+    }
+
+
+async def _run_update_job(cmd: List[str], old_sha: str, old_short: str) -> None:
+    lines: List[str] = []
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            cwd=str(ROOT),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            env=dict(os.environ, WORKSPACE_API=API, WORKSPACE_BRIDGE_URL=f"http://127.0.0.1:{PORT}"),
+        )
+        assert proc.stdout is not None
+        while True:
+            raw = await proc.stdout.readline()
+            if not raw:
+                break
+            line = _UPDATE_ANSI_RE.sub("", raw.decode("utf-8", "replace")).rstrip("\r\n")
+            if line:
+                lines.append(line)
+                if len(lines) > 160:
+                    lines = lines[-160:]
+                if line.startswith("==>"):
+                    UPDATE_JOB["step"] = line.lstrip("=> ").strip()
+                UPDATE_JOB["log"] = "\n".join(lines)
+                _persist_update_job()
+        rc = await proc.wait()
+        if rc != 0:
+            err_line = next((l.lstrip("✗ ").strip() for l in reversed(lines) if "✗" in l), None)
+            UPDATE_JOB.update(
+                running=False, state="error",
+                error=err_line or (lines[-1] if lines else f"update.sh exited with status {rc}"),
+                log="\n".join(lines), finished_at=time.time(),
+            )
+            _persist_update_job()
+            return
+
+        new_sha_r = await asyncio.to_thread(_git_root_run, ROOT, "rev-parse", "HEAD")
+        new_short_r = await asyncio.to_thread(_git_root_run, ROOT, "rev-parse", "--short", "HEAD")
+        new_sha = new_sha_r.stdout.strip() if new_sha_r.returncode == 0 else old_sha
+        new_short = new_short_r.stdout.strip() if new_short_r.returncode == 0 else old_short
+
+        changed: List[str] = []
+        if old_sha and new_sha and old_sha != new_sha:
+            diff_r = await asyncio.to_thread(_git_root_run, ROOT, "diff", "--name-only", f"{old_sha}..{new_sha}")
+            if diff_r.returncode == 0:
+                changed = [l.strip() for l in diff_r.stdout.splitlines() if l.strip()]
+
+        rebuilt_app = any(
+            f in ("Dockerfile", "docker-compose.yml") or f.startswith(("backend/", "frontend/"))
+            for f in changed
+        )
+        needs_bridge_restart = any(
+            f in ("host/terminal_bridge.py", "host/cli_adapters.py", "host/requirements.txt", "host/service.sh", "host/launchagent.sh")
+            for f in changed
+        )
+        svc_installed = _bridge_service_installed()
+        restarting_bridge = needs_bridge_restart and svc_installed
+        manual_bridge_restart = needs_bridge_restart and not svc_installed
+
+        UPDATE_JOB.update(
+            running=False, state="ok", step="Updated",
+            new_sha=new_short, rebuilt_app=rebuilt_app,
+            restarting_bridge=restarting_bridge, manual_bridge_restart=manual_bridge_restart,
+            error=None, log="\n".join(lines), finished_at=time.time(),
+        )
+        _persist_update_job()
+
+        if restarting_bridge:
+            svc_script = shlex.quote(str(Path(HOST_DIR) / "service.sh"))
+            subprocess.Popen(
+                ["bash", "-c", f"sleep 2 && exec {svc_script} restart"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+    except Exception as exc:
+        UPDATE_JOB.update(
+            running=False, state="error", error=str(exc) or type(exc).__name__,
+            log="\n".join(lines), finished_at=time.time(),
+        )
+        _persist_update_job()
+
+
+@app.get("/updates/check", dependencies=[Depends(check_origin)])
+async def updates_check():
+    """Fetches origin and checks if newer commits are available on main."""
+    try:
+        return await asyncio.to_thread(check_updates, ROOT)
+    except Exception as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.get("/updates/status", dependencies=[Depends(check_origin)])
+def updates_status():
+    """Returns current or last automatic update job state."""
+    return _load_update_job()
+
+
+@app.post("/updates/apply", dependencies=[Depends(check_origin)])
+async def updates_apply(body: Optional[dict] = None):
+    """Runs host/update.sh --yes in the background: backup -> pull -> migrate/rebuild -> verify."""
+    if UPDATE_JOB["running"]:
+        raise HTTPException(409, "An update is already in progress.")
+    script = Path(HOST_DIR) / "update.sh"
+    if not script.is_file():
+        raise HTTPException(500, "host/update.sh not found.")
+
+    old_sha_r = await asyncio.to_thread(_git_root_run, ROOT, "rev-parse", "HEAD")
+    old_short_r = await asyncio.to_thread(_git_root_run, ROOT, "rev-parse", "--short", "HEAD")
+    old_sha = old_sha_r.stdout.strip() if old_sha_r.returncode == 0 else ""
+    old_short = old_short_r.stdout.strip() if old_short_r.returncode == 0 else ""
+
+    cmd = ["bash", str(script), "--yes", "--no-bridge-restart"]
+    if isinstance(body, dict) and body.get("stash"):
+        cmd.append("--stash")
+
+    UPDATE_JOB.update(
+        running=True, state="running", step="Starting update…",
+        old_sha=old_short, new_sha="", rebuilt_app=False,
+        restarting_bridge=False, manual_bridge_restart=False,
+        error=None, log="", started_at=time.time(), finished_at=None,
+    )
+    _persist_update_job()
+    asyncio.create_task(_run_update_job(cmd, old_sha, old_short))
+    return UPDATE_JOB
+
+
 def notify_host(title: str, message: str) -> None:
     """Native desktop notification (macOS via osascript, Linux via notify-send if installed)."""
     if sys.platform == "darwin" and shutil.which("osascript"):
@@ -974,12 +1255,21 @@ async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(
         await ws.close()
 
     out_task = asyncio.create_task(pump_out())
+    in_copy_mode = exists  # if reattaching to a session left scrolled up, first keystroke exits copy-mode cleanly
     try:
         while True:
             msg = json.loads(await ws.receive_text())
-            if msg.get("type") == "input":
+            mtype = msg.get("type")
+            if mtype == "input":
+                if in_copy_mode:
+                    await asyncio.to_thread(tmux_run, "copy-mode", "-q", "-t", f"={name}:")
+                    in_copy_mode = False
                 os.write(fd, msg["data"].encode())
-            elif msg.get("type") == "resize":
+            elif mtype == "scroll":
+                in_copy_mode = await asyncio.to_thread(
+                    scroll_pane, name, int(msg.get("lines") or 0), int(msg.get("col") or 1), int(msg.get("row") or 1)
+                )
+            elif mtype == "resize":
                 resize(int(msg["cols"]), int(msg["rows"]))
     except (WebSocketDisconnect, RuntimeError):
         pass

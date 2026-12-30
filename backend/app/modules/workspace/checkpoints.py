@@ -52,6 +52,21 @@ def _git(repo, *args):
     return result.stdout
 
 
+def _head(repo):
+    """Return the current HEAD commit hash, or '' on an unborn repository (valid .git with no commits yet)."""
+    cmd = ["git", "--no-optional-locks", "-c", "safe.directory=*", "--literal-pathspecs"]
+    result = subprocess.run([*cmd, "rev-parse", "--verify", "--quiet", "HEAD"],
+                            cwd=repo.path, capture_output=True, timeout=settings.command_timeout)
+    if result.returncode == 0:
+        return result.stdout.decode().strip()
+    # Verify HEAD is a valid unborn symbolic ref rather than a broken repo.
+    sym = subprocess.run([*cmd, "symbolic-ref", "--quiet", "HEAD"],
+                         cwd=repo.path, capture_output=True, timeout=settings.command_timeout)
+    if sym.returncode == 0:
+        return ""
+    raise Conflict(result.stderr.decode(errors="replace").strip() or "Cannot read Git HEAD.")
+
+
 def _path(repo, name):
     parts = name.split("/")
     if any(part.lower() in ("", ".", "..", ".git") for part in parts):
@@ -101,7 +116,7 @@ def _capture(repos):
                 raise Conflict("Local changes exceed the 32 MiB checkpoint limit.")
         metadata.append({"id": repo.id, "name": repo.name, "path": str(Path(repo.path).resolve()),
                          "branch": git.current_branch(repo.path),
-                         "head": _git(repo, "rev-parse", "HEAD").decode().strip(),
+                         "head": _head(repo),
                          "index": hashlib.sha256(index).hexdigest(), "files": names})
     return metadata, files
 

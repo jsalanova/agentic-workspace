@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import ModeSettings from "./ModeSettings.jsx";
 import UsagePanel from "./UsagePanel.jsx";
@@ -12,23 +12,19 @@ const CLI_CHOICES = [
   { id: "claude", short: "Claude", label: "Claude CLI", hint: "Anthropic Claude Code CLI (claude)" },
 ];
 
-const fmtBytes = (b) => {
-  if (!b) return "0 B";
-  if (b < 1024) return `${b} B`;
-  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
-  return `${(b / (1024 * 1024)).toFixed(2)} MB`;
-};
-
 export default function ToolsView({ version, onError }) {
   const [counts, setCounts] = useState(null);
-  const [sysStatus, setSysStatus] = useState(null);
-  const [copiedCmd, setCopiedCmd] = useState("");
   const [mode, setMode] = useState("skip");
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState(null);
   const [tab, setTab] = useState(localStorage.getItem("tools-tab") || "usage");
   const [activeCli, setActiveCli] = useState(() => localStorage.getItem("cli") || "copilot");
   const [installedClis, setInstalledClis] = useState(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState(null);
+  const [updateJob, setUpdateJob] = useState(null);
+  const [updateErr, setUpdateErr] = useState("");
+  const pollRef = useRef(0);
   const pick = (t) => { setTab(t); localStorage.setItem("tools-tab", t); };
 
   const selectCli = (id) => {
@@ -38,25 +34,90 @@ export default function ToolsView({ version, onError }) {
   };
 
   const load = () => {
-    Promise.all([api.skills(), api.guides(), api.templates(), api.systemStatus().catch(() => null)])
-      .then(([s, g, t, sys]) => {
+    Promise.all([api.skills(), api.guides(), api.templates()])
+      .then(([s, g, t]) => {
         setCounts({ skills: s.length, guides: g.filter((x) => !x.project_id).length, templates: t.length });
-        if (sys) setSysStatus(sys);
       })
       .catch((e) => onError(e.message));
   };
-  const copyCmd = (cmd) => {
-    navigator.clipboard?.writeText(cmd).then(() => {
-      setCopiedCmd(cmd);
-      setTimeout(() => setCopiedCmd((c) => (c === cmd ? "" : c)), 1800);
-    }).catch(() => {});
+
+  const stopPolling = () => {
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = 0;
+    }
   };
+
+  const startPolling = () => {
+    stopPolling();
+    pollRef.current = setInterval(async () => {
+      try {
+        const res = await fetch(`${BRIDGE_HTTP}/updates/status`);
+        if (!res.ok) return;
+        const job = await res.json();
+        setUpdateJob(job);
+        if (!job.running) {
+          stopPolling();
+          if (job.state === "ok") {
+            setUpdateInfo((prev) => prev ? { ...prev, up_to_date: true, behind: 0, commits: [], current_sha: job.new_sha || prev.current_sha } : null);
+            if (job.rebuilt_app) {
+              setTimeout(() => window.location.reload(), 1800);
+            }
+          }
+        }
+      } catch {
+        // Transient disconnect while Docker or the host bridge restarts: keep polling.
+      }
+    }, 1500);
+  };
+
+  const checkUpdates = async () => {
+    setCheckingUpdate(true);
+    setUpdateErr("");
+    try {
+      const res = await fetch(`${BRIDGE_HTTP}/updates/check`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      setUpdateInfo(data);
+    } catch (e) {
+      setUpdateErr(e.message === "Failed to fetch" ? "Host terminal bridge is not reachable (start ./host/run.sh)." : e.message);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const applyUpdate = async (stash = false) => {
+    setUpdateErr("");
+    try {
+      const res = await fetch(`${BRIDGE_HTTP}/updates/apply`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stash }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      setUpdateJob(data);
+      startPolling();
+    } catch (e) {
+      setUpdateErr(e.message === "Failed to fetch" ? "Host terminal bridge is not reachable (start ./host/run.sh)." : e.message);
+    }
+  };
+
   useEffect(() => { load(); }, [version]);
   useEffect(() => {
     fetch(`${BRIDGE_HTTP}/health`).then((r) => r.json()).then((h) => setInstalledClis(h?.clis || null)).catch(() => setInstalledClis(null));
+    fetch(`${BRIDGE_HTTP}/updates/status`).then((r) => (r.ok ? r.json() : null)).then((job) => {
+      if (job && job.state !== "idle") {
+        setUpdateJob(job);
+        if (job.running) startPolling();
+      }
+    }).catch(() => {});
     const onCli = (e) => { if (e.detail) setActiveCli(e.detail); };
     window.addEventListener("aw:cli-changed", onCli);
-    return () => window.removeEventListener("aw:cli-changed", onCli);
+    return () => {
+      stopPolling();
+      window.removeEventListener("aw:cli-changed", onCli);
+    };
   }, []);
 
   const restore = async (e) => {
@@ -71,6 +132,17 @@ export default function ToolsView({ version, onError }) {
     } catch (err) { onError(err.message); }
     setBusy(false);
   };
+
+  const isUpdating = Boolean(updateJob?.running);
+  const updateBadge = isUpdating
+    ? { cls: "", text: "Updating…" }
+    : updateJob?.state === "ok" && (!updateInfo || updateInfo.up_to_date)
+      ? { cls: "ok", text: `Updated · ${updateJob.new_sha || updateInfo?.current_sha || "main"}` }
+      : updateInfo
+        ? updateInfo.up_to_date
+          ? { cls: "ok", text: `Up to date · ${updateInfo.current_sha}` }
+          : { cls: "warn", text: `${updateInfo.behind} update${updateInfo.behind === 1 ? "" : "s"} available` }
+        : null;
 
   return (
     <div className="tools-page">
@@ -124,8 +196,9 @@ export default function ToolsView({ version, onError }) {
                 Skills, global knowledge guides, and templates live only in SQLite. Export a portable <code>.zip</code> snapshot to keep in Drive or iCloud.
                 Repos, projects, tasks, and project-scoped guides are not included.
               </p>
-              <div className="backup-actions">
+              <div className="backup-actions" style={{ flexWrap: "wrap" }}>
                 <a className="btn primary" href="/api/backup/export" download>↓ Export .zip</a>
+                <a className="btn secondary" href="/api/backup/db-snapshot" download title="Full SQLite database hot backup">↓ Full DB (.db)</a>
               </div>
               <div className="backup-cli-tip">
                 <span className="muted">CLI alternative:</span> <code>host/backup.sh export [dir]</code>
@@ -172,69 +245,86 @@ export default function ToolsView({ version, onError }) {
             </section>
 
             <section className="panel backup-card backup-card-wide">
-              <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
                 <div>
-                  <h4 style={{ margin: 0 }}>Safe updates & database migrations</h4>
+                  <h4 style={{ margin: 0 }}>Updates</h4>
                   <p className="muted" style={{ marginTop: 4 }}>
-                    Update across macOS and Linux with automatic hot SQLite backups, <code>.env</code> drift checks, smart rebuilds, and one-command rollback.
+                    Check <code>main</code> for newer versions and install updates automatically with backup and database migration.
                   </p>
                 </div>
-                <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                  {sysStatus ? (
-                    <>
-                      <span className={`badge ${sysStatus.up_to_date ? "ok" : ""}`}>
-                        Schema v{sysStatus.schema_version}/v{sysStatus.latest_schema_version}
-                      </span>
-                      <span className={`badge ${sysStatus.integrity_ok ? "ok" : "warn"}`}>
-                        {sysStatus.integrity_ok ? "Integrity OK" : "Integrity check failed"}
-                      </span>
-                      <span className="badge">{fmtBytes(sysStatus.db_size_bytes)}</span>
-                    </>
-                  ) : (
-                    <span className="badge">Loading status…</span>
+                <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                  {updateBadge && <span className={`badge ${updateBadge.cls}`}>{updateBadge.text}</span>}
+                  {!isUpdating && updateInfo && !updateInfo.up_to_date && (
+                    <button type="button" className="btn primary" onClick={() => applyUpdate(Boolean(updateInfo.dirty))}>
+                      {updateInfo.dirty ? "Stash & update now" : "Update now"}
+                    </button>
+                  )}
+                  <button type="button" className={updateInfo && !updateInfo.up_to_date ? "btn secondary" : "btn primary"}
+                    disabled={checkingUpdate || isUpdating} onClick={checkUpdates}>
+                    {checkingUpdate ? "Checking…" : "Check for updates"}
+                  </button>
+                </div>
+              </div>
+
+              {updateErr && <div className="inline-warn">{updateErr}</div>}
+
+              {updateInfo && !updateInfo.up_to_date && !isUpdating && (
+                <>
+                  {updateInfo.dirty && (
+                    <div className="inline-warn">
+                      Uncommitted local changes detected. Clicking <b>Stash &amp; update now</b> will stash them safely before pulling.
+                    </div>
+                  )}
+                  <ul className="update-commits">
+                    {updateInfo.commits.slice(0, 6).map((c) => (
+                      <li key={c.sha}><code>{c.sha}</code> <span>{c.subject}</span></li>
+                    ))}
+                    {updateInfo.commits.length > 6 && (
+                      <li className="muted">…and {updateInfo.commits.length - 6} more commit{updateInfo.commits.length - 6 === 1 ? "" : "s"}</li>
+                    )}
+                  </ul>
+                </>
+              )}
+
+              {updateInfo && updateInfo.up_to_date && !isUpdating && updateJob?.state !== "ok" && (
+                <div className="muted" style={{ fontSize: 13 }}>
+                  You&apos;re running the latest version on <code>{updateInfo.branch}</code> (<code>{updateInfo.current_sha}</code>).
+                </div>
+              )}
+
+              {isUpdating && (
+                <div className="update-status-line">
+                  <span>● {updateJob.step || "Updating…"}</span>
+                </div>
+              )}
+
+              {updateJob?.state === "ok" && !isUpdating && (
+                <div className="update-status-line ok">
+                  <span>
+                    ✓ Updated {updateJob.old_sha && updateJob.new_sha && updateJob.old_sha !== updateJob.new_sha
+                      ? `(${updateJob.old_sha} → ${updateJob.new_sha})`
+                      : `(${updateJob.new_sha || "latest"})`}.
+                    {updateJob.rebuilt_app ? " Reloading app…" : ""}
+                    {updateJob.manual_bridge_restart ? " Restart ./host/run.sh to reload the host bridge." : ""}
+                  </span>
+                  {updateJob.rebuilt_app && (
+                    <button type="button" className="btn ghost sm" onClick={() => window.location.reload()}>Reload now</button>
                   )}
                 </div>
-              </div>
+              )}
 
-              <div className="update-cmd-grid">
-                {[
-                  { cmd: "./host/update.sh --check", label: "Preview incoming changes & migrations" },
-                  { cmd: "./host/update.sh", label: "Backup, pull, migrate, rebuild & verify" },
-                  { cmd: "./host/update.sh rollback", label: "Restore previous commit + SQLite snapshot" },
-                ].map(({ cmd, label }) => (
-                  <div key={cmd} className="update-cmd-row">
-                    <div className="update-cmd-meta">
-                      <code>{cmd}</code>
-                      <span className="muted">{label}</span>
-                    </div>
-                    <button type="button" className="btn ghost sm" onClick={() => copyCmd(cmd)}>
-                      {copiedCmd === cmd ? "Copied ✓" : "Copy"}
-                    </button>
-                  </div>
-                ))}
-              </div>
-
-              <div className="backup-actions" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-                <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
-                  <a className="btn secondary" href="/api/backup/db-snapshot" download>↓ Full DB snapshot (.db)</a>
-                  <span className="muted" style={{ fontSize: 12 }}>
-                    Auto pre-migration backups in volume: {sysStatus ? sysStatus.auto_backups.length : "…"}
-                  </span>
+              {updateJob?.state === "error" && !isUpdating && (
+                <div className="inline-warn">
+                  Update failed: {updateJob.error || "Unknown error"}
                 </div>
-                {sysStatus && sysStatus.applied_migrations.length > 0 && (
-                  <details className="migrations-details">
-                    <summary>Migration history ({sysStatus.applied_migrations.length})</summary>
-                    <ul className="migrations-list">
-                      {sysStatus.applied_migrations.map((m) => (
-                        <li key={m.version}>
-                          <code>v{m.version}</code> <span>{m.name}</span>
-                          <span className="muted">{m.applied_at}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-              </div>
+              )}
+
+              {updateJob?.log && (
+                <details className="update-log-details" open={updateJob.state === "error"}>
+                  <summary>Update log</summary>
+                  <pre className="update-log">{updateJob.log}</pre>
+                </details>
+              )}
             </section>
           </div>
         )}

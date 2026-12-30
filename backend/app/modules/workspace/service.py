@@ -154,6 +154,12 @@ def start_branches(db: Session, task: Task) -> List[schemas.BranchOut]:
                     if _git_call(git.current_branch, rec.worktree_path) != rec.branch:
                         _git_call(git.checkout, rec.worktree_path, rec.branch)
                 else:
+                    if not git.has_head(root):
+                        raise Conflict(
+                            "Repo '{}' has no commits yet. Make an initial commit before creating an isolated worktree.".format(
+                                repo.name
+                            )
+                        )
                     cur = _git_call(git.current_branch, root)
                     if cur.startswith(("task-", "epic-")) or cur in _all_task_branches(db):
                         base = _default_base(root, name)
