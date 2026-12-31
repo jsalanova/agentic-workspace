@@ -1,5 +1,6 @@
 """Sparse worktree copies relative to a fixed Git index. Never write Git state."""
 import base64
+from collections import Counter
 import difflib
 import hashlib
 import json
@@ -21,6 +22,11 @@ from app.modules.workspace.models import Checkpoint
 
 MAX_BYTES = 32 * 1024 * 1024
 MAX_FILES = 2000
+SYMLINK_MODE = 0o120000  # Git's symlink mode
+
+
+class CheckpointLimitExceeded(Conflict):
+    """Raised when local uncommitted changes exceed safe SQLite checkpoint caps (count or bytes)."""
 
 
 @contextmanager
@@ -67,32 +73,63 @@ def _head(repo):
     raise Conflict(result.stderr.decode(errors="replace").strip() or "Cannot read Git HEAD.")
 
 
+def _validate_symlink_target(repo_root: Path, path: Path, target: str, name: str) -> None:
+    """Allow relative symlinks that resolve inside the repository; reject absolute or escaping links."""
+    if not target or os.path.isabs(target):
+        raise Conflict(f"Cannot checkpoint absolute symlink: {name}")
+    resolved = (path.parent / target).resolve()
+    try:
+        resolved.relative_to(repo_root)
+    except ValueError as exc:
+        raise Conflict(f"Cannot checkpoint symlink escaping repository: {name}") from exc
+
+
 def _path(repo, name):
     parts = name.split("/")
     if any(part.lower() in ("", ".", "..", ".git") for part in parts):
         raise Conflict(f"Unsupported checkpoint path: {name}")
-    path = Path(repo.path).resolve().joinpath(*parts)
-    if path.parent.resolve() != path.parent or path.is_symlink():
-        raise Conflict(f"Cannot checkpoint symlinks: {name}")
+    repo_root = Path(repo.path).resolve()
+    path = repo_root.joinpath(*parts)
+    if path.parent.resolve() != path.parent:
+        raise Conflict(f"Cannot checkpoint through symlinked directory: {name}")
     return path
 
 
-def _read(path):
+def _read(path, repo_root: Path = None, name: str = ""):
     try:
         info = path.lstat()
     except FileNotFoundError:
         return None
+    if stat.S_ISLNK(info.st_mode):
+        target = os.readlink(path)
+        root = repo_root if repo_root is not None else path.parent.resolve()
+        _validate_symlink_target(root, path, target, name or path.name)
+        raw = target.encode("utf-8")
+        if len(raw) > MAX_BYTES:
+            raise CheckpointLimitExceeded(f"Symlink target exceeds checkpoint limit: {name or path.name}")
+        return [SYMLINK_MODE, base64.b64encode(raw).decode()]
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise Conflict(f"Not a regular, independent file: {path.name}")
     if info.st_size > MAX_BYTES:
-        raise Conflict(f"File exceeds the 32 MiB checkpoint limit: {path.name}")
+        mb = info.st_size / (1024 * 1024)
+        raise CheckpointLimitExceeded(
+            f"File exceeds the 32 MiB checkpoint limit: {name or path.name} ({mb:.1f} MiB). "
+            "Commit stable assets or add them to .gitignore."
+        )
     return [stat.S_IMODE(info.st_mode), base64.b64encode(path.read_bytes()).decode()]
+
+
+def _summarize_top_folders(names):
+    counts = Counter(n.split("/", 1)[0] + ("/" if "/" in n else "") for n in names)
+    return ", ".join(f"{k} ({v})" for k, v in counts.most_common(3))
 
 
 def _capture(repos):
     metadata, files, seen = [], {}, set()
     size = 0
+    largest_name, largest_bytes = "", 0
     for repo in repos:
+        repo_root = Path(repo.path).resolve()
         index = _git(repo, "ls-files", "--stage", "-z", "--", ".")
         if _git(repo, "ls-files", "-u", "-z", "--", "."):
             raise Conflict(f"Resolve merge conflicts in {repo.name} first.")
@@ -102,19 +139,30 @@ def _capture(repos):
             names = sorted(set((changed + added).decode().split("\0")) - {""})
         except UnicodeDecodeError as exc:
             raise Conflict("Checkpoint filenames must be UTF-8.") from exc
-        if len(seen) + len(names) > MAX_FILES:
-            raise Conflict(f"More than {MAX_FILES} local changes. Narrow the task scope first.")
+        total_files = len(seen) + len(names)
+        if total_files > MAX_FILES:
+            top = _summarize_top_folders(names)
+            raise CheckpointLimitExceeded(
+                f"More than {MAX_FILES} local changes ({total_files} files; top: {top}). "
+                "Add generated/large folders to .gitignore or commit a clean baseline."
+            )
         local = files[str(repo.id)] = {}
         for name in names:
             path = _path(repo, name)
             if path in seen:
                 raise Conflict(f"Overlapping task repositories: {name}")
             seen.add(path)
-            item = local[name] = _read(path)
-            size += len(item[1]) if item else 0
+            item = local[name] = _read(path, repo_root=repo_root, name=name)
+            b64_len = len(item[1]) if item else 0
+            if b64_len > largest_bytes:
+                largest_bytes, largest_name = b64_len, name
+            size += b64_len
             if size > 4 * ((MAX_BYTES + 2) // 3):
-                raise Conflict("Local changes exceed the 32 MiB checkpoint limit.")
-        metadata.append({"id": repo.id, "name": repo.name, "path": str(Path(repo.path).resolve()),
+                raise CheckpointLimitExceeded(
+                    f"Local changes exceed the 32 MiB checkpoint limit (largest: {largest_name}). "
+                    "Commit stable assets or add them to .gitignore."
+                )
+        metadata.append({"id": repo.id, "name": repo.name, "path": str(repo_root),
                          "branch": git.current_branch(repo.path),
                          "head": _head(repo),
                          "index": hashlib.sha256(index).hexdigest(), "files": names})
@@ -158,11 +206,16 @@ def _baseline(repo, name):
     if not entry:
         return None
     mode, oid, _ = entry.partition(b"\t")[0].split()
-    if mode not in (b"100644", b"100755") or entry.count(b"\0") != 1:
+    if mode not in (b"100644", b"100755", b"120000") or entry.count(b"\0") != 1:
         raise Conflict(f"Unsupported index entry: {name}")
     if int(_git(repo, "cat-file", "-s", oid.decode())) > MAX_BYTES:
-        raise Conflict(f"Index file exceeds 32 MiB: {name}")
+        raise CheckpointLimitExceeded(f"Index file exceeds 32 MiB: {name}")
     content = _git(repo, "cat-file", "blob", oid.decode())
+    if mode == b"120000":
+        repo_root = Path(repo.path).resolve()
+        path = _path(repo, name)
+        _validate_symlink_target(repo_root, path, content.decode("utf-8"), name)
+        return [SYMLINK_MODE, base64.b64encode(content).decode()]
     return [int(mode, 8) & 0o777, base64.b64encode(content).decode()]
 
 
@@ -174,7 +227,8 @@ def _plan(db, task, repos, before, after, live):
         raise Conflict("Task repositories changed.")
     changes, baseline_size = [], 0
     for repo, old, new in zip(repos, old_meta, new_meta):
-        if any(old[k] != new[k] for k in ("id", "path", "head", "index")) or old["path"] != str(Path(repo.path).resolve()):
+        repo_root = Path(repo.path).resolve()
+        if any(old[k] != new[k] for k in ("id", "path", "head", "index")) or old["path"] != str(repo_root):
             raise Conflict(f"{repo.name}: the repository, HEAD or staging area changed.")
         branch = branches.get(repo.id)
         if live and old["branch"] != new["branch"] and not (
@@ -187,11 +241,11 @@ def _plan(db, task, repos, before, after, live):
             base = _baseline(repo, name) if name not in left or name not in right else None
             baseline_size += len(base[1]) if base else 0
             if baseline_size > 4 * ((MAX_BYTES + 2) // 3):
-                raise Conflict("The baseline for these changes exceeds 32 MiB.")
+                raise CheckpointLimitExceeded("The baseline for these changes exceeds 32 MiB.")
             current, target = left.get(name, base), right.get(name, base)
             if current == target:
                 continue
-            if live and _read(path) != current:
+            if live and _read(path, repo_root=repo_root, name=name) != current:
                 raise Conflict(f"{name}: file changed, is ignored or uses a Git filter. Refresh the preview.")
             changes.append((repo, name, current, target))
     return changes
@@ -202,6 +256,13 @@ def _token(key, state):
 
 
 def _diff(left, right, remaining):
+    if (left and left[0] == SYMLINK_MODE) or (right and right[0] == SYMLINK_MODE):
+        def _fmt(item):
+            if not item:
+                return []
+            raw = base64.b64decode(item[1]).decode(errors="replace")
+            return [f"symlink -> {raw}\n"] if item[0] == SYMLINK_MODE else [f"(regular file, {len(raw)} bytes)\n"]
+        return "".join(difflib.unified_diff(_fmt(left), _fmt(right), fromfile="Before", tofile="After"))
     a, b = [base64.b64decode(item[1]) if item else b"" for item in (left, right)]
     if a == b:
         return "Mode change or empty file."
@@ -234,6 +295,18 @@ def _write(path, item):
         path.unlink()
         return
     path.parent.mkdir(parents=True, exist_ok=True)
+    if item[0] == SYMLINK_MODE:
+        target = base64.b64decode(item[1]).decode("utf-8")
+        fd, tmp = tempfile.mkstemp(dir=path.parent)
+        os.close(fd)
+        os.unlink(tmp)
+        try:
+            os.symlink(target, tmp)
+            os.replace(tmp, path)
+        finally:
+            if os.path.lexists(tmp):
+                os.unlink(tmp)
+        return
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
         try:
             tmp.write(base64.b64decode(item[1]))
@@ -258,8 +331,9 @@ def restore(db, task, key, body):
         applied = []
         try:
             for repo, name, left, right in changes:
+                repo_root = Path(repo.path).resolve()
                 path = _path(repo, name)
-                if _read(path) != left:
+                if _read(path, repo_root=repo_root, name=name) != left:
                     raise Conflict(f"{name} changed during restore.")
                 _write(path, right)
                 applied.append((repo, name, left, right))
@@ -270,8 +344,9 @@ def restore(db, task, key, body):
             failed = []
             for repo, name, left, right in reversed(applied):
                 try:
+                    repo_root = Path(repo.path).resolve()
                     path = _path(repo, name)
-                    if _read(path) != right:
+                    if _read(path, repo_root=repo_root, name=name) != right:
                         failed.append(name)
                     else:
                         _write(path, left)

@@ -106,7 +106,12 @@ def list_checkpoints(task_id: int, db: Session = Depends(get_db)):
 @router.post("/tasks/{task_id}/checkpoints", tags=["git"], status_code=201)
 def create_checkpoint(task_id: int, body: schemas.CheckpointIn, db: Session = Depends(get_db)):
     task = _call(kanban.get_task, db, task_id)
-    result = _call(checkpoints.create, db, task, body)
+    try:
+        result = checkpoints.create(db, task, body)
+    except checkpoints.CheckpointLimitExceeded as e:
+        raise HTTPException(409, str(e), headers={"X-AW-Checkpoint-Limit": "1"})
+    except kanban.Conflict as e:
+        raise HTTPException(409, str(e))
     bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
     return result
 
@@ -313,23 +318,29 @@ def prepare_pipeline(task_id: int, db: Session = Depends(get_db)):
         raise HTTPException(409, "No ready subtasks to run (all TODO subtasks are blocked or done).")
     subtask = _call(kanban.get_subtask, db, board.ready_subtask_ids[0])
     branches = _call(service.start_branches, db, task)
-    cp = _call(
-        checkpoints.create,
-        db,
-        task,
-        schemas.CheckpointIn(
-            name="Pipeline · before #{}".format(subtask.id),
-            description="Auto checkpoint before running subtask #{}: {}".format(subtask.id, subtask.title),
-            source="executor",
-            agent="pipeline",
-        ),
-    )
+    cp_id = None
+    try:
+        cp = checkpoints.create(
+            db,
+            task,
+            schemas.CheckpointIn(
+                name="Pipeline · before #{}".format(subtask.id),
+                description="Auto checkpoint before running subtask #{}: {}".format(subtask.id, subtask.title),
+                source="executor",
+                agent="pipeline",
+            ),
+        )
+        cp_id = cp["id"]
+    except checkpoints.CheckpointLimitExceeded:
+        cp_id = None
+    except kanban.Conflict as e:
+        raise HTTPException(409, str(e))
     routing = service.get_routing(db)
     bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
     return schemas.PipelinePrepareOut(
         subtask_id=subtask.id,
         subtask_title=subtask.title,
-        checkpoint_id=cp["id"],
+        checkpoint_id=cp_id,
         branches=branches,
         executor_cli=routing.modes.get("executor"),
         reviewer_cli=routing.modes.get("reviewer"),

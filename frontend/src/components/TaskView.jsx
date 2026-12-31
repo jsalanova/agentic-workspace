@@ -351,7 +351,9 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
             <span className="badge badge-active">Pipeline</span>
             <strong>#{pipeline.subtaskId} {pipeline.subtaskTitle}</strong>
             <div className="pipe-steps">
-              <span className="pipe-step done">1. Checkpoint #{pipeline.checkpointId}</span>
+              <span className={`pipe-step ${pipeline.checkpointId ? "done" : "warn"}`}>
+                {pipeline.checkpointId ? `1. Checkpoint #${pipeline.checkpointId}` : "1. Checkpoint skipped"}
+              </span>
               <span className={`pipe-step ${pipeline.stage === "executor" ? "active" : "done"}`}>2. Executor</span>
               <span className={`pipe-step ${pipeline.stage === "approval" ? "active" : pipeline.stage === "done" ? "done" : ""}`}>3. Verify &amp; Reviewer</span>
               <span className={`pipe-step ${pipeline.stage === "approval" ? "warn" : pipeline.stage === "done" ? "done" : ""}`}>4. Human approval</span>

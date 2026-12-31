@@ -146,3 +146,53 @@ def test_checkpoint_and_git_on_unborn_repo_without_commits(client):
     git._git(str(unborn), "commit", "-m", "initial")
     assert git.has_head(str(unborn)) is True
     assert client.get(key + "/compare").status_code == 409
+
+
+def test_checkpoint_supports_relative_in_repo_symlinks_and_flags_limits(client, monkeypatch):
+    project = mk_project(client, "SymDemo")
+    task = mk_task(client, project)
+    url = f"/api/tasks/{task}/checkpoints"
+    root = Path(settings.repos_root) / "symdemo-repo"
+    write("symdemo-repo", "target.txt", "cursor data\n")
+    (root / "alias").symlink_to("target.txt")
+    git._git(str(root), "add", ".")
+    git._git(str(root), "commit", "-m", "base with symlink")
+
+    # Modify tracked symlink and add an untracked relative symlink
+    (root / "alias").unlink()
+    (root / "alias").symlink_to("other.txt")
+    (root / "extra-link").symlink_to("target.txt")
+
+    saved = client.post(url, json={"name": "With relative symlinks"})
+    assert saved.status_code == 201, saved.text
+    cp = saved.json()
+    assert set(cp["repos"][0]["files"]) == {"alias", "extra-link"}
+
+    # Mutate both symlinks and restore back to checkpoint
+    (root / "alias").unlink()
+    (root / "alias").symlink_to("mutated.txt")
+    (root / "extra-link").unlink()
+    key = f"{url}/{cp['id']}"
+    preview = client.get(key + "/compare").json()
+    assert len(preview["files"]) == 2
+    assert any("symlink -> other.txt" in f["diff"] for f in preview["files"])
+    res = client.post(key + "/restore", json={"preview": preview["preview"], "confirm": True})
+    assert res.status_code == 200, res.text
+    assert (root / "alias").is_symlink() and (root / "alias").readlink() == Path("other.txt")
+    assert (root / "extra-link").is_symlink() and (root / "extra-link").readlink() == Path("target.txt")
+
+    # Escaping relative symlink MUST still be rejected (without limit header)
+    (root / "escape").symlink_to("../../etc/passwd")
+    esc = client.post(url, json={"name": "Escape"})
+    assert esc.status_code == 409
+    assert esc.headers.get("x-aw-checkpoint-limit") is None
+    (root / "escape").unlink()
+
+    # Limit exceeded returns 409 WITH X-AW-Checkpoint-Limit: 1 so Executor can soft-warn instead of blocking
+    monkeypatch.setattr(checkpoints, "MAX_FILES", 1)
+    write("symdemo-repo", "f1", "a")
+    write("symdemo-repo", "f2", "b")
+    lim = client.post(url, json={"name": "TooMany"})
+    assert lim.status_code == 409
+    assert lim.headers.get("x-aw-checkpoint-limit") == "1"
+    assert "More than 1 local changes" in lim.json()["detail"]

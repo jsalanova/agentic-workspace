@@ -1183,8 +1183,16 @@ async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(
                     response = await client.post(f"{API}/api/tasks/{task}/checkpoints", json={
                         "name": "Before Executor", "source": "executor", "agent": f"{cli} · {cli_session or session}"})
                     if response.status_code == 409:
-                        return await fail(f"Executor checkpoint failed: {response.json()['detail']}")
-                    response.raise_for_status()
+                        detail = response.json().get("detail", "checkpoint conflict")
+                        if response.headers.get("x-aw-checkpoint-limit") == "1":
+                            await ws.send_text(
+                                f"\r\n\x1b[33m⚠ Auto-checkpoint skipped: {detail}\r\n"
+                                "  Executor will continue without a pre-run snapshot. Commit stable assets or update .gitignore to re-enable auto-checkpoints.\x1b[0m\r\n"
+                            )
+                        else:
+                            return await fail(f"Executor checkpoint failed: {detail}")
+                    else:
+                        response.raise_for_status()
             except httpx.HTTPError as exc:
                 return await fail(f"Cannot start Executor without a checkpoint: {exc}")
 
