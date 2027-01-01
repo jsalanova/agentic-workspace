@@ -201,7 +201,7 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
     return () => window.removeEventListener("click", close);
   }, [menu]);
 
-  const loadAutopilot = () => api.autopilot(taskId).then(setAutopilotState).catch(() => {});
+  const loadAutopilot = () => api.autopilot(taskId, localStorage.getItem("cli") || "copilot").then(setAutopilotState).catch(() => {});
 
   useEffect(() => {
     Promise.all([api.task(taskId), api.taskBoard(taskId)])

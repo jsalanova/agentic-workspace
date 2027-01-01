@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { modeOf } from "../modes.js";
 import { BRIDGE_HTTP } from "./TerminalView.jsx";
+import { TaskAgentConfigModal } from "./AutopilotBar.jsx";
 
 const CLI_TABS = [
   { id: "copilot", label: "Copilot CLI", syncable: true, efforts: ["minimal", "low", "medium", "high", "xhigh", "max"], credits: true },
@@ -41,13 +42,23 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
   const [savingRouting, setSavingRouting] = useState(false);
   const [routingSaved, setRoutingSaved] = useState(false);
   const [copilotAccounts, setCopilotAccounts] = useState([]);
+  const [allCliSettings, setAllCliSettings] = useState({});
+  const [taskProfiles, setTaskProfiles] = useState(null);
+  const [selectedTaskId, setSelectedTaskId] = useState("");
+  const [editingTask, setEditingTask] = useState(null);
 
   const tab = CLI_TABS.find((t) => t.id === cli) || CLI_TABS[0];
   const loadCatalog = () => api.modelCatalog().then(setCatalog).catch((e) => { setCatalog((c) => c || {}); onError(e.message); });
+  const loadTaskProfiles = () => api.taskAgentConfigs(activeCli || "copilot").then((d) => setTaskProfiles(d?.tasks || [])).catch(() => setTaskProfiles([]));
+  const loadAllSettings = () => {
+    Promise.all(CLI_TABS.map((t) => api.modeSettings(t.id).then((list) => [t.id, list]).catch(() => [t.id, []])))
+      .then((entries) => setAllCliSettings(Object.fromEntries(entries)));
+  };
   useEffect(() => { loadCatalog(); }, []);
   useEffect(() => {
     fetch(`${BRIDGE_HTTP}/accounts`).then((r) => r.json()).then((a) => setCopilotAccounts(a?.accounts || [])).catch(() => {});
   }, []);
+  useEffect(() => { loadAllSettings(); loadTaskProfiles(); }, [version, activeCli]);
   useEffect(() => {
     api.routing().then((r) => {
       setRouting(r);
@@ -107,6 +118,8 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
       };
       const updated = await api.setModeSetting(r.mode, payload, cli);
       setBaseline((b) => ({ ...b, [r.mode]: norm(updated) }));
+      loadAllSettings();
+      loadTaskProfiles();
       setSavedMode(r.mode);
       setTimeout(() => setSavedMode((cur) => (cur === r.mode ? "" : cur)), 1800);
     } catch (e) { onError(e.message); }
@@ -126,6 +139,8 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
         );
         setBaseline((b) => ({ ...b, [r.mode]: norm(updated) }));
       }
+      loadAllSettings();
+      loadTaskProfiles();
       setSavedMode("__all__");
       setTimeout(() => setSavedMode(""), 1800);
     } catch (e) { onError(e.message); }
@@ -177,6 +192,7 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
       setRouting(saved);
       setRoutingBase(JSON.stringify(saved));
       setRoutingSaved(true);
+      loadTaskProfiles();
       window.dispatchEvent(new CustomEvent("aw:routing-changed", { detail: saved }));
       setTimeout(() => setRoutingSaved(false), 1800);
     } catch (e) {
@@ -194,10 +210,17 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
             <div>
               <h4 style={{ margin: 0 }}>Role routing &amp; budget guard</h4>
               <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>
-                Pin specific CLIs to roles (e.g. cross-provider review) or leave on <b>Follow active CLI</b>.
+                Pin specific CLIs &amp; Copilot accounts to roles (e.g. cross-provider review) or leave on <b>Follow active CLI</b>.
               </p>
             </div>
-            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <label className="routing-budget-inline" title="Warn when a provider quota reaches this percentage">
+                <span>⚠ Warn</span>
+                <input className="input" type="number" min={50} max={99}
+                  value={routing.budget_warn_pct ?? 80}
+                  onChange={(e) => { setRoutingSaved(false); setRouting({ ...routing, budget_warn_pct: Number(e.target.value) }); }} />
+                <span>%</span>
+              </label>
               <button type="button" className="btn small" onClick={applyCrossReviewPreset}
                 title="Route Reviewer/Planner to a second installed CLI for cross-model review">
                 ⇄ Cross-review preset
@@ -214,7 +237,10 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
               const m = modeOf(role);
               const val = routing.modes?.[role] || "";
               const acc = routing.accounts?.[role] || "";
-              const showAcc = copilotAccounts.length > 0 && (val === "copilot" || (!val && activeCli === "copilot"));
+              const resolvedCli = val || activeCli || "copilot";
+              const showAcc = copilotAccounts.length > 0 && resolvedCli === "copilot";
+              const ms = (allCliSettings[resolvedCli] || []).find((x) => x.mode === role);
+              const effSummary = [ms?.model || `${resolvedCli} default`, ms?.effort].filter(Boolean).join(" · ");
               return (
                 <div key={role} className="routing-item">
                   <span className="routing-role">{m.icon} {m.label}</span>
@@ -234,15 +260,12 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
                       ))}
                     </select>
                   )}
+                  <span className="routing-model-preview" title={`Effective default model for ${m.label} (${resolvedCli})`}>
+                    {effSummary}
+                  </span>
                 </div>
               );
             })}
-            <label className="routing-item">
-              <span className="routing-role">⚠ Budget warn %</span>
-              <input className="input" type="number" min={50} max={99}
-                value={routing.budget_warn_pct ?? 80}
-                onChange={(e) => { setRoutingSaved(false); setRouting({ ...routing, budget_warn_pct: Number(e.target.value) }); }} />
-            </label>
           </div>
         </section>
       )}
@@ -361,6 +384,98 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
         })}
       </div>
       </div>
+
+      <section className="panel task-profiles-card">
+        <div className="routing-head">
+          <div>
+            <h4 style={{ margin: 0 }}>Task agent profiles</h4>
+            <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>
+              Per-task CLI, account, and model overrides (tasks without one inherit the global defaults above).
+            </p>
+          </div>
+          {taskProfiles && taskProfiles.length > 0 && (
+            <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+              <select className="input" style={{ width: 250 }} aria-label="Select task to configure"
+                value={selectedTaskId} onChange={(e) => setSelectedTaskId(e.target.value)}>
+                <option value="">Select a task to configure…</option>
+                {taskProfiles.map((tp) => (
+                  <option key={tp.task_id} value={String(tp.task_id)}>
+                    {tp.project_name} · #{tp.task_id} {tp.task_title}{tp.has_overrides ? " (custom)" : ""}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn small primary"
+                disabled={!selectedTaskId}
+                onClick={() => {
+                  const found = taskProfiles.find((x) => String(x.task_id) === selectedTaskId);
+                  if (found) setEditingTask({ id: found.task_id, title: found.task_title });
+                }}
+              >
+                ⚙ Configure
+              </button>
+            </div>
+          )}
+        </div>
+
+        {!taskProfiles ? (
+          <div className="skeleton" style={{ height: 48 }} />
+        ) : taskProfiles.filter((t) => t.has_overrides).length === 0 ? (
+          <div className="task-profiles-empty muted">
+            No custom per-task overrides yet — all {taskProfiles.length} active {taskProfiles.length === 1 ? "task follows" : "tasks follow"} the global defaults above. Pick a task above (or click <code>⚙ Agents</code> inside a task) to customize its Executor, Reviewer, or Planner profile.
+          </div>
+        ) : (
+          <div className="task-profiles-list">
+            {taskProfiles.filter((t) => t.has_overrides).map((tp) => (
+              <div key={tp.task_id} className="task-profile-row">
+                <div className="task-profile-info">
+                  <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                    <span className="badge">{tp.project_name}</span>
+                    <a href={`#/project/${tp.project_id}/task/${tp.task_id}`} className="task-profile-link">
+                      #{tp.task_id} {tp.task_title}
+                    </a>
+                  </div>
+                  <div className="task-profile-pills">
+                    {Object.entries(tp.overrides).map(([role, ov]) => {
+                      const bits = [ov.cli, ov.account ? `@${ov.account}` : "", ov.model, ov.effort, ov.max_credits ? `${ov.max_credits} AIC` : ""].filter(Boolean);
+                      return (
+                        <span key={role} className="badge mono" style={{ fontSize: 11 }}>
+                          {role}: {bits.join(" · ")}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="row" style={{ gap: 6 }}>
+                  <button type="button" className="btn small" onClick={() => setEditingTask({ id: tp.task_id, title: tp.task_title })}>
+                    Edit
+                  </button>
+                  <button type="button" className="btn small ghost" onClick={async () => {
+                    try {
+                      onError("");
+                      await api.setTaskAgentConfig(tp.task_id, { overrides: {} });
+                      loadTaskProfiles();
+                    } catch (e) { onError(e.message); }
+                  }}>
+                    Reset
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {editingTask && (
+        <TaskAgentConfigModal
+          task={editingTask}
+          activeCli={activeCli}
+          onClose={() => setEditingTask(null)}
+          onSaved={() => loadTaskProfiles()}
+          onError={onError}
+        />
+      )}
     </div>
   );
 }

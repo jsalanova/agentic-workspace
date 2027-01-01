@@ -1630,15 +1630,28 @@ select.input, input[type="date"].input, input[type="datetime-local"].input { col
 
 /* --- Multi-Agent Autopilot & Per-Task Agent Profiles --- */
 .routing-acc-select { font-size: 12px; opacity: .92; }
+.routing-budget-inline { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 8px; border: 1px solid var(--hl-med); background: var(--base); font-size: 12px; color: var(--subtle); }
+.routing-budget-inline .input { width: 56px; padding: 2px 6px; font-size: 12px; text-align: center; }
+.routing-model-preview { font-size: 11px; font-family: ui-monospace, Menlo, monospace; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
+.task-profiles-card { display: flex; flex-direction: column; gap: 12px; }
+.task-profiles-empty { font-size: 12.5px; padding: 12px 14px; border-radius: 10px; border: 1px dashed var(--hl-med); background: color-mix(in srgb, var(--base) 55%, transparent); line-height: 1.5; }
+.task-profiles-list { display: flex; flex-direction: column; gap: 8px; }
+.task-profile-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--hl-med); background: color-mix(in srgb, var(--base) 55%, var(--surface)); }
+.task-profile-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.task-profile-link { font-weight: 600; font-size: 13.5px; color: var(--text); text-decoration: none; }
+.task-profile-link:hover { color: var(--iris); text-decoration: underline; }
+.task-profile-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .autopilot-popover { width: 320px; padding: 12px 14px; right: 0; left: auto; display: flex; flex-direction: column; gap: 6px; }
 .ap-pop-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
 .ap-pop-profiles { padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--base) 65%, var(--surface)); border: 1px solid var(--hl-low); font-size: 11.5px; display: flex; flex-direction: column; gap: 4px; }
 .ap-pop-profiles code { font-size: 11px; color: var(--foam); }
-.agent-cfg-modal { width: min(740px, 94vw) !important; max-height: 86vh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.agent-cfg-modal { width: min(840px, 95vw) !important; max-height: 88vh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 .agent-cfg-roles { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
 .agent-cfg-role-card { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--hl-med); background: color-mix(in srgb, var(--base) 55%, var(--surface)); display: flex; flex-direction: column; gap: 10px; }
 .agent-cfg-role-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.agent-cfg-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.agent-cfg-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; }
+.agent-cfg-fields.cols-5 { grid-template-columns: minmax(126px, 1.05fr) minmax(126px, 1.05fr) minmax(150px, 1.35fr) minmax(96px, 0.8fr) minmax(84px, 0.65fr); }
+@media (max-width: 780px) { .agent-cfg-fields.cols-5 { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); } }
 .autopilot-strip { display: flex; flex-direction: column; gap: 10px; padding: 12px 24px; border-bottom: 1px solid var(--hl-low); background: color-mix(in srgb, var(--iris) 9%, var(--surface)); }
 .autopilot-strip.status-waiting_human { background: color-mix(in srgb, var(--gold) 11%, var(--surface)); border-bottom-color: color-mix(in srgb, var(--gold) 45%, var(--hl-low)); }
 .autopilot-strip.status-completed { background: color-mix(in srgb, var(--foam) 10%, var(--surface)); border-bottom-color: color-mix(in srgb, var(--foam) 40%, var(--hl-low)); }

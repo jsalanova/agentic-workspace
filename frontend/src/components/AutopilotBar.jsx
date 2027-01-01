@@ -13,9 +13,9 @@ const EFFORTS = {
   agy: ["none", "low", "medium", "high", "xhigh", "max"],
 };
 
-const fmtProfile = (p) => {
-  if (!p) return "Active CLI default";
-  const parts = [p.cli || "active CLI"];
+const fmtProfile = (p, fallbackCli = "") => {
+  if (!p) return fallbackCli ? `${fallbackCli} (default)` : "Active CLI default";
+  const parts = [p.cli || fallbackCli || "active CLI"];
   if (p.account && (!p.cli || p.cli === "copilot")) parts.push(`@${p.account}`);
   if (p.model) parts.push(p.model);
   if (p.effort) parts.push(p.effort);
@@ -34,16 +34,23 @@ async function bridgePost(path, body = {}) {
   }
 }
 
-export function TaskAgentConfigModal({ task, onClose, onSaved, onError }) {
+export function TaskAgentConfigModal({ task, activeCli = "", onClose, onSaved, onError }) {
   const [cfg, setCfg] = useState(null);
   const [catalog, setCatalog] = useState({});
   const [accounts, setAccounts] = useState([]);
   const [draft, setDraft] = useState({ executor: {}, reviewer: {}, planner: {} });
   const [saving, setSaving] = useState(false);
+  const fallbackCli = activeCli || localStorage.getItem("cli") || "copilot";
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose?.(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   useEffect(() => {
     Promise.all([
-      api.taskAgentConfig(task.id),
+      api.taskAgentConfig(task.id, fallbackCli),
       api.modelCatalog().catch(() => ({})),
       fetch(`${BRIDGE_HTTP}/accounts`).then((r) => r.json()).catch(() => ({ accounts: [] })),
     ]).then(([c, cat, acc]) => {
@@ -56,7 +63,7 @@ export function TaskAgentConfigModal({ task, onClose, onSaved, onError }) {
         planner: { ...(c.overrides?.planner || {}) },
       });
     }).catch((e) => onError(e.message));
-  }, [task.id]);
+  }, [task.id, fallbackCli]);
 
   const setField = (role, key, val) => {
     setDraft((prev) => ({
@@ -87,13 +94,13 @@ export function TaskAgentConfigModal({ task, onClose, onSaved, onError }) {
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-bg" onClick={onClose}>
       <form className="modal agent-cfg-modal" onClick={(e) => e.stopPropagation()} onSubmit={save}>
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
           <div>
             <h2 style={{ margin: 0 }}>Task agent profiles</h2>
-            <p className="muted" style={{ margin: "3px 0 0", fontSize: 12.5 }}>
-              Override CLI, account, or model for <b>Task #{task.id}</b>. Leave empty to inherit global defaults from Tools.
+            <p className="muted" style={{ margin: "4px 0 0", fontSize: 12.5 }}>
+              Override CLI, account, or model for <b>#{task.id} · {task.title}</b>. Leave empty to inherit global defaults from Tools.
             </p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">×</button>
@@ -110,7 +117,7 @@ export function TaskAgentConfigModal({ task, onClose, onSaved, onError }) {
             ].map(({ id, label, hint }) => {
               const cur = draft[id] || {};
               const eff = cfg.effective?.[id] || {};
-              const resolvedCli = cur.cli || eff.cli || "copilot";
+              const resolvedCli = cur.cli || eff.cli || fallbackCli;
               const models = catalog?.[resolvedCli] || [];
               const efforts = EFFORTS[resolvedCli] || null;
               return (
@@ -119,11 +126,11 @@ export function TaskAgentConfigModal({ task, onClose, onSaved, onError }) {
                     <div>
                       <strong>{label}</strong> <span className="muted" style={{ fontSize: 12 }}>— {hint}</span>
                     </div>
-                    <span className="badge" style={{ fontSize: 11 }}>
-                      Global: {fmtProfile(eff)}
+                    <span className="badge mono" style={{ fontSize: 11 }}>
+                      Global: {fmtProfile(eff, fallbackCli)}
                     </span>
                   </div>
-                  <div className="agent-cfg-fields">
+                  <div className={`agent-cfg-fields ${resolvedCli === "copilot" ? "cols-5" : ""}`}>
                     <label className="field" style={{ margin: 0 }}>
                       <span>CLI</span>
                       <select className="input" value={cur.cli || ""} onChange={(e) => setField(id, "cli", e.target.value)}>
@@ -155,6 +162,13 @@ export function TaskAgentConfigModal({ task, onClose, onSaved, onError }) {
                           <option value="">Inherit</option>
                           {efforts.map((ef) => <option key={ef} value={ef}>{ef}</option>)}
                         </select>
+                      </label>
+                    )}
+                    {resolvedCli === "copilot" && (
+                      <label className="field" style={{ margin: 0 }}>
+                        <span>Max AIC</span>
+                        <input className="input" type="number" min="0" placeholder="Inherit"
+                          value={cur.max_credits || ""} onChange={(e) => setField(id, "max_credits", e.target.value)} />
                       </label>
                     )}
                   </div>
@@ -248,8 +262,8 @@ export function AutopilotMenu({ task, state, disabled, onRefresh, onOpenConfig, 
             </select>
           </label>
           <div className="ap-pop-profiles">
-            <div><span className="muted">Executor:</span> <code>{fmtProfile(eff.executor)}</code></div>
-            <div><span className="muted">Reviewer:</span> <code>{fmtProfile(eff.reviewer)}</code></div>
+            <div><span className="muted">Executor:</span> <code>{fmtProfile(eff.executor, localStorage.getItem("cli") || "copilot")}</code></div>
+            <div><span className="muted">Reviewer:</span> <code>{fmtProfile(eff.reviewer, localStorage.getItem("cli") || "copilot")}</code></div>
             <button type="button" className="btn ghost small" style={{ padding: "2px 6px", marginTop: 4 }}
               onClick={() => { setOpen(false); onOpenConfig?.(); }}>
               ⚙ Customize task accounts &amp; models…

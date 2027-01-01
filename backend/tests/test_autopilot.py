@@ -46,6 +46,15 @@ def test_role_routing_accounts_and_task_agent_overrides(client):
     assert eff["executor"]["source"] == "global"
     assert eff["executor"]["cli"] == "agy"
 
+    # Global listing endpoint for Tools -> Agent modes -> Task agent profiles
+    listed = client.get("/api/task-agent-configs?cli=copilot")
+    assert listed.status_code == 200, listed.text
+    items = listed.json()["tasks"]
+    assert len(items) == 1
+    assert items[0]["task_id"] == t
+    assert items[0]["has_overrides"] is True
+    assert items[0]["overrides"]["reviewer"]["account"] == "personal-gh"
+
 
 def test_autopilot_auto_approve_loop_and_handoff_activity(client):
     p = mk_project(client, "LoopProj")

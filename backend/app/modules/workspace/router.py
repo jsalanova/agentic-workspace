@@ -349,10 +349,16 @@ def prepare_pipeline(task_id: int, db: Session = Depends(get_db)):
 
 # ---------- Per-Task Agent Config Overrides ----------
 
+@router.get("/task-agent-configs", tags=["workspace"],
+            summary="List all active tasks and their per-task agent profile overrides")
+def list_task_agent_configs(cli: Optional[str] = Query(None), db: Session = Depends(get_db)):
+    return {"tasks": autopilot.list_task_agent_configs(db, default_cli=cli)}
+
+
 @router.get("/tasks/{task_id}/agent-config", response_model=schemas.TaskAgentConfigOut, tags=["workspace"],
             summary="Get per-task agent role overrides and resolved effective profiles")
-def get_task_agent_config(task_id: int, db: Session = Depends(get_db)):
-    return autopilot.get_task_agent_config(db, _call(kanban.get_task, db, task_id))
+def get_task_agent_config(task_id: int, cli: Optional[str] = Query(None), db: Session = Depends(get_db)):
+    return autopilot.get_task_agent_config(db, _call(kanban.get_task, db, task_id), default_cli=cli)
 
 
 @router.put("/tasks/{task_id}/agent-config", response_model=schemas.TaskAgentConfigOut, tags=["workspace"],
@@ -374,8 +380,8 @@ def list_active_autopilots(db: Session = Depends(get_db)):
 
 @router.get("/tasks/{task_id}/autopilot", response_model=schemas.AutopilotStateOut, tags=["workspace"],
             summary="Get current/latest Autopilot run state, handoffs, and effective role profiles for a task")
-def get_autopilot(task_id: int, db: Session = Depends(get_db)):
-    return autopilot.get_state(db, _call(kanban.get_task, db, task_id))
+def get_autopilot(task_id: int, cli: Optional[str] = Query(None), db: Session = Depends(get_db)):
+    return autopilot.get_state(db, _call(kanban.get_task, db, task_id), default_cli=cli)
 
 
 @router.post("/tasks/{task_id}/autopilot/start", response_model=schemas.AutopilotStateOut, tags=["workspace"],

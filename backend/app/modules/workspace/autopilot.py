@@ -23,19 +23,24 @@ def _utcnow() -> datetime:
 
 # ---------- Effective Role Profiles (Global + Per-Task Overrides) ----------
 
-def resolve_effective_profiles(db: Session, task: Optional[Task] = None) -> Dict[str, schemas.EffectiveRoleProfile]:
+def resolve_effective_profiles(
+    db: Session,
+    task: Optional[Task] = None,
+    default_cli: Optional[str] = None,
+) -> Dict[str, schemas.EffectiveRoleProfile]:
     routing = service.get_routing(db)
     all_settings: Dict[tuple, ModeSetting] = {
         (row.cli, row.mode): row for row in db.scalars(select(ModeSetting))
     }
     raw_overrides = (task.agent_overrides if task and isinstance(task.agent_overrides, dict) else {}) or {}
+    fallback_cli = default_cli if default_cli in service.SYNCABLE_CLIS else None
     out: Dict[str, schemas.EffectiveRoleProfile] = {}
     for mode in schemas.AGENT_MODES:
         ov = raw_overrides.get(mode) if isinstance(raw_overrides.get(mode), dict) else {}
         cli = ov.get("cli") or routing.modes.get(mode) or None
+        lookup_cli = cli or fallback_cli
         account = ov.get("account") or routing.accounts.get(mode) or None
-        # Mode defaults belong to the selected CLI (fall back to copilot defaults only when cli is set).
-        ms = all_settings.get((cli, mode)) if cli else None
+        ms = all_settings.get((lookup_cli, mode)) if lookup_cli else None
         model = ov.get("model") or (ms.model if ms else None)
         effort = ov.get("effort") or (ms.effort if ms else None)
         max_credits = ov.get("max_credits") or (ms.max_credits if ms else None)
@@ -52,7 +57,7 @@ def resolve_effective_profiles(db: Session, task: Optional[Task] = None) -> Dict
     return out
 
 
-def get_task_agent_config(db: Session, task: Task) -> schemas.TaskAgentConfigOut:
+def get_task_agent_config(db: Session, task: Task, default_cli: Optional[str] = None) -> schemas.TaskAgentConfigOut:
     raw = task.agent_overrides if isinstance(task.agent_overrides, dict) else {}
     overrides: Dict[str, schemas.AgentRoleOverride] = {}
     for mode in schemas.AGENT_MODES:
@@ -64,8 +69,35 @@ def get_task_agent_config(db: Session, task: Task) -> schemas.TaskAgentConfigOut
     return schemas.TaskAgentConfigOut(
         task_id=task.id,
         overrides=overrides,
-        effective=resolve_effective_profiles(db, task),
+        effective=resolve_effective_profiles(db, task, default_cli=default_cli),
     )
+
+
+def list_task_agent_configs(db: Session, default_cli: Optional[str] = None) -> List[dict]:
+    """List non-archived tasks across active projects with their agent overrides and effective profiles."""
+    from app.modules.kanban.models import Project, ProjectStatus
+    rows = db.execute(
+        select(Task, Project)
+        .join(Project, Task.project_id == Project.id)
+        .where(Project.status == ProjectStatus.ACTIVE)
+        .order_by(Project.name.asc(), Task.updated_at.desc())
+    ).all()
+    out = []
+    for t, p in rows:
+        if t.archived:
+            continue
+        cfg = get_task_agent_config(db, t, default_cli=default_cli)
+        out.append({
+            "project_id": p.id,
+            "project_name": p.name,
+            "task_id": t.id,
+            "task_title": t.title,
+            "status": t.status.value,
+            "has_overrides": bool(cfg.overrides),
+            "overrides": {k: v.model_dump() for k, v in cfg.overrides.items()},
+            "effective": {k: v.model_dump() for k, v in cfg.effective.items()},
+        })
+    return out
 
 
 def put_task_agent_config(db: Session, task: Task, data: schemas.TaskAgentConfig) -> schemas.TaskAgentConfigOut:
@@ -112,7 +144,7 @@ def _serialize_run(db: Session, task: Task, run: AutopilotRun) -> schemas.Autopi
     return out
 
 
-def get_state(db: Session, task: Task) -> schemas.AutopilotStateOut:
+def get_state(db: Session, task: Task, default_cli: Optional[str] = None) -> schemas.AutopilotStateOut:
     run = latest_run(db, task.id)
     handoffs: List[schemas.AgentHandoffOut] = []
     if run:
@@ -123,7 +155,7 @@ def get_state(db: Session, task: Task) -> schemas.AutopilotStateOut:
     return schemas.AutopilotStateOut(
         run=_serialize_run(db, task, run) if run else None,
         handoffs=handoffs,
-        effective_profiles=resolve_effective_profiles(db, task),
+        effective_profiles=resolve_effective_profiles(db, task, default_cli=default_cli),
     )
 
 
