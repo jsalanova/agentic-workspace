@@ -281,12 +281,19 @@ def _m0003_versioned_schema_baseline(eng: Engine) -> None:
     sync_schema_additive(eng, Base.metadata)
 
 
+def _m0004_autopilot_and_role_profiles(eng: Engine) -> None:
+    """Adds autopilot_runs, agent_handoffs, tasks.agent_overrides, and subtasks.approved_by."""
+    from app.core.database import Base
+    sync_schema_additive(eng, Base.metadata)
+
+
 # Ordered list of all schema migrations. NEVER reorder or renumber already-shipped entries.
 # To add a new migration, append Migration(version=N+1, name="short_description", fn=...).
 MIGRATIONS: Sequence[Migration] = (
     Migration(1, "epic_to_task_naming", _m0001_epic_naming, disable_fk=True),
     Migration(2, "mode_settings_cli_pk", _m0002_mode_settings_cli, disable_fk=True),
     Migration(3, "versioned_schema_baseline", _m0003_versioned_schema_baseline, disable_fk=False),
+    Migration(4, "autopilot_and_role_profiles", _m0004_autopilot_and_role_profiles, disable_fk=False),
 )
 
 LATEST_SCHEMA_VERSION = MIGRATIONS[-1].version

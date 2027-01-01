@@ -39,8 +39,8 @@
   - Toggle por proyecto (*Isolated git worktrees*, off por defecto para preservar compatibilidad).
   - Un worktree por `(task, git_root)` dentro de `WORKSPACE_REPOS_HOST/.aw-worktrees/` con puntero `.git` relativo para compatibilidad nativa entre Docker (`/repos`) y host (macOS y Linux).
   - `Executor`, `Reviewer`, `Checkpoints`, `Diff`, `Code Review`, `Verify` y `terminal_bridge` operan sobre el worktree aislado; detección de solapamiento de archivos entre tareas activas (`GET /api/tasks/{id}/overlaps`); limpieza explícita segura (`DELETE /api/tasks/{id}/worktrees`) que rechaza cambios pendientes sin `force`.
-- [x] **Orquestación semi-automática con aprobación humana (Pipeline Runner)**:
-  - Endpoint `POST /api/tasks/{id}/pipeline/prepare` + acción **"▶ Run next"** y barra de estado de pipeline en `TaskView`: crea rama/worktree + Checkpoint → lanza `Executor` (con CLI enrutado) → al pasar `verify` y entrar en `IN_REVIEW`, lanza automáticamente `Reviewer` y pausa de forma obligatoria para aprobación humana (`Approve`).
+- [x] **Orquestación semi-automática con aprobación humana (Pipeline Runner)** y **Multi-Agent Autopilot (opt-in)**:
+  - Modo asistido `▶ Run next` intacto + nuevo modo opcional **`⚡ Autopilot`** (`autopilot_runs`, `agent_handoffs`, `aw verdict`, `aw handoffs`, orquestador persistente en `host/terminal_bridge.py` con sesiones `tmux` visibles): bucle `Executor → Verify → Reviewer` entre subtareas con toggle *Auto-approve slices* ON/OFF, límite de rondas, escalamiento interactivo al humano en `TaskView` + `Inbox` + notificación nativa del SO, y perfiles configurables **CLI + Cuenta (incl. multi-cuenta Copilot) + Modelo + Effort** tanto globales como por tarea (`⚙ Agents`).
 - [x] **Multi-CLI inteligente / Routing por rol y Budget Guards**:
   - Endpoints `GET/PUT /api/routing` + tarjeta **Role routing & budget guard** en `Tools → Agent modes` (incluye preset *Cross-review* para asignar un segundo proveedor al `Reviewer`/`Planner`).
   - Alertas suaves configurables (80 % por defecto) con recomendación y cambio rápido de CLI tanto en `Tools → Usage & Quotas` como en el desplegable `▸ Terminal` (`ModeMenu`).

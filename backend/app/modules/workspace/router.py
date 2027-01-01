@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.events import bus
 from app.modules.kanban import service as kanban
-from app.modules.workspace import ai_review, checkpoints, quality, schemas, service
+from app.modules.workspace import ai_review, autopilot, checkpoints, quality, schemas, service
 
 router = APIRouter(prefix="/api")
 
@@ -345,3 +345,96 @@ def prepare_pipeline(task_id: int, db: Session = Depends(get_db)):
         executor_cli=routing.modes.get("executor"),
         reviewer_cli=routing.modes.get("reviewer"),
     )
+
+
+# ---------- Per-Task Agent Config Overrides ----------
+
+@router.get("/tasks/{task_id}/agent-config", response_model=schemas.TaskAgentConfigOut, tags=["workspace"],
+            summary="Get per-task agent role overrides and resolved effective profiles")
+def get_task_agent_config(task_id: int, db: Session = Depends(get_db)):
+    return autopilot.get_task_agent_config(db, _call(kanban.get_task, db, task_id))
+
+
+@router.put("/tasks/{task_id}/agent-config", response_model=schemas.TaskAgentConfigOut, tags=["workspace"],
+            summary="Set per-task agent role overrides (CLI, account, model, effort, max_credits)")
+def put_task_agent_config(task_id: int, body: schemas.TaskAgentConfig, db: Session = Depends(get_db)):
+    task = _call(kanban.get_task, db, task_id)
+    out = _call(autopilot.put_task_agent_config, db, task, body)
+    bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
+    return out
+
+
+# ---------- Autonomous Multi-Agent Autopilot ----------
+
+@router.get("/autopilot/active", tags=["workspace"],
+            summary="List all active or waiting-for-human Autopilot runs across projects")
+def list_active_autopilots(db: Session = Depends(get_db)):
+    return {"runs": autopilot.list_active_runs(db)}
+
+
+@router.get("/tasks/{task_id}/autopilot", response_model=schemas.AutopilotStateOut, tags=["workspace"],
+            summary="Get current/latest Autopilot run state, handoffs, and effective role profiles for a task")
+def get_autopilot(task_id: int, db: Session = Depends(get_db)):
+    return autopilot.get_state(db, _call(kanban.get_task, db, task_id))
+
+
+@router.post("/tasks/{task_id}/autopilot/start", response_model=schemas.AutopilotStateOut, tags=["workspace"],
+             summary="Start an opt-in multi-agent Autopilot loop for this task")
+def start_autopilot(task_id: int, body: schemas.AutopilotStartIn, db: Session = Depends(get_db)):
+    task = _call(kanban.get_task, db, task_id)
+    out = _call(autopilot.start_run, db, task, body)
+    bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
+    return out
+
+
+@router.post("/tasks/{task_id}/autopilot/pause", response_model=schemas.AutopilotStateOut, tags=["workspace"])
+def pause_autopilot(task_id: int, db: Session = Depends(get_db)):
+    task = _call(kanban.get_task, db, task_id)
+    out = _call(autopilot.pause_run, db, task)
+    bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
+    return out
+
+
+@router.post("/tasks/{task_id}/autopilot/resume", response_model=schemas.AutopilotStateOut, tags=["workspace"])
+def resume_autopilot(task_id: int, db: Session = Depends(get_db)):
+    task = _call(kanban.get_task, db, task_id)
+    out = _call(autopilot.resume_run, db, task)
+    bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
+    return out
+
+
+@router.post("/tasks/{task_id}/autopilot/stop", response_model=schemas.AutopilotStateOut, tags=["workspace"])
+def stop_autopilot(task_id: int, db: Session = Depends(get_db)):
+    task = _call(kanban.get_task, db, task_id)
+    out = _call(autopilot.stop_run, db, task)
+    bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
+    return out
+
+
+@router.post("/tasks/{task_id}/autopilot/verdict", response_model=schemas.AutopilotStateOut, tags=["workspace"],
+             summary="Submit Reviewer agent verdict (approve | request_changes | escalate_human)")
+def autopilot_verdict(task_id: int, body: schemas.AutopilotVerdictIn, db: Session = Depends(get_db)):
+    task = _call(kanban.get_task, db, task_id)
+    out = _call(autopilot.record_verdict, db, task, body)
+    bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
+    bus.publish("board.updated", task.project_id, {"task_id": task.id})
+    return out
+
+
+@router.post("/tasks/{task_id}/autopilot/answer", response_model=schemas.AutopilotStateOut, tags=["workspace"],
+             summary="Human answers an Autopilot escalation or approves a paused slice")
+def autopilot_answer(task_id: int, body: schemas.AutopilotAnswerIn, db: Session = Depends(get_db)):
+    task = _call(kanban.get_task, db, task_id)
+    out = _call(autopilot.answer_escalation, db, task, body)
+    bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
+    bus.publish("board.updated", task.project_id, {"task_id": task.id})
+    return out
+
+
+@router.post("/tasks/{task_id}/autopilot/step", response_model=schemas.AutopilotStateOut, tags=["workspace"],
+             summary="Bridge orchestrator hook to update active phase, session key, or verify/error handoffs")
+def autopilot_step(task_id: int, body: schemas.AutopilotStepUpdateIn, db: Session = Depends(get_db)):
+    task = _call(kanban.get_task, db, task_id)
+    out = _call(autopilot.update_step, db, task, body)
+    bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
+    return out

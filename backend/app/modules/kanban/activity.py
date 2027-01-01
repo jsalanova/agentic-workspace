@@ -13,7 +13,7 @@ from app.modules.docs.models import TaskDoc
 from app.modules.kanban import schemas
 from app.modules.kanban.models import Project, Subtask, SubtaskNote, Task, TaskNote
 from app.modules.repos.models import Repo
-from app.modules.workspace.models import AIReview, Checkpoint, CommandRun, TerminalSession
+from app.modules.workspace.models import AIReview, AgentHandoff, Checkpoint, CommandRun, TerminalSession
 
 
 def _snippet(text: Optional[str], max_len: int = 220) -> str:
@@ -278,6 +278,35 @@ def _collect_events(
             status="warn" if n_findings > 0 else "ok",
             task_id=t.id,
             task_title=t.title,
+        ))
+
+    # Autopilot handoffs
+    handoffs = list(db.scalars(select(AgentHandoff).where(AgentHandoff.task_id.in_(task_ids))))
+    for h in handoffs:
+        t = task_map[h.task_id]
+        if not h.created_at:
+            continue
+        actor = h.from_role
+        if h.cli:
+            actor = "{} ({}{})".format(h.from_role, h.cli, "/" + h.model if h.model else "")
+        st = "ok" if h.verdict in ("approve", "completed", "verify_passed") else (
+            "warn" if h.verdict in ("request_changes", "escalate_human", "paused") else (
+                "fail" if h.verdict in ("verify_failed", "stopped") else "info"
+            )
+        )
+        events.append(schemas.ActivityEvent(
+            id="handoff-{}".format(h.id),
+            category="autopilot",
+            kind=h.verdict,
+            timestamp=h.created_at,
+            actor=actor,
+            title="Autopilot {} → {} · {}".format(h.from_role, h.to_role, h.verdict.replace("_", " ")),
+            detail=_snippet(h.summary),
+            status=st,
+            task_id=t.id,
+            task_title=t.title,
+            subtask_id=h.subtask_id,
+            meta={"round": h.round, "cli": h.cli, "model": h.model, "account": h.account},
         ))
 
     events.sort(key=lambda e: e.timestamp or datetime.min, reverse=True)

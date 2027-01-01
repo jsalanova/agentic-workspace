@@ -844,16 +844,22 @@ def get_routing(db: Session) -> schemas.RoutingConfig:
         m: (raw_modes.get(m) if raw_modes.get(m) in SYNCABLE_CLIS else None)
         for m in schemas.AGENT_MODES
     }
+    raw_accounts = raw.get("accounts") if isinstance(raw.get("accounts"), dict) else {}
+    accounts = {
+        m: (str(raw_accounts.get(m)).strip() if raw_accounts.get(m) else None)
+        for m in schemas.AGENT_MODES
+    }
     warn = raw.get("budget_warn_pct", 80)
     try:
         warn = max(50, min(99, int(warn)))
     except (TypeError, ValueError):
         warn = 80
-    return schemas.RoutingConfig(modes=modes, budget_warn_pct=warn)
+    return schemas.RoutingConfig(modes=modes, accounts=accounts, budget_warn_pct=warn)
 
 
 def put_routing(db: Session, data: schemas.RoutingConfig) -> schemas.RoutingConfig:
     modes: Dict[str, Optional[str]] = {}
+    accounts: Dict[str, Optional[str]] = {}
     for m in schemas.AGENT_MODES:
         val = data.modes.get(m)
         if val in (None, ""):
@@ -862,10 +868,15 @@ def put_routing(db: Session, data: schemas.RoutingConfig) -> schemas.RoutingConf
             modes[m] = val
         else:
             raise Conflict("Unknown CLI '{}' for mode '{}'".format(val, m))
+        acc = (data.accounts or {}).get(m)
+        accounts[m] = str(acc).strip()[:100] if acc and str(acc).strip() else None
     for k in data.modes:
         if k not in schemas.AGENT_MODES:
             raise Conflict("Unknown mode '{}'".format(k))
-    clean = schemas.RoutingConfig(modes=modes, budget_warn_pct=data.budget_warn_pct)
+    for k in (data.accounts or {}):
+        if k not in schemas.AGENT_MODES:
+            raise Conflict("Unknown mode '{}'".format(k))
+    clean = schemas.RoutingConfig(modes=modes, accounts=accounts, budget_warn_pct=data.budget_warn_pct)
     row = db.get(Setting, ROUTING_KEY) or Setting(key=ROUTING_KEY)
     row.value = json.dumps(clean.model_dump())
     db.add(row)

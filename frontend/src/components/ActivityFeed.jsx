@@ -10,6 +10,7 @@ const FILTERS = [
   { id: "session", label: "Sessions" },
   { id: "checkpoint", label: "Checkpoints" },
   { id: "review", label: "Reviews" },
+  { id: "autopilot", label: "Autopilot" },
 ];
 
 const CATEGORY_ICON = {
@@ -21,6 +22,7 @@ const CATEGORY_ICON = {
   checkpoint: "⚑",
   review: "◎",
   task: "◆",
+  autopilot: "⚡",
 };
 
 function toneOf(ev) {

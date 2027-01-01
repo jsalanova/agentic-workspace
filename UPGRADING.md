@@ -71,6 +71,11 @@ Before replacing `/data/workspace.db`, rollback verifies `PRAGMA integrity_check
 
 ## Release & Migration Notes
 
+### Schema v4 — Autonomous Multi-Agent Autopilot & Per-Role/Per-Task Profiles
+- Adds `autopilot_runs` and `agent_handoffs` tables, `tasks.agent_overrides` (per-task CLI/account/model overrides), and `subtasks.approved_by` (tracks human vs Reviewer agent slice approval).
+- Extends `Tools → Agent modes` with per-role Copilot account selection and adds the opt-in `⚡ Autopilot` orchestrator in `host/terminal_bridge.py` + `aw verdict` / `aw handoffs`.
+- Automatic pre-migration backup runs before upgrading from `v3 -> v4` (no manual action required).
+
 ### Schema v3 — Versioned migrations & safe multi-machine updater
 - Introduces `schema_migrations` tracking table, automatic pre-migration SQLite hot backups in `/data/backups/`, forward-version protection (`SchemaVersionError`), and `./host/update.sh` (with `--check`, `status`, and `rollback`).
 - Fully backward-compatible with all existing Phase 0–2 SQLite databases (no manual action required).

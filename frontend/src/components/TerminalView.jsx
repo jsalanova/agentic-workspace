@@ -56,12 +56,22 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
       return;
     }
     let cancelled = false;
-    api.modeSettings(cli).then((all) => {
+    Promise.all([
+      api.modeSettings(cli).catch(() => []),
+      taskId && !initiativeId ? api.taskAgentConfig(taskId).catch(() => null) : Promise.resolve(null),
+    ]).then(([all, taskCfg]) => {
       if (cancelled) return;
       const d = all.find((s) => s.mode === mode);
-      const next = d ? { model: d.model || "", effort: d.effort || "", credits: cli === "copilot" ? (d.max_credits || "") : "" } : {};
+      const eff = taskCfg?.effective?.[mode];
+      const useEff = eff && (!eff.cli || eff.cli === cli);
+      const next = {
+        model: (useEff && eff.model) || d?.model || "",
+        effort: (useEff && eff.effort) || d?.effort || "",
+        credits: cli === "copilot" ? ((useEff && eff.max_credits) || d?.max_credits || "") : "",
+        account: cli === "copilot" ? ((useEff && eff.account) || "") : "",
+      };
       optsRef.current = next; setOpts(next);
-    }).catch(() => {});
+    });
     return () => { cancelled = true; };
   }, [cli, mode]);
   const [status, setStatus] = useState("idle");
@@ -118,7 +128,7 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
     updateStatus("connecting");
     setStarted(true);
     ignoreUntil.current = Date.now() + REDRAW_GRACE_MS;
-    const ws = new WebSocket(`${BRIDGE_WS}/ws/terminal?${initiativeId ? `initiative=${initiativeId}` : `task=${taskId}`}&mode=${mode}&session=${sessionKey}${focus ? `&focus=${encodeURIComponent(focus)}` : ""}${resuming ? "&resume=1" : ""}${reopening ? `&reopen=1${typeof reopening === "number" ? `&rec=${reopening}` : ""}` : ""}${title ? `&title=${encodeURIComponent(title)}` : ""}${typeof reopening === "number" ? "" : ["model", "effort", "credits"].map((k) => optsRef.current[k] ? `&${k}=${encodeURIComponent(optsRef.current[k])}` : "").join("")}&cli=${cliRef.current}&cols=${t.cols}&rows=${t.rows}`);
+    const ws = new WebSocket(`${BRIDGE_WS}/ws/terminal?${initiativeId ? `initiative=${initiativeId}` : `task=${taskId}`}&mode=${mode}&session=${sessionKey}${focus ? `&focus=${encodeURIComponent(focus)}` : ""}${resuming ? "&resume=1" : ""}${reopening ? `&reopen=1${typeof reopening === "number" ? `&rec=${reopening}` : ""}` : ""}${title ? `&title=${encodeURIComponent(title)}` : ""}${typeof reopening === "number" ? "" : ["model", "effort", "credits", "account"].map((k) => optsRef.current[k] ? `&${k}=${encodeURIComponent(optsRef.current[k])}` : "").join("")}&cli=${cliRef.current}&cols=${t.cols}&rows=${t.rows}`);
     socket.current = ws;
     ws.onopen = () => { updateStatus("running"); t.focus(); };
     ws.onmessage = (e) => {

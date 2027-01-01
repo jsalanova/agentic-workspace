@@ -1627,3 +1627,32 @@ select.input, input[type="date"].input, input[type="datetime-local"].input { col
   .task-tabs-bar { padding-right: 28px; -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 28px), transparent); }
   .task-tabs-bar .tab { padding: 7px 9px; font-size: 12.5px; }
 }
+
+/* --- Multi-Agent Autopilot & Per-Task Agent Profiles --- */
+.routing-acc-select { font-size: 12px; opacity: .92; }
+.autopilot-popover { width: 320px; padding: 12px 14px; right: 0; left: auto; display: flex; flex-direction: column; gap: 6px; }
+.ap-pop-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+.ap-pop-profiles { padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--base) 65%, var(--surface)); border: 1px solid var(--hl-low); font-size: 11.5px; display: flex; flex-direction: column; gap: 4px; }
+.ap-pop-profiles code { font-size: 11px; color: var(--foam); }
+.agent-cfg-modal { width: min(740px, 94vw) !important; max-height: 86vh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.agent-cfg-roles { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+.agent-cfg-role-card { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--hl-med); background: color-mix(in srgb, var(--base) 55%, var(--surface)); display: flex; flex-direction: column; gap: 10px; }
+.agent-cfg-role-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.agent-cfg-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.autopilot-strip { display: flex; flex-direction: column; gap: 10px; padding: 12px 24px; border-bottom: 1px solid var(--hl-low); background: color-mix(in srgb, var(--iris) 9%, var(--surface)); }
+.autopilot-strip.status-waiting_human { background: color-mix(in srgb, var(--gold) 11%, var(--surface)); border-bottom-color: color-mix(in srgb, var(--gold) 45%, var(--hl-low)); }
+.autopilot-strip.status-completed { background: color-mix(in srgb, var(--foam) 10%, var(--surface)); border-bottom-color: color-mix(in srgb, var(--foam) 40%, var(--hl-low)); }
+.ap-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ap-title-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.ap-escalation { padding: 10px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--gold) 50%, var(--hl-med)); background: color-mix(in srgb, var(--base) 75%, var(--surface)); display: flex; flex-direction: column; gap: 6px; }
+.ap-esc-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.ap-esc-question { margin: 0; font-size: 13.5px; line-height: 1.45; }
+.ap-esc-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.ap-esc-controls .input { flex: 1; min-width: 220px; }
+.ap-completed-note { font-size: 13px; color: var(--foam); }
+[data-theme="dawn"] .ap-completed-note { color: var(--pine); }
+.ap-handoffs { font-size: 12px; }
+.ap-handoffs summary { cursor: pointer; color: var(--subtle); user-select: none; }
+.ap-handoff-list { list-style: none; margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--hl-low); background: var(--base); display: flex; flex-direction: column; gap: 6px; }
+.ap-handoff-list li { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12px; }
+.ap-handoff-summary { color: var(--subtle); }

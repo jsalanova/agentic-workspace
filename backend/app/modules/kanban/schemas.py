@@ -140,6 +140,7 @@ class TaskOut(ORM):
     archived: bool = False
     priority: Priority
     branch_name: Optional[str] = None
+    agent_overrides: Optional[Dict[str, dict]] = None
     repo_ids: List[int]
     subtask_counts: Dict[str, int]
     created_at: datetime
@@ -260,6 +261,7 @@ class SubtaskOut(ORM):
     acceptance_criteria: List[str]
     depends_on: List[int]
     blocked_reason: Optional[str]
+    approved_by: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -278,7 +280,7 @@ class Board(BaseModel):
 
 class ActivityEvent(BaseModel):
     id: str
-    category: Literal["command", "note", "doc", "subtask", "session", "checkpoint", "review", "task"]
+    category: Literal["command", "note", "doc", "subtask", "session", "checkpoint", "review", "task", "autopilot"]
     kind: str
     timestamp: datetime
     actor: Optional[str] = None

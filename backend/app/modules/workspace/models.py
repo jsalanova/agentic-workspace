@@ -137,3 +137,49 @@ class CommandRun(Base):
     output: Mapped[str] = mapped_column(Text, default="")
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class AutopilotRun(Base):
+    """Autonomous multi-agent loop state for a task (Executor -> Verify -> Reviewer -> Human escalation)."""
+
+    __tablename__ = "autopilot_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(24), default="running")  # running | paused | waiting_human | completed | stopped | failed
+    auto_approve_slices: Mapped[bool] = mapped_column(default=True)
+    max_rounds: Mapped[int] = mapped_column(Integer, default=2)
+    current_subtask_id: Mapped[Optional[int]] = mapped_column(ForeignKey("subtasks.id", ondelete="SET NULL"), nullable=True)
+    current_phase: Mapped[str] = mapped_column(String(24), default="executor")  # executor | verify | reviewer | human | done
+    round: Mapped[int] = mapped_column(Integer, default=1)
+    active_session_key: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    escalation_reason: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)  # reviewer_escalate | max_rounds | slice_approval | blocked | verify_failed | budget | session_ended
+    escalation_question: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    escalation_context: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    human_answer: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class AgentHandoff(Base):
+    """Structured message passed between roles (executor, verify, reviewer, human) during an Autopilot run."""
+
+    __tablename__ = "agent_handoffs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("autopilot_runs.id", ondelete="CASCADE"), index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
+    subtask_id: Mapped[Optional[int]] = mapped_column(ForeignKey("subtasks.id", ondelete="SET NULL"), nullable=True)
+    round: Mapped[int] = mapped_column(Integer, default=1)
+    from_role: Mapped[str] = mapped_column(String(24))  # executor | verify | reviewer | human | system
+    to_role: Mapped[str] = mapped_column(String(24))    # verify | reviewer | executor | human | done
+    verdict: Mapped[str] = mapped_column(String(32))    # ready_for_review | verify_passed | verify_failed | approve | request_changes | escalate_human | human_reply | paused | stopped
+    summary: Mapped[str] = mapped_column(Text, default="")
+    details: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    cli: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    account: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    model: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    session_key: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

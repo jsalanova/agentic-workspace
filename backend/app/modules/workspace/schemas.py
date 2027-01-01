@@ -229,7 +229,39 @@ class RoutingConfig(BaseModel):
         default_factory=dict,
         description="Per-mode default CLI ('copilot' | 'agy' | 'claude' | null to follow active CLI).",
     )
+    accounts: Dict[str, Optional[str]] = Field(
+        default_factory=dict,
+        description="Per-mode optional account override (e.g. GitHub Copilot login when multiple accounts are signed in).",
+    )
     budget_warn_pct: int = Field(80, ge=50, le=99, description="Soft quota warning threshold percentage (50-99).")
+
+
+class AgentRoleOverride(BaseModel):
+    cli: Optional[str] = Field(None, pattern=r"^(copilot|agy|claude)$")
+    account: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9_.@-]{1,100}$")
+    model: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9._:/-]{1,60}$")
+    effort: Optional[str] = Field(None, pattern=r"^(none|minimal|low|medium|high|xhigh|max)$")
+    max_credits: Optional[str] = Field(None, pattern=r"^\d{1,6}(\.\d{1,2})?$")
+
+
+class TaskAgentConfig(BaseModel):
+    overrides: Dict[str, AgentRoleOverride] = Field(default_factory=dict)
+
+
+class EffectiveRoleProfile(BaseModel):
+    mode: str
+    cli: Optional[str] = None
+    account: Optional[str] = None
+    model: Optional[str] = None
+    effort: Optional[str] = None
+    max_credits: Optional[str] = None
+    source: str = "global"  # 'task' | 'global'
+
+
+class TaskAgentConfigOut(BaseModel):
+    task_id: int
+    overrides: Dict[str, AgentRoleOverride] = Field(default_factory=dict)
+    effective: Dict[str, EffectiveRoleProfile] = Field(default_factory=dict)
 
 
 class PipelinePrepareOut(BaseModel):
@@ -239,3 +271,97 @@ class PipelinePrepareOut(BaseModel):
     branches: List[BranchOut] = Field(default_factory=list)
     executor_cli: Optional[str] = None
     reviewer_cli: Optional[str] = None
+
+
+AUTOPILOT_VERDICTS = ("approve", "request_changes", "escalate_human")
+
+
+class AutopilotStartIn(BaseModel):
+    auto_approve_slices: bool = Field(
+        True,
+        description="When true, Reviewer 'approve' marks the slice DONE and advances automatically to the next slice.",
+    )
+    max_rounds: int = Field(2, ge=1, le=5, description="Max Executor <-> Reviewer rounds per slice before escalating to human.")
+
+
+class AutopilotVerdictIn(BaseModel):
+    subtask_id: Optional[int] = Field(None, description="Defaults to the run's current subtask.")
+    decision: Literal["approve", "request_changes", "escalate_human"]
+    summary: str = Field(..., min_length=1, max_length=4000)
+    question: Optional[str] = Field(None, max_length=2000, description="Question for the human when escalating.")
+    cli: Optional[str] = Field(None, max_length=20)
+    account: Optional[str] = Field(None, max_length=100)
+    model: Optional[str] = Field(None, max_length=60)
+    session_key: Optional[str] = Field(None, max_length=64)
+
+
+class AutopilotAnswerIn(BaseModel):
+    action: Literal["resume_executor", "approve_slice", "stop"] = "resume_executor"
+    answer: str = Field("", max_length=4000)
+
+
+class AutopilotStepUpdateIn(BaseModel):
+    phase: Optional[Literal["executor", "verify", "reviewer", "human", "done"]] = None
+    status: Optional[Literal["running", "paused", "waiting_human", "completed", "stopped", "failed"]] = None
+    active_session_key: Optional[str] = Field(None, max_length=64)
+    escalation_reason: Optional[str] = Field(None, max_length=64)
+    escalation_question: Optional[str] = Field(None, max_length=2000)
+    escalation_context: Optional[str] = Field(None, max_length=4000)
+    last_error: Optional[str] = Field(None, max_length=2000)
+    handoff_from: Optional[str] = None
+    handoff_to: Optional[str] = None
+    handoff_verdict: Optional[str] = None
+    handoff_summary: Optional[str] = None
+    handoff_details: Optional[dict] = None
+    cli: Optional[str] = None
+    account: Optional[str] = None
+    model: Optional[str] = None
+
+
+class AgentHandoffOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    run_id: int
+    task_id: int
+    subtask_id: Optional[int] = None
+    round: int
+    from_role: str
+    to_role: str
+    verdict: str
+    summary: str
+    details: Optional[dict] = None
+    cli: Optional[str] = None
+    account: Optional[str] = None
+    model: Optional[str] = None
+    session_key: Optional[str] = None
+    created_at: datetime
+
+
+class AutopilotRunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    task_id: int
+    status: str
+    auto_approve_slices: bool
+    max_rounds: int
+    current_subtask_id: Optional[int] = None
+    current_subtask_title: Optional[str] = None
+    current_phase: str
+    round: int
+    active_session_key: Optional[str] = None
+    escalation_reason: Optional[str] = None
+    escalation_question: Optional[str] = None
+    escalation_context: Optional[str] = None
+    human_answer: Optional[str] = None
+    last_error: Optional[str] = None
+    done_slices: int = 0
+    total_slices: int = 0
+    started_at: datetime
+    updated_at: datetime
+    finished_at: Optional[datetime] = None
+
+
+class AutopilotStateOut(BaseModel):
+    run: Optional[AutopilotRunOut] = None
+    handoffs: List[AgentHandoffOut] = Field(default_factory=list)
+    effective_profiles: Dict[str, EffectiveRoleProfile] = Field(default_factory=dict)

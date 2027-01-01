@@ -106,7 +106,7 @@ def test_versioned_migrations_take_pre_migration_backup_and_record_versions(tmp_
     assert (tmp_path / "backups").is_dir()
     assert len(list_auto_backups(eng)) == 1
     assert current_schema_version(eng) == LATEST_SCHEMA_VERSION
-    assert [m["version"] for m in get_applied_migrations(eng)] == [1, 2, 3]
+    assert [m["version"] for m in get_applied_migrations(eng)] == list(range(1, LATEST_SCHEMA_VERSION + 1))
 
     # Data preserved
     with eng.connect() as c:
@@ -118,16 +118,17 @@ def test_versioned_migrations_take_pre_migration_backup_and_record_versions(tmp_
     assert res2["backup_path"] is None
     assert len(list_auto_backups(eng)) == 1
 
-    # Adding a future v4 migration runs only v4 and creates a new pre-migration backup
-    def _v4(e):
+    # Adding a future migration runs only the new version and creates a new pre-migration backup
+    next_ver = LATEST_SCHEMA_VERSION + 1
+    def _vnext(e):
         with e.begin() as conn:
-            conn.exec_driver_sql("CREATE TABLE custom_v4_flag (id INTEGER PRIMARY KEY, val TEXT)")
-            conn.exec_driver_sql("INSERT INTO custom_v4_flag VALUES (1, 'ok')")
+            conn.exec_driver_sql("CREATE TABLE custom_future_flag (id INTEGER PRIMARY KEY, val TEXT)")
+            conn.exec_driver_sql("INSERT INTO custom_future_flag VALUES (1, 'ok')")
 
     from app.core.migrations import MIGRATIONS
-    res3 = run_migrations(eng, Base.metadata, migrations=tuple(MIGRATIONS) + (Migration(4, "add_v4_flag", _v4),))
-    assert res3["applied"] == ["v4:add_v4_flag"]
-    assert res3["current_version"] == 4
+    res3 = run_migrations(eng, Base.metadata, migrations=tuple(MIGRATIONS) + (Migration(next_ver, "add_future_flag", _vnext),))
+    assert res3["applied"] == [f"v{next_ver}:add_future_flag"]
+    assert res3["current_version"] == next_ver
     assert len(list_auto_backups(eng)) == 2
 
 
@@ -176,7 +177,8 @@ def test_failed_migration_raises_with_backup_and_restore_works(tmp_path):
         run_migrations(eng, Base.metadata, migrations=tuple(MIGRATIONS) + (Migration(99, "boom", _boom),))
 
     # Transaction rolled back AND version 99 was not recorded
-    assert current_schema_version(eng) == 3
+    from app.core.migrations import LATEST_SCHEMA_VERSION
+    assert current_schema_version(eng) == LATEST_SCHEMA_VERSION
     with eng.connect() as c:
         assert c.exec_driver_sql("SELECT value FROM settings WHERE key = 'keep'").all() == [("original",)]
 

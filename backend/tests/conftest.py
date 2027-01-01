@@ -62,7 +62,7 @@ def mk_task(c, pid, title="Feature X", **kw):
 
 
 def mk_subtask(c, eid, **kw):
-    r = c.post("/api/tasks/{}/subtasks".format(eid), json=dict(title="t", **kw))
+    r = c.post("/api/tasks/{}/subtasks".format(eid), json={"title": "t", **kw})
     assert r.status_code == 201, r.text
     return r.json()["id"]
 

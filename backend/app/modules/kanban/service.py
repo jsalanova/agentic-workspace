@@ -405,6 +405,7 @@ def approve_subtask(db: Session, subtask: Subtask) -> Subtask:
         raise Conflict("Only subtasks IN_REVIEW can be approved (current: {})".format(subtask.status.value))
     subtask.status = SubtaskStatus.DONE
     subtask.blocked_reason = None
+    subtask.approved_by = "human"
     db.commit()
     return subtask
 

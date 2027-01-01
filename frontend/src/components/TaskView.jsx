@@ -9,6 +9,7 @@ import SessionsView from "./SessionsView.jsx";
 import GitView from "./GitView.jsx";
 import ReviewView from "./ReviewView.jsx";
 import Checkpoints from "./Checkpoints.jsx";
+import { AutopilotMenu, AutopilotStrip, TaskAgentConfigModal } from "./AutopilotBar.jsx";
 import ActivityFeed from "./ActivityFeed.jsx";
 import LearningsModal from "./LearningsModal.jsx";
 import ModeMenu from "./ModeMenu.jsx";
@@ -174,13 +175,15 @@ function AgentContext({ taskId, version, onError }) {
   );
 }
 
-export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId, showGit, project, repos, version, pipeline, onSetPipeline, onBack, onDeleted, onOpenTask, onOpenTerminal, onReopenTerminal, onError }) {
+export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId, showGit, project, repos, version, pipeline, onSetPipeline, onBack, onDeleted, onOpenTask, onOpenTerminal, onReopenTerminal, onAttachSession, onError }) {
   const [task, setTask] = useState(null);
   const [board, setBoard] = useState(null);
   const [tab, setTab] = useState(reviewId != null ? "review" : initialDoc ? "docs" : showGit ? "git" : "subtasks");
   const [reviewTarget, setReviewTarget] = useState(reviewId);
   const [pipeBusy, setPipeBusy] = useState(false);
   const [showLearnings, setShowLearnings] = useState(false);
+  const [showAgentConfig, setShowAgentConfig] = useState(false);
+  const [autopilotState, setAutopilotState] = useState(null);
   const taskPath = `#/project/${project.id}/task/${taskId}`;
 
   // Keep active tab in sync when navigating via deep-links on the same mounted task.
@@ -198,10 +201,13 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
     return () => window.removeEventListener("click", close);
   }, [menu]);
 
+  const loadAutopilot = () => api.autopilot(taskId).then(setAutopilotState).catch(() => {});
+
   useEffect(() => {
     Promise.all([api.task(taskId), api.taskBoard(taskId)])
       .then(([e, b]) => { setTask(e); setBoard(b); })
       .catch((e) => onError(e.message));
+    loadAutopilot();
   }, [taskId, version]);
 
   // Keep local board-driven pipeline status synced while viewing this task.
@@ -301,12 +307,26 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
                 {pipeBusy ? "Preparing…" : `▶ Run next (#${board.ready_subtask_ids[0]})`}
               </button>
             )}
+            {task.status !== "DONE" && subtaskTotal > 0 && subtaskCounts.DONE < subtaskTotal && (
+              <AutopilotMenu
+                task={task}
+                state={autopilotState}
+                disabled={pipeBusy}
+                onRefresh={loadAutopilot}
+                onOpenConfig={() => setShowAgentConfig(true)}
+                onError={onError}
+              />
+            )}
             {(task.status === "DONE" || (subtaskTotal > 0 && subtaskCounts.DONE === subtaskTotal)) && (
               <button type="button" className="btn small" onClick={() => setShowLearnings(true)}
                 title="Extract retrospective learnings into Knowledge Guides or Project Context">
                 ✦ Extract learnings
               </button>
             )}
+            <button type="button" className="btn small" onClick={() => setShowAgentConfig(true)}
+              title="Configure per-task CLI, account, and model overrides for Executor, Reviewer, and Planner">
+              ⚙ Agents{task.agent_overrides && Object.keys(task.agent_overrides).length > 0 ? " •" : ""}
+            </button>
             <ModeMenu className="btn small primary" label="▸ Terminal" title="Open an agent terminal with a mode and CLI (it persists when you switch tabs)"
               onPick={(mode, cli) => onOpenTerminal(task, mode, false, "", cli)} />
             <div className="menu-wrap" onClick={(e) => e.stopPropagation()}>
@@ -344,6 +364,16 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
           {tabBtn("agent", "Agent context")}
         </div>
       </div>
+
+      <AutopilotStrip
+        task={task}
+        state={autopilotState}
+        onRefresh={() => { loadAutopilot(); api.taskBoard(taskId).then(setBoard).catch(() => {}); }}
+        onAttachSession={onAttachSession}
+        onOpenReview={(sid) => { if (sid) setReviewTarget(sid); setTab("review"); }}
+        onOpenLearnings={() => setShowLearnings(true)}
+        onError={onError}
+      />
 
       {pipeline && (
         <div className="pipe-strip">
@@ -393,6 +423,9 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
                 <span className={`badge prio-${t.priority}`}>{t.priority}</span>
                 {t.depends_on.length > 0 && <span>⛓ {t.depends_on.map((d) => `#${d}`).join(" ")}</span>}
                 {t.acceptance_criteria.length > 0 && <span>✓ {t.acceptance_criteria.length}</span>}
+                {t.status === "DONE" && t.approved_by?.startsWith("agent:") && (
+                  <span className="badge good" style={{ fontSize: 10.5 }} title={`Approved by ${t.approved_by}`}>✓ Reviewer</span>
+                )}
                 <span>#{t.id}</span>
               </div>
               {t.status === "BLOCKED" && t.blocked_reason && <div className="blocked-reason">{t.blocked_reason}</div>}
@@ -428,6 +461,14 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
       <AnimatePresence>
         {showLearnings && <LearningsModal task={task} onClose={() => setShowLearnings(false)} onError={onError} />}
       </AnimatePresence>
+      {showAgentConfig && (
+        <TaskAgentConfigModal
+          task={task}
+          onClose={() => setShowAgentConfig(false)}
+          onSaved={() => { api.task(taskId).then(setTask).catch(() => {}); loadAutopilot(); }}
+          onError={onError}
+        />
+      )}
     </>
   );
 }

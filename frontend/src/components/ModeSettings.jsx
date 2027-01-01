@@ -40,10 +40,14 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
   const [routingBase, setRoutingBase] = useState("");
   const [savingRouting, setSavingRouting] = useState(false);
   const [routingSaved, setRoutingSaved] = useState(false);
+  const [copilotAccounts, setCopilotAccounts] = useState([]);
 
   const tab = CLI_TABS.find((t) => t.id === cli) || CLI_TABS[0];
   const loadCatalog = () => api.modelCatalog().then(setCatalog).catch((e) => { setCatalog((c) => c || {}); onError(e.message); });
   useEffect(() => { loadCatalog(); }, []);
+  useEffect(() => {
+    fetch(`${BRIDGE_HTTP}/accounts`).then((r) => r.json()).then((a) => setCopilotAccounts(a?.accounts || [])).catch(() => {});
+  }, []);
   useEffect(() => {
     api.routing().then((r) => {
       setRouting(r);
@@ -138,6 +142,11 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
     setRouting((cur) => ({ ...cur, modes: { ...(cur?.modes || {}), [m]: val || null } }));
   };
 
+  const setRouteAccount = (m, val) => {
+    setRoutingSaved(false);
+    setRouting((cur) => ({ ...cur, accounts: { ...(cur?.accounts || {}), [m]: val || null } }));
+  };
+
   const applyCrossReviewPreset = () => {
     const installed = CLI_TABS.map((t) => t.id).filter((id) => !installedClis || installedClis[id]);
     const primary = installed.includes(activeCli) ? activeCli : (installed[0] || "copilot");
@@ -162,6 +171,7 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
     try {
       const saved = await api.setRouting({
         modes: routing.modes || {},
+        accounts: routing.accounts || {},
         budget_warn_pct: Math.max(50, Math.min(99, Number(routing.budget_warn_pct) || 80)),
       });
       setRouting(saved);
@@ -203,10 +213,12 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
             {["executor", "planner", "reviewer", "researcher", "initiative"].map((role) => {
               const m = modeOf(role);
               const val = routing.modes?.[role] || "";
+              const acc = routing.accounts?.[role] || "";
+              const showAcc = copilotAccounts.length > 0 && (val === "copilot" || (!val && activeCli === "copilot"));
               return (
-                <label key={role} className="routing-item">
+                <div key={role} className="routing-item">
                   <span className="routing-role">{m.icon} {m.label}</span>
-                  <select className="input" value={val} onChange={(e) => setRouteMode(role, e.target.value)}>
+                  <select className="input" aria-label={`${m.label} CLI`} value={val} onChange={(e) => setRouteMode(role, e.target.value)}>
                     <option value="">Follow active CLI</option>
                     {CLI_TABS.map((t) => (
                       <option key={t.id} value={t.id}>
@@ -214,7 +226,15 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
                       </option>
                     ))}
                   </select>
-                </label>
+                  {showAcc && (
+                    <select className="input routing-acc-select" aria-label={`${m.label} Copilot account`} value={acc} onChange={(e) => setRouteAccount(role, e.target.value)}>
+                      <option value="">Account: active default</option>
+                      {copilotAccounts.map((login) => (
+                        <option key={login} value={login}>@{login}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
               );
             })}
             <label className="routing-item">

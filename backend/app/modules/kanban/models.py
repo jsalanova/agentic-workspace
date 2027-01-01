@@ -90,6 +90,7 @@ class Task(Base):
     archived: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True, default=False)  # NULL = not archived
     done_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)  # when it entered DONE (auto-archive clock)
     branch_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)  # NULL = auto-generated name
+    agent_overrides: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # per-role {cli, account, model, effort, max_credits}
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
@@ -132,6 +133,7 @@ class Subtask(Base):
     priority: Mapped[Priority] = mapped_column(Enum(Priority), default=Priority.MEDIUM)
     acceptance_criteria: Mapped[list] = mapped_column(JSON, default=list)
     blocked_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    approved_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)  # 'human' | 'agent:<cli>/<model>'
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 

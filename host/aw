@@ -18,12 +18,12 @@ import urllib.request
 
 API = os.environ.get("WORKSPACE_API", "http://127.0.0.1:8000").rstrip("/")
 PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
-READ = {"context", "board", "next", "show", "skills", "skill", "doc", "search", "guide", "kb", "status", "diff", "quality"}
+READ = {"context", "board", "next", "show", "skills", "skill", "doc", "search", "guide", "kb", "status", "diff", "quality", "handoffs"}
 UI = {"shot", "ui-check", "doctor-ui"}
 # Commands allowed per mode (WORKSPACE_MODE); executor and unknown modes: all of them.
 MODE_COMMANDS = {
     "planner": READ | {"add", "edit", "note", "describe"},
-    "reviewer": READ | UI | {"add", "edit", "note", "verify", "review-diff", "findings"},
+    "reviewer": READ | UI | {"add", "edit", "note", "verify", "review-diff", "findings", "verdict"},
     "researcher": READ | {"note"},
     "initiative": {"initiative", "feature", "search", "guide", "kb"},
 }
@@ -638,6 +638,50 @@ def cmd_findings(a):
     print(f"Published {len(report['findings'])} findings to Review. No subtasks created.")
 
 
+def cmd_handoffs(_):
+    state = call("GET", f"/api/tasks/{task_id()}/autopilot")
+    run = state.get("run")
+    if not run:
+        print("No Autopilot run for this task (manual mode).")
+        return
+    print(f"Autopilot run #{run['id']} · status={run['status']} · phase={run['current_phase']} · "
+          f"round={run['round']}/{run['max_rounds']} · slices={run['done_slices']}/{run['total_slices']}")
+    if run.get("current_subtask_id"):
+        print(f"Current subtask: #{run['current_subtask_id']} {run.get('current_subtask_title') or ''}")
+    if run.get("human_answer"):
+        print(f"Human decision: {run['human_answer']}")
+    if run.get("escalation_question"):
+        print(f"Escalation ({run.get('escalation_reason') or 'human'}): {run['escalation_question']}")
+    handoffs = state.get("handoffs") or []
+    if handoffs:
+        print("\nHandoffs:")
+        for h in handoffs[-12:]:
+            sub = f" #{h['subtask_id']}" if h.get("subtask_id") else ""
+            who = f" [{h['cli']}{('/' + h['model']) if h.get('model') else ''}]" if h.get("cli") else ""
+            print(f"  r{h['round']}{sub} {h['from_role']} -> {h['to_role']} ({h['verdict']}){who}: {h['summary']}")
+
+
+def cmd_verdict(a):
+    decision_map = {"approve": "approve", "request-changes": "request_changes", "escalate": "escalate_human"}
+    decision = decision_map[a.decision]
+    if decision == "escalate_human" and not (a.question or a.summary):
+        die("`aw verdict escalate` requires --question or --summary.")
+    payload = {
+        "decision": decision,
+        "summary": a.summary,
+        "question": a.question,
+        "subtask_id": a.subtask,
+        "cli": os.environ.get("WORKSPACE_CLI") or None,
+        "account": os.environ.get("WORKSPACE_ACCOUNT") or None,
+        "model": os.environ.get("WORKSPACE_MODEL") or None,
+        "session_key": os.environ.get("WORKSPACE_SESSION_KEY") or None,
+    }
+    state = call("POST", f"/api/tasks/{task_id()}/autopilot/verdict", payload)
+    run = state.get("run") or {}
+    print(f"Verdict recorded: {decision}. Autopilot status={run.get('status')} phase={run.get('current_phase')} "
+          f"subtask=#{run.get('current_subtask_id')} round={run.get('round')}/{run.get('max_rounds')}.")
+
+
 def main():
     p = argparse.ArgumentParser(prog="aw", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True, metavar="command")
@@ -714,10 +758,16 @@ def main():
     add("review-diff", cmd_review_diff, "numbered task diff including local changes (Reviewer only)")
     add("findings", cmd_findings, "publish a complete report (JSON array or - for stdin)",
         ("snapshot", {}), ("json", {}))
+    add("handoffs", cmd_handoffs, "show Autopilot status and structured handoffs between agents")
+    sp = add("verdict", cmd_verdict, "submit Autopilot Reviewer verdict (Reviewer only)",
+             ("decision", {"choices": ["approve", "request-changes", "escalate"]}))
+    sp.add_argument("-s", "--summary", required=True, help="concise verdict summary (required)")
+    sp.add_argument("-q", "--question", default=None, help="specific question for the human when escalating")
+    sp.add_argument("--subtask", type=int, default=None, help="subtask id (defaults to active Autopilot subtask)")
 
     a = p.parse_args()
     mode = os.environ.get("WORKSPACE_MODE", "executor")
-    if a.cmd in ("review-diff", "findings") and mode != "reviewer":
+    if a.cmd in ("review-diff", "findings", "verdict") and mode != "reviewer":
         die(f"`aw {a.cmd}` requires reviewer mode.")
     allowed = MODE_COMMANDS.get(mode)
     if allowed is not None and a.cmd not in allowed:

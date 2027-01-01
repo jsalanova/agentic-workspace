@@ -178,6 +178,15 @@ export const api = {
   saveGlobalContext: (content) => request("PUT", "/api/context", { content }),
   projectContext: (id) => request("GET", `/api/projects/${id}/context`),
   saveProjectContext: (id, content) => request("PUT", `/api/projects/${id}/context`, { content }),
+  taskAgentConfig: (id) => request("GET", `/api/tasks/${id}/agent-config`),
+  setTaskAgentConfig: (id, b) => request("PUT", `/api/tasks/${id}/agent-config`, b),
+  autopilotActive: () => request("GET", "/api/autopilot/active"),
+  autopilot: (id) => request("GET", `/api/tasks/${id}/autopilot`),
+  startAutopilot: (id, b) => request("POST", `/api/tasks/${id}/autopilot/start`, b),
+  pauseAutopilot: (id) => request("POST", `/api/tasks/${id}/autopilot/pause`),
+  resumeAutopilot: (id) => request("POST", `/api/tasks/${id}/autopilot/resume`),
+  stopAutopilot: (id) => request("POST", `/api/tasks/${id}/autopilot/stop`),
+  answerAutopilot: (id, b) => request("POST", `/api/tasks/${id}/autopilot/answer`, b),
 };
 
 const EVENT_TYPES = [
@@ -185,7 +194,7 @@ const EVENT_TYPES = [
   "project.created", "project.updated", "project.deleted",
   "task.created", "task.updated", "task.deleted", "task.journal_changed",
   "subtask.created", "subtask.updated", "subtask.deleted", "subtask.status_changed", "subtask.note_added",
-  "context.updated", "skill.changed", "doc.changed", "workspace.updated",
+  "context.updated", "skill.changed", "doc.changed", "workspace.updated", "board.updated",
 ];
 
 // Subscribes to the SSE stream; EventSource reconnects automatically.

@@ -244,6 +244,14 @@ export default function App() {
     }
     setActiveTerm(rec.key);
   };
+  // Attach TerminalDock to an already-running visible tmux session (e.g. spawned by Autopilot).
+  const attachSession = (task, sessionKey, mode = "executor", cli = "", title = "") => {
+    setDockOpen(true);
+    if (!terms.some((t) => t.id === sessionKey)) {
+      setTerms((ts) => [...ts, { id: sessionKey, taskId: task.id, mode, cli: cli || activeCli, title: title || task.title, resume: true }]);
+    }
+    setActiveTerm(sessionKey);
+  };
   const closeTerm = async (id) => {
     const agent = center.agents.find((a) => a.key === id);
     if (!agent) return;
@@ -368,7 +376,7 @@ export default function App() {
   } else if (route.page === "task" && project) {
     content = <TaskView key={route.taskId} taskId={route.taskId} initialDoc={route.doc} initialSubtask={route.subtaskId} reviewId={route.reviewId} showGit={route.git} project={project} repos={repos} version={version}
       pipeline={pipelines[route.taskId] || null} onSetPipeline={(v) => setTaskPipeline(route.taskId, v)}
-      onBack={goProject} onDeleted={goProject} onOpenTask={(id) => go(`/project/${project.id}/task/${id}`)} onOpenTerminal={openTerminal} onReopenTerminal={reopenTerminal} onError={setError} />;
+      onBack={goProject} onDeleted={goProject} onOpenTask={(id) => go(`/project/${project.id}/task/${id}`)} onOpenTerminal={openTerminal} onReopenTerminal={reopenTerminal} onAttachSession={attachSession} onError={setError} />;
   } else if (route.page === "home") {
     content = <LandingView center={center} loaded={loaded} repos={repos} projects={projects} version={version} onOpen={go} onCreate={createProject} onReopen={reopenTerminal} onError={setError} />;
   } else {

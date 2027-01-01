@@ -282,6 +282,48 @@ def force_active_account(login: str) -> None:
         path.write_text(new)
 
 
+_ACCOUNT_LOCK = asyncio.Lock()
+
+
+def gh_token_for_account(login: str) -> Optional[str]:
+    """Fetch an OAuth token for `login` from `gh auth` so Copilot runs under that account without mutating global config."""
+    gh = shutil.which("gh")
+    if not gh or not login or not LOGIN_RE.match(login):
+        return None
+    try:
+        r = subprocess.run([gh, "auth", "token", "--user", login], capture_output=True, text=True, timeout=5)
+        tok = (r.stdout or "").strip()
+        return tok if r.returncode == 0 and tok else None
+    except Exception:
+        return None
+
+
+async def _start_tmux_with_account(create: List[str], cli: str, account: str) -> subprocess.CompletedProcess:
+    """Run tmux new-session; for Copilot with a non-active account, inject gh token or briefly lock config.json."""
+    if cli != "copilot" or not account or account == copilot_account():
+        return await asyncio.to_thread(tmux_run, *create)
+    # Token already injected in `create` if gh had one; otherwise fall back to safe locked switch in ~/.copilot/config.json.
+    if any(arg.startswith("COPILOT_GITHUB_TOKEN=") for arg in create):
+        return await asyncio.to_thread(tmux_run, *create)
+    info = copilot_accounts()
+    if account not in info["accounts"]:
+        return await asyncio.to_thread(tmux_run, *create)
+    async with _ACCOUNT_LOCK:
+        prev = info["active"]
+        try:
+            force_active_account(account)
+            res = await asyncio.to_thread(tmux_run, *create)
+            if res.returncode == 0:
+                await asyncio.sleep(1.5)  # give copilot time to read lastLoggedInUser on boot
+            return res
+        finally:
+            if prev and prev != account:
+                try:
+                    force_active_account(prev)
+                except Exception:
+                    pass
+
+
 def read_copilot_usage(sid: str) -> Optional[dict]:
     """AI credits, requests and tokens of a Copilot conversation, from its session log.
 
@@ -1026,8 +1068,21 @@ def notify_host(title: str, message: str) -> None:
 
 
 async def reminders_loop():
-    """Every 30 s asks the workspace for due reminders (it marks them as notified) and shows them as notifications."""
+    """Every 30 s asks the workspace for due reminders (it marks them as notified) and shows them as notifications.
+    Also re-attaches the Autopilot orchestrator to any running tasks after a bridge restart."""
+    reattached = False
     while True:
+        if not reattached:
+            try:
+                async with httpx.AsyncClient(timeout=5) as client:
+                    r = await client.get(f"{API}/api/autopilot/active")
+                    if r.status_code == 200:
+                        for run in r.json().get("runs") or []:
+                            if run.get("status") == "running":
+                                _ensure_autopilot_driver(int(run["task_id"]))
+                        reattached = True
+            except Exception:
+                pass
         await asyncio.sleep(30)
         try:
             async with httpx.AsyncClient(timeout=5) as client:
@@ -1036,6 +1091,352 @@ async def reminders_loop():
                 await asyncio.to_thread(notify_host, "Reminder", r["title"])
         except Exception:
             pass  # the workspace may be restarting: try again next tick
+
+
+# ---------- Autonomous Multi-Agent Autopilot Orchestrator ----------
+
+AUTOPILOT_TASKS: Dict[int, asyncio.Task] = {}
+
+
+def _pick_default_cli() -> str:
+    for cand in AI_CLIS:
+        if shutil.which(CLIS[cand]):
+            return cand
+    return "copilot"
+
+
+async def _spawn_autopilot_session(
+    task_id: int,
+    task_data: dict,
+    mode: str,
+    session_key: str,
+    subtask_id: int,
+    round_num: int,
+    max_rounds: int,
+    profile: dict,
+    default_cli: str = "",
+) -> tuple[bool, str]:
+    """Create a visible tmux session for an Autopilot turn (Executor or Reviewer). Returns (ok, error_or_empty)."""
+    if not TMUX:
+        return False, "tmux is not installed on the host"
+    cli = profile.get("cli") or default_cli or _pick_default_cli()
+    if cli not in AI_CLIS:
+        cli = _pick_default_cli()
+    binary = shutil.which(CLIS[cli])
+    if not binary:
+        return False, f"CLI '{CLIS[cli]}' is not installed on the host"
+
+    account = profile.get("account") or ""
+    model = profile.get("model") or ""
+    effort = profile.get("effort") or ""
+    credits = profile.get("max_credits") or ""
+
+    # Resolve working directories (and worktree if enabled)
+    data = task_data
+    if data.get("use_worktrees") and not all(r.get("worktree_path") for r in data.get("repos") or []):
+        try:
+            async with httpx.AsyncClient(timeout=30) as client:
+                br = await client.post(f"{API}/api/tasks/{task_id}/branch")
+                if br.status_code == 200:
+                    refreshed = await client.get(f"{API}/api/tasks/{task_id}")
+                    if refreshed.status_code == 200:
+                        data = refreshed.json()
+        except Exception:
+            pass
+    host_paths = [to_host_path(r.get("worktree_path") or r["path"]) for r in data.get("repos") or []]
+    missing = [r["name"] for r, p in zip(data.get("repos") or [], host_paths) if not p or not os.path.isdir(p)]
+    if missing:
+        return False, f"Repos missing on host: {', '.join(missing)}"
+    cwd, extra = host_paths[0], host_paths[1:]
+
+    shots = Path(HOST_DIR) / ".ui-shots"
+    shots.mkdir(exist_ok=True)
+    shots_dir = str(shots)
+
+    if mode == "executor":
+        # Take best-effort checkpoint before Executor (soft-skip if over 32 MiB/2000-file cap)
+        try:
+            async with httpx.AsyncClient(timeout=120) as client:
+                cp = await client.post(f"{API}/api/tasks/{task_id}/checkpoints", json={
+                    "name": f"Autopilot · before #{subtask_id} (r{round_num})",
+                    "source": "executor",
+                    "agent": f"autopilot:{cli}",
+                })
+                if cp.status_code == 409 and cp.headers.get("x-aw-checkpoint-limit") != "1":
+                    return False, f"Checkpoint failed: {cp.json().get('detail', 'conflict')}"
+        except Exception:
+            pass
+
+    base_prompt = bootstrap_prompt(task_id, data["title"], mode, "")
+    if mode == "executor":
+        addendum = (
+            f" AUTOPILOT TURN (round {round_num}/{max_rounds}): focus strictly on subtask #{subtask_id}. "
+            f"FIRST run `aw handoffs` and `aw show {subtask_id}` to read any Reviewer feedback or human decision from prior rounds. "
+            f"Implement/fix cleanly, run `aw verify`, record a Design check note, and finish by running `aw review {subtask_id}` "
+            f"(or `aw block {subtask_id} \"reason\"` if a human decision is genuinely required)."
+        )
+    else:
+        addendum = (
+            f" AUTOPILOT REVIEW TURN (round {round_num}/{max_rounds}) for subtask #{subtask_id}: "
+            f"FIRST run `aw handoffs`, `aw show {subtask_id}`, and `aw review-diff`. "
+            f"Publish findings via `aw findings SNAPSHOT '[...]'`, then YOU MUST conclude with ONE verdict: "
+            f"`aw verdict approve --subtask {subtask_id} --summary \"...\"` (if acceptance criteria are satisfied and no CRITICAL/HIGH issues), "
+            f"`aw verdict request-changes --subtask {subtask_id} --summary \"...\"` (if concrete fixes are needed), or "
+            f"`aw verdict escalate --subtask {subtask_id} --summary \"...\" --question \"...\"` (if spec ambiguity or a human decision is needed)."
+        )
+    prompt = base_prompt + addendum
+
+    cli_session = str(uuid.uuid4()) if cli in ("copilot", "claude") else ""
+    before_agy_ids = agy_brain_ids() if cli == "agy" else set()
+    argv = build_argv(
+        cli=cli, binary=binary, mode=mode, extra_dirs=extra, shots_dir=shots_dir,
+        model=model, effort=effort, credits=credits, prompt=prompt,
+        cli_session=cli_session, resumable=False,
+    )
+
+    name = SESSION_PREFIX + session_key
+    if tmux_has(name):
+        await asyncio.to_thread(tmux_run, "kill-session", "-t", f"={name}")
+
+    effective_account = account if cli == "copilot" else ""
+    gh_tok = (await asyncio.to_thread(gh_token_for_account, effective_account)) if effective_account else None
+    session_env = {
+        "WORKSPACE_API": API,
+        "WORKSPACE_MODE": mode,
+        "WORKSPACE_TASK_ID": str(task_id),
+        "WORKSPACE_CLI": cli,
+        "WORKSPACE_MODEL": model,
+        "WORKSPACE_ACCOUNT": effective_account or (copilot_account() or "" if cli == "copilot" else ""),
+        "WORKSPACE_SESSION_KEY": session_key,
+        "PATH": f"{HOST_DIR}{os.pathsep}{os.environ.get('PATH', '')}",
+    }
+    if gh_tok:
+        session_env["COPILOT_GITHUB_TOKEN"] = gh_tok
+        session_env["GH_TOKEN"] = gh_tok
+
+    create = ["start-server"]
+    for opt in TMUX_SETUP:
+        create += [";", *opt]
+    create += [";", "new-session", "-d", "-s", name, "-c", cwd, "-x", "120", "-y", "36"]
+    for k, v in session_env.items():
+        create += ["-e", f"{k}={v}"]
+    env_prefix = ["env", f"PATH={session_env['PATH']}"]
+    if gh_tok:
+        env_prefix += [f"COPILOT_GITHUB_TOKEN={gh_tok}", f"GH_TOKEN={gh_tok}"]
+    create += [shlex.join([*env_prefix, *argv])]
+
+    res = await _start_tmux_with_account(create, cli, effective_account)
+    if res.returncode != 0:
+        return False, f"Could not create tmux session: {(res.stderr or '').strip()}"
+
+    reg_base = {
+        "key": session_key, "cli": cli, "mode": mode, "focus": "",
+        "title": f"⚡ Autopilot · #{subtask_id} r{round_num} ({mode})",
+        "model": model or None, "effort": effort or None, "max_credits": credits or None,
+        "account": session_env["WORKSPACE_ACCOUNT"] or None,
+    }
+    if cli_session:
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                await client.post(f"{API}/api/tasks/{task_id}/terminal-sessions", json={**reg_base, "cli_session": cli_session})
+        except Exception:
+            pass
+    elif cli == "agy":
+        asyncio.create_task(register_agy_when_ready(task_id, before_agy_ids, reg_base))
+
+    return True, ""
+
+
+async def _drive_autopilot(task_id: int, default_cli: str = "") -> None:
+    """Background orchestrator driving Executor -> Verify -> Reviewer loops in visible tmux sessions."""
+    try:
+        while True:
+            async with httpx.AsyncClient(timeout=15) as client:
+                st_r = await client.get(f"{API}/api/tasks/{task_id}/autopilot")
+                if st_r.status_code != 200:
+                    return
+                state = st_r.json()
+                run = state.get("run")
+                if not run:
+                    return
+                status = run.get("status")
+                if status == "waiting_human":
+                    q = run.get("escalation_question") or "Human decision needed"
+                    await asyncio.to_thread(notify_host, f"Autopilot needs you (Task #{task_id})", q[:160])
+                    return
+                if status == "completed":
+                    await asyncio.to_thread(notify_host, f"Autopilot complete (Task #{task_id})", "All subtasks are DONE — ready for final human review.")
+                    return
+                if status != "running":
+                    return
+
+                phase = run.get("current_phase")
+                sub_id = run.get("current_subtask_id")
+                rnd = int(run.get("round") or 1)
+                max_rnd = int(run.get("max_rounds") or 2)
+                if phase not in ("executor", "reviewer") or not sub_id:
+                    return
+
+                task_r = await client.get(f"{API}/api/tasks/{task_id}")
+                if task_r.status_code != 200:
+                    return
+                task_data = task_r.json()
+
+            profiles = state.get("effective_profiles") or {}
+            prof = profiles.get(phase) or {}
+            suffix = "ex" if phase == "executor" else "rv"
+            session_key = f"ap-t{task_id}-s{sub_id}-r{rnd}-{suffix}"
+
+            # Spawn session if it's not already running (e.g. fresh turn or reattached)
+            if not tmux_has(SESSION_PREFIX + session_key):
+                ok, err_msg = await _spawn_autopilot_session(
+                    task_id, task_data, phase, session_key, sub_id, rnd, max_rnd, prof, default_cli=default_cli
+                )
+                async with httpx.AsyncClient(timeout=10) as client:
+                    if not ok:
+                        await client.post(f"{API}/api/tasks/{task_id}/autopilot/step", json={
+                            "status": "waiting_human",
+                            "phase": "human",
+                            "escalation_reason": "spawn_failed",
+                            "escalation_question": f"Could not launch {phase} session: {err_msg}",
+                            "last_error": err_msg,
+                        })
+                        await asyncio.to_thread(notify_host, f"Autopilot paused (Task #{task_id})", err_msg[:160])
+                        return
+                    await client.post(f"{API}/api/tasks/{task_id}/autopilot/step", json={
+                        "active_session_key": session_key,
+                        "phase": phase,
+                    })
+
+            # Poll until the turn completes via DB transition or tmux exit
+            while True:
+                await asyncio.sleep(3)
+                async with httpx.AsyncClient(timeout=10) as client:
+                    cur_r = await client.get(f"{API}/api/tasks/{task_id}/autopilot")
+                    if cur_r.status_code != 200:
+                        return
+                    cur_run = (cur_r.json() or {}).get("run")
+                    if not cur_run or cur_run.get("status") != "running":
+                        break
+                    # Check if state already moved (e.g. Reviewer called `aw verdict`, or human intervened)
+                    if (
+                        cur_run.get("current_phase") != phase
+                        or cur_run.get("current_subtask_id") != sub_id
+                        or int(cur_run.get("round") or 1) != rnd
+                    ):
+                        break
+
+                    if phase == "executor":
+                        sub_r = await client.get(f"{API}/api/subtasks/{sub_id}")
+                        if sub_r.status_code == 200:
+                            sub = sub_r.json()
+                            sst = sub.get("status")
+                            if sst == "IN_REVIEW":
+                                await client.post(f"{API}/api/tasks/{task_id}/autopilot/step", json={
+                                    "phase": "reviewer",
+                                    "active_session_key": "",
+                                    "handoff_from": "executor",
+                                    "handoff_to": "reviewer",
+                                    "handoff_verdict": "ready_for_review",
+                                    "handoff_summary": f"Subtask #{sub_id} ({sub.get('title', '')}) verified and moved to IN_REVIEW.",
+                                    "cli": prof.get("cli") or default_cli or None,
+                                    "account": prof.get("account") or None,
+                                    "model": prof.get("model") or None,
+                                })
+                                break
+                            if sst == "BLOCKED":
+                                reason = sub.get("blocked_reason") or f"Executor marked subtask #{sub_id} BLOCKED."
+                                await client.post(f"{API}/api/tasks/{task_id}/autopilot/step", json={
+                                    "status": "waiting_human",
+                                    "phase": "human",
+                                    "active_session_key": "",
+                                    "escalation_reason": "blocked",
+                                    "escalation_question": reason,
+                                    "handoff_from": "executor",
+                                    "handoff_to": "human",
+                                    "handoff_verdict": "escalate_human",
+                                    "handoff_summary": reason,
+                                    "cli": prof.get("cli") or default_cli or None,
+                                    "model": prof.get("model") or None,
+                                })
+                                break
+                            if sst == "DONE":
+                                # Human manually approved while watching! Advance cleanly.
+                                await client.post(f"{API}/api/tasks/{task_id}/autopilot/answer", json={
+                                    "action": "approve_slice",
+                                    "answer": "Approved directly on the board.",
+                                })
+                                break
+
+                if not tmux_has(SESSION_PREFIX + session_key):
+                    # Session ended before completing its expected transition -> escalate cleanly
+                    msg = (
+                        f"Executor session ended before subtask #{sub_id} reached IN_REVIEW."
+                        if phase == "executor"
+                        else f"Reviewer session ended without running `aw verdict` for subtask #{sub_id}."
+                    )
+                    async with httpx.AsyncClient(timeout=10) as client:
+                        await client.post(f"{API}/api/tasks/{task_id}/autopilot/step", json={
+                            "status": "waiting_human",
+                            "phase": "human",
+                            "active_session_key": "",
+                            "escalation_reason": "session_ended",
+                            "escalation_question": msg,
+                            "handoff_from": phase,
+                            "handoff_to": "human",
+                            "handoff_verdict": "escalate_human",
+                            "handoff_summary": msg,
+                        })
+                    break
+    except asyncio.CancelledError:
+        return
+    except Exception as exc:
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                await client.post(f"{API}/api/tasks/{task_id}/autopilot/step", json={
+                    "status": "waiting_human",
+                    "phase": "human",
+                    "escalation_reason": "orchestrator_error",
+                    "escalation_question": f"Autopilot orchestrator encountered an error: {exc}",
+                    "last_error": str(exc),
+                })
+        except Exception:
+            pass
+    finally:
+        if AUTOPILOT_TASKS.get(task_id) is asyncio.current_task():
+            AUTOPILOT_TASKS.pop(task_id, None)
+
+
+def _ensure_autopilot_driver(task_id: int, default_cli: str = "") -> None:
+    cur = AUTOPILOT_TASKS.get(task_id)
+    if cur and not cur.done():
+        return
+    AUTOPILOT_TASKS[task_id] = asyncio.create_task(_drive_autopilot(task_id, default_cli=default_cli))
+
+
+@app.post("/autopilot/drive/{task_id}", dependencies=[Depends(check_origin)])
+async def drive_autopilot(task_id: int, request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    default_cli = str((body or {}).get("default_cli") or "")
+    _ensure_autopilot_driver(task_id, default_cli=default_cli)
+    return {"driving": True, "task_id": task_id}
+
+
+@app.post("/autopilot/stop/{task_id}", dependencies=[Depends(check_origin)])
+async def stop_autopilot_driver(task_id: int):
+    t = AUTOPILOT_TASKS.pop(task_id, None)
+    if t and not t.done():
+        t.cancel()
+    return {"driving": False, "task_id": task_id}
+
+
+@app.get("/autopilot/driving", dependencies=[Depends(check_origin)])
+def list_driving_autopilots():
+    active = [tid for tid, t in list(AUTOPILOT_TASKS.items()) if not t.done()]
+    return {"task_ids": active}
 
 
 @app.get("/health")
@@ -1065,7 +1466,7 @@ async def register_agy_when_ready(task_id: int, before_ids: set, payload_base: d
 @app.websocket("/ws/terminal")
 async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(0), cli: str = Query("copilot"), mode: str = Query("executor"),
                    session: str = Query(...), focus: str = "", resume: bool = False, reopen: bool = False, rec_id: int = Query(0, alias="rec"),
-                   title: str = "", model: str = "", effort: str = "", credits: str = "", cols: int = 100, rows: int = 30):
+                   title: str = "", model: str = "", effort: str = "", credits: str = "", account: str = "", cols: int = 100, rows: int = 30):
     if not host_ok(ws.headers.get("host")) or ws.headers.get("origin") not in ALLOWED_ORIGINS:
         await ws.close(code=1008)
         return
@@ -1097,14 +1498,27 @@ async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(
         cli, mode, focus, cli_session = rec["cli"], rec["mode"], rec["focus"], rec["cli_session"]
         model, effort, credits = (model or rec.get("model") or "", effort or rec.get("effort") or "",
                                   credits or rec.get("max_credits") or "")
-    if not (model or effort or credits) and not reopen and cli in AI_CLIS:  # API callers that send no options get the mode's defaults
+    if not (model or effort or credits or account) and not reopen and cli in AI_CLIS:
         try:
             async with httpx.AsyncClient(timeout=5) as client:
-                for s in (await client.get(f"{API}/api/mode-settings", params={"cli": cli})).json():
-                    if s["mode"] == mode:
-                        model, effort, credits = s["model"] or "", s["effort"] or "", s["max_credits"] or ""
+                if task and not initiative:
+                    cfg_r = await client.get(f"{API}/api/tasks/{task}/agent-config")
+                    if cfg_r.status_code == 200:
+                        eff = (cfg_r.json().get("effective") or {}).get(mode) or {}
+                        # Only inherit model/effort/credits if the effective CLI matches (or no explicit CLI was pinned)
+                        if not eff.get("cli") or eff.get("cli") == cli:
+                            model = model or eff.get("model") or ""
+                            effort = effort or eff.get("effort") or ""
+                            credits = credits or eff.get("max_credits") or ""
+                            account = account or eff.get("account") or ""
+                if not (model or effort or credits):
+                    for s in (await client.get(f"{API}/api/mode-settings", params={"cli": cli})).json():
+                        if s["mode"] == mode:
+                            model, effort, credits = s["model"] or "", s["effort"] or "", s["max_credits"] or ""
         except Exception:
             pass
+    if account and not LOGIN_RE.match(account):
+        return await fail("Invalid account login")
     if (model and not MODEL_RE.match(model)) or (effort and effort not in EFFORTS) or (credits and not CREDITS_RE.match(credits)):
         return await fail("Invalid model, reasoning effort or credit limit")
     if mode not in MODES:
@@ -1196,9 +1610,21 @@ async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(
             except httpx.HTTPError as exc:
                 return await fail(f"Cannot start Executor without a checkpoint: {exc}")
 
-        session_env = {"WORKSPACE_API": API, "WORKSPACE_MODE": mode,
-                       **({"WORKSPACE_INITIATIVE_ID": str(initiative)} if initiative else {"WORKSPACE_TASK_ID": str(task)}),
-                       "PATH": f"{HOST_DIR}{os.pathsep}{os.environ.get('PATH', '')}"}
+        effective_account = account if cli == "copilot" else ""
+        gh_tok = (await asyncio.to_thread(gh_token_for_account, effective_account)) if effective_account else None
+        session_env = {
+            "WORKSPACE_API": API,
+            "WORKSPACE_MODE": mode,
+            "WORKSPACE_CLI": cli,
+            "WORKSPACE_MODEL": model,
+            "WORKSPACE_ACCOUNT": effective_account or (copilot_account() or "" if cli == "copilot" else ""),
+            "WORKSPACE_SESSION_KEY": session,
+            **({"WORKSPACE_INITIATIVE_ID": str(initiative)} if initiative else {"WORKSPACE_TASK_ID": str(task)}),
+            "PATH": f"{HOST_DIR}{os.pathsep}{os.environ.get('PATH', '')}",
+        }
+        if gh_tok:
+            session_env["COPILOT_GITHUB_TOKEN"] = gh_tok
+            session_env["GH_TOKEN"] = gh_tok
         create = ["start-server"]
         for opt in TMUX_SETUP:
             create += [";", *opt]
@@ -1206,15 +1632,18 @@ async def terminal(ws: WebSocket, task: int = Query(0), initiative: int = Query(
         for k, v in session_env.items():
             create += ["-e", f"{k}={v}"]
         # tmux does not apply PATH via -e (it keeps the server's), so it is passed through `env` in the command.
-        create += [shlex.join(["env", f"PATH={session_env['PATH']}", *argv])]
-        r = tmux_run(*create)
+        env_prefix = ["env", f"PATH={session_env['PATH']}"]
+        if gh_tok:
+            env_prefix += [f"COPILOT_GITHUB_TOKEN={gh_tok}", f"GH_TOKEN={gh_tok}"]
+        create += [shlex.join([*env_prefix, *argv])]
+        r = await _start_tmux_with_account(create, cli, effective_account)
         if r.returncode != 0:
             return await fail(f"Could not create the tmux session: {r.stderr.strip()}")
         reg_base = {
             "key": session, "cli": cli, "mode": mode, "focus": focus,
             "title": title[:300] or data["title"],
             "model": model or None, "effort": effort or None, "max_credits": credits or None,
-            "account": copilot_account() if cli == "copilot" else None,
+            "account": session_env["WORKSPACE_ACCOUNT"] or None,
         }
         if not initiative and cli_session:
             try:

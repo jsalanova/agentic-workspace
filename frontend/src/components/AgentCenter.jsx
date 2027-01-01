@@ -159,6 +159,10 @@ export default function AgentCenter({ center, notifications, inbox, projects, on
   const { agents, waiting, overview, activeCount, pendingCount, error, bridgeError, refresh } = center;
   const [filter, setFilter] = useState("");
   const [launch, setLaunch] = useState(false);
+  const [autopilots, setAutopilots] = useState([]);
+  useEffect(() => {
+    api.autopilotActive().then((d) => setAutopilots(d?.runs || [])).catch(() => {});
+  }, [overview]);
   const query = filter.trim().toLowerCase();
   const matches = (...values) => values.join(" ").toLowerCase().includes(query);
 
@@ -176,9 +180,10 @@ export default function AgentCenter({ center, notifications, inbox, projects, on
         ["Recent & disconnected", sessions.filter((a) => a.state === "Ended" || a.state === "Unknown")],
       ];
 
+  const visibleAutopilots = autopilots.filter((r) => (inbox ? r.status === "waiting_human" : true));
   const hasAnyItems = inbox
-    ? waiting.length > 0 || (overview?.inbox || []).length > 0
-    : agents.length > 0;
+    ? waiting.length > 0 || (overview?.inbox || []).length > 0 || visibleAutopilots.length > 0
+    : agents.length > 0 || visibleAutopilots.length > 0;
 
   return (
     <div className="ac-page">
@@ -258,6 +263,40 @@ export default function AgentCenter({ center, notifications, inbox, projects, on
             <span className="skeleton" style={{ height: 74 }} />
             <span className="skeleton" style={{ height: 74 }} />
           </div>
+        )}
+
+        {visibleAutopilots.length > 0 && (
+          <section className="ac-section">
+            <div className="todo-sec-head">
+              <h4>{inbox ? "⚡ Autopilot escalations" : "⚡ Active Autopilot runs"}</h4>
+              <span className="kb-topic-n muted">{visibleAutopilots.length}</span>
+            </div>
+            <div className="ac-rows">
+              {visibleAutopilots.map((r) => (
+                <article key={`ap-${r.id}`} className="panel agent-row">
+                  <div className="agent-info">
+                    <div className="agent-meta">
+                      <span className={`badge ${r.status === "waiting_human" ? "warn" : "badge-active"}`}>
+                        {r.status === "running" && <span className="live-dot on" />}
+                        ⚡ {r.status.replace("_", " ")}
+                      </span>
+                      <span className="badge">{r.done_slices}/{r.total_slices} slices</span>
+                      <span className="muted">Round {r.round}/{r.max_rounds}</span>
+                    </div>
+                    <strong className="ac-row-title">#{r.task_id} · {r.task_title}</strong>
+                    <div className="agent-meta muted">
+                      {r.escalation_question || (r.current_subtask_title ? `${r.current_phase}: #${r.current_subtask_id} ${r.current_subtask_title}` : r.current_phase)}
+                    </div>
+                  </div>
+                  <div className="agent-actions">
+                    <button type="button" className="btn small primary" onClick={() => onOpen(`/project/${r.project_id}/task/${r.task_id}`)}>
+                      {r.status === "waiting_human" ? "Answer & resume" : "Open task"}
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
         )}
 
         {groups.map(([title, rows]) => rows.length > 0 && (
