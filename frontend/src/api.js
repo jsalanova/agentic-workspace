@@ -141,8 +141,17 @@ export const api = {
     if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : res.statusText);
     return data;
   },
-  knowledgeSearch: (q, projectId) =>
-    request("GET", `/api/knowledge/search?q=${encodeURIComponent(q)}&limit=8${projectId ? `&project_id=${projectId}` : ""}`),
+  knowledgeSearch: (q, projectId, opts = {}) =>
+    request("GET", `/api/knowledge/search${qs({
+      q,
+      limit: opts.limit || 8,
+      project_id: projectId || null,
+      kind: opts.kind || null,
+      project_only: opts.projectOnly ? "true" : null,
+    })}`),
+  projectRepoIndexStatus: (projectId) => request("GET", `/api/knowledge/projects/${projectId}/repo-status`),
+  repoDoc: (projectId, repoName, filePath) =>
+    request("GET", `/api/knowledge/repo-doc${qs({ project_id: projectId, repo_name: repoName, file_path: filePath })}`),
   guides: (projectId) => request("GET", `/api/knowledge/guides${projectId ? `?project_id=${projectId}` : ""}`),
   guide: (id) => request("GET", `/api/knowledge/guides/${id}`),
   createGuide: (b) => request("POST", "/api/knowledge/guides", b),

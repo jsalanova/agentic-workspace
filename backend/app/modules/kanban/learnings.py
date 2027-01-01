@@ -172,4 +172,5 @@ def apply_learning(db: Session, task: Task, data: schemas.LearningApplyIn) -> sc
         content="Appended learning '{}' to project context.".format(title),
     ))
     db.commit()
+    knowledge.on_project_context_written(project)
     return schemas.LearningApplyOut(target="project_context", message="Appended '{}' to project context.".format(title))

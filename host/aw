@@ -18,7 +18,7 @@ import urllib.request
 
 API = os.environ.get("WORKSPACE_API", "http://127.0.0.1:8000").rstrip("/")
 PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
-READ = {"context", "board", "next", "show", "skills", "skill", "doc", "search", "guide", "kb", "status", "diff", "quality", "handoffs"}
+READ = {"context", "board", "next", "show", "skills", "skill", "doc", "search", "guide", "repo-doc", "kb", "status", "diff", "quality", "handoffs"}
 UI = {"shot", "ui-check", "doctor-ui"}
 # Commands allowed per mode (WORKSPACE_MODE); executor and unknown modes: all of them.
 MODE_COMMANDS = {
@@ -288,7 +288,8 @@ def cmd_skill(a):
 
 
 KB_TOPICS = """How to search: describe the problem or the situation in one sentence (any language works), try 2-3 phrasings, then read the
-section "Agent checklist" of the best guide. Use `aw guide <id>` to read a whole guide. Cite the guides you used.
+section "Agent checklist" of the best guide. Use `aw guide <id>` to read a whole guide, or `aw repo-doc <repo> <path>` to read a full repo doc.
+Filter by source kind with `--kind guide|repo_doc|task_doc|note|project_context` or restrict to this project with `--project-only`.
 
 What to search for in each situation:
   new or changed endpoint ........ "api design status codes", "pagination", "idempotency key", "security authorization"
@@ -297,7 +298,12 @@ What to search for in each situation:
   secrets, config, logs, errors .. "secrets configuration", "logging sensitive data", "error handling"
   external calls (HTTP, LLM) ..... "timeouts retries circuit breaker"
   shared state, jobs, counters ... "race condition locks transactions"
+  realtime streams / caching ..... "sse websocket reconnect", "cache invalidation strategy"
   tables, queries, migrations .... "database N+1 index migration"
+  frontend, CSS, accessibility ... "react state architecture", "wcag keyboard focus contrast", "responsive layout tokens"
+  mobile (Android / Compose) ..... "kotlin jetpack compose state architecture"
+  docker, Linux, shell scripts ... "docker multi-stage security", "bash shell portability macos linux"
+  AI / RAG / agent guardrails .... "rag chunking hybrid retrieval", "agent tool guardrails prompt evaluation"
   choosing a collection/algorithm  "which data structure", "graph traversal", "sorting searching", "complexity"
   writing or fixing tests ........ "unit test", "test doubles mock", "flaky test", "legacy code characterization"
   refactoring or smells .......... "refactoring safe steps", "code smell <name>"
@@ -305,6 +311,7 @@ What to search for in each situation:
   naming, functions, comments .... "clean code names", "function too long"
   commits, branches, reviews ..... "commit message", "code review checklist"
   logs, metrics, health .......... "observability"
+  prior decisions / repo layout .. `aw search --kind repo_doc,note,task_doc "<topic>"`
 """
 
 
@@ -319,7 +326,7 @@ def cmd_kb(_):
         groups.setdefault(g["title"].split(":")[0], []).append(g["title"].split(":", 1)[-1].strip())
     print("Guides available (%d):" % len(gs))
     for k in sorted(groups):
-        print(f"  {k} ({len(groups[k])}): " + "; ".join(sorted(groups[k]))[:160])
+        print(f"  {k} ({len(groups[k])}): " + "; ".join(sorted(groups[k])))
 
 
 def cmd_guide(a):
@@ -327,8 +334,21 @@ def cmd_guide(a):
     print(g["content"])
 
 
+def cmd_repo_doc(a):
+    params = {"repo_name": a.repo, "file_path": a.path}
+    if not os.environ.get("WORKSPACE_INITIATIVE_ID"):
+        params["task_id"] = task_id()
+    q = urllib.parse.urlencode(params)
+    d = call("GET", f"/api/knowledge/repo-doc?{q}")
+    print(d["content"])
+
+
 def cmd_search(a):
     params = {"q": " ".join(a.query), "limit": a.limit}
+    if a.kind:
+        params["kind"] = a.kind
+    if a.project_only:
+        params["project_only"] = "true"
     if not os.environ.get("WORKSPACE_INITIATIVE_ID"):
         params["task_id"] = task_id()
     q = urllib.parse.urlencode(params)
@@ -340,14 +360,19 @@ def cmd_search(a):
         if h["kind"] == "task_doc":
             where = f"document «{h['doc_name']}» of task #{h['task_id']} (aw doc show {h['doc_name']})"
         elif h["kind"] == "repo_doc":
-            where = f"repo «{h.get('repo_name', 'repo')}» · {h.get('file_path', '')}"
+            where = f"repo «{h.get('repo_name', 'repo')}» · {h.get('file_path', '')} (aw repo-doc {h.get('repo_name', 'repo')} {h.get('file_path', '')})"
+        elif h["kind"] == "note":
+            where = f"task #{h.get('task_id')} journal note #{h.get('note_id')}"
+        elif h["kind"] == "project_context":
+            where = "project context"
         else:
             where = f"guide #{h.get('guide_id')} (aw guide {h.get('guide_id')})"
-        print(f"[{i}] {h['title']} · {where} · relevance {h['score']}")
+        conf = f" ({h['confidence']})" if h.get("confidence") else ""
+        print(f"[{i}] {h['title']} · {where} · score {h['score']}{conf}")
         if h["heading"]:
             print(f"    § {h['heading']}")
         print("    " + h["text"].replace("\n", "\n    ") + "\n")
-    print("Tip: if the top results do not fit, rephrase the problem; `aw kb` lists topics and guides.")
+    print("Tip: filter with `--kind guide|repo_doc|task_doc|note|project_context` or `--project-only`; `aw kb` lists topics and guides.")
 
 
 def cmd_board(_):
@@ -701,11 +726,15 @@ def main():
              ("action", {"choices": ["list", "show", "write"]}), ("name", {"nargs": "?"}))
     sp.add_argument("--file", help="read the content from a file instead of stdin")
     sp.add_argument("--append", action="store_true", help="append to the end instead of replacing")
-    sp = add("search", cmd_search, "search the knowledge base (guides and project documents)",
+    sp = add("search", cmd_search, "search the knowledge base (guides, repo docs, task docs, notes and project context)",
              ("query", {"nargs": "+"}))
     sp.add_argument("--limit", type=int, default=5, help="results (1-20)")
+    sp.add_argument("--kind", default="", help="comma-separated filter: guide,repo_doc,task_doc,note,project_context")
+    sp.add_argument("--project-only", action="store_true", help="exclude global guides and search only this project")
     add("kb", cmd_kb, "how to search the knowledge base and what to search for in each situation")
     add("guide", cmd_guide, "read a whole guide of the knowledge base", ("id", {"type": int}))
+    add("repo-doc", cmd_repo_doc, "read a full indexed repository Markdown doc or __module_map__.md",
+        ("repo", {}), ("path", {}))
     add("board", cmd_board, "task board and ready subtasks")
     add("next", cmd_next, "details of the next ready subtask")
     add("show", cmd_show, "details of a subtask (with notes)", tid)

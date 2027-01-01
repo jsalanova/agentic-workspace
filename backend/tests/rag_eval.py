@@ -43,6 +43,16 @@ Q = [
 ("after a crash I cannot tell what the service was doing", "Observability", "en"),
 ("my pull request has 40 files and nobody reviews it", "Git", "en"),
 ("I do not know what to look for when approving someone else's change", "Code Review", "en"),
+("a stale async fetch in React overwrites the newer tab state", "Frontend: React", "en"),
+("the page overflows horizontally on a 390px phone screen because of flex children", "Frontend: CSS", "en"),
+("keyboard Tab focus escapes behind an open modal dialog", "Frontend: Web Accessibility", "en"),
+("my Android composable loses state and leaks coroutines on screen rotation", "Mobile: Android", "en"),
+("docker build reinstalls pip and npm packages on every tiny code edit", "DevOps: Docker", "en"),
+("bash script keeps executing after a failed command inside a pipe", "DevOps: Linux Shell", "en"),
+("semantic search returns five chunks from the same guide and hides the right doc", "AI Engineering: RAG", "en"),
+("how to stop a read-only coding agent from editing files via prompt injection", "AI Engineering: Prompt", "en"),
+("should I stream live job logs with SSE or WebSockets", "Architecture: Real-Time", "en"),
+("after saving to the database users still see old cached values", "Architecture: Caching", "en"),
 # Spanish
 ("guardamos las credenciales dentro del repositorio", "Security: Secrets", "es"),
 ("construimos la consulta SQL concatenando texto", "Security: Input Validation", "es"),
@@ -68,6 +78,11 @@ Q = [
 ("qué debo revisar en un pull request", "Code Review", "es"),
 ("las contraseñas aparecen en los logs", "Security: Logging", "es"),
 ("cómo pagino un endpoint que devuelve miles de filas", "API Design: Idempotency", "es"),
+("el foco del teclado se escapa fuera del modal al pulsar Tab", "Frontend: Web Accessibility", "es"),
+("el contenedor docker tarda mucho porque reinstala dependencias en cada cambio", "DevOps: Docker", "es"),
+("como combinar busqueda vectorial densa con BM25 y evitar duplicados", "AI Engineering: RAG", "es"),
+("elegir entre SSE y WebSockets para actualizar el estado en tiempo real", "Architecture: Real-Time", "es"),
+("evitar datos obsoletos en cache tras actualizar la base de datos", "Architecture: Caching", "es"),
 ]
 
 

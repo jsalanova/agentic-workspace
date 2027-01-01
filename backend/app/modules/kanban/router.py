@@ -105,6 +105,7 @@ def write_project_context(project_id: int, body: schemas.ContextBody, db: Sessio
     p = _call(service.get_project, db, project_id)
     p.context_md = body.content
     db.commit()
+    knowledge.on_project_context_written(p)
     _emit("context.updated", p.id)
     return {"content": p.context_md}
 
@@ -348,6 +349,7 @@ def list_journal(task_id: int, db: Session = Depends(get_db)):
 def add_journal(task_id: int, body: schemas.TaskNoteIn, db: Session = Depends(get_db)):
     task = _call(service.get_task, db, task_id)
     note = _call(service.add_task_note, db, task, body)
+    knowledge.on_task_note_written(db, note)
     _emit("task.journal_changed", task.project_id, id=task_id)
     return note
 
@@ -357,6 +359,7 @@ def add_journal(task_id: int, body: schemas.TaskNoteIn, db: Session = Depends(ge
 def update_journal(task_id: int, note_id: int, body: schemas.TaskNoteUpdate, db: Session = Depends(get_db)):
     task = _call(service.get_task, db, task_id)
     note = _call(service.update_task_note, db, _call(service.get_task_note, db, task_id, note_id), body)
+    knowledge.on_task_note_written(db, note)
     _emit("task.journal_changed", task.project_id, id=task_id)
     return note
 
@@ -365,6 +368,7 @@ def update_journal(task_id: int, note_id: int, body: schemas.TaskNoteUpdate, db:
 def delete_journal(task_id: int, note_id: int, db: Session = Depends(get_db)):
     task = _call(service.get_task, db, task_id)
     _call(service.delete_task_note, db, _call(service.get_task_note, db, task_id, note_id))
+    knowledge.on_task_note_deleted(note_id)
     _emit("task.journal_changed", task.project_id, id=task_id)
 
 

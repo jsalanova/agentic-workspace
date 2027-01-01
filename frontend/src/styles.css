@@ -1223,8 +1223,8 @@ textarea.input.sk-desc-input { height: 76px; min-height: 76px; max-height: 136px
 [data-theme="dawn"] .kb-search-label { color: var(--pine); }
 .kb-search-bar { display: flex; gap: 8px; flex-wrap: wrap; }
 .kb-search-input { flex: 1 1 280px; min-width: 0; }
-.kb-search-controls { display: flex; gap: 8px; flex: none; }
-.kb-search-scope { width: auto; min-width: 140px; }
+.kb-search-controls { display: flex; gap: 8px; flex: 0 1 auto; max-width: 100%; flex-wrap: wrap; }
+.kb-search-scope { flex: 1 1 130px; width: auto; min-width: 0; }
 .kb-hits { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--hl-low); max-height: 400px; overflow-y: auto; padding-right: 4px; }
 .kb-hit { background: var(--base); border: 1px solid var(--hl-low); border-radius: 9px; padding: 10px 12px; transition: border-color .15s, background .15s; }
 .kb-hit.clickable { cursor: pointer; }
@@ -1763,3 +1763,17 @@ select.input, input[type="date"].input, input[type="datetime-local"].input { col
 .shortcuts-keys { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .shortcuts-guide { margin: 10px 0 0; font-size: 12.5px; line-height: 1.5; }
 .shortcuts-guide p { margin: 6px 0 0; }
+
+/* Knowledge view enhancements */
+.kb-search-filters { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.kb-kind-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.kb-proj-only-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--subtle); cursor: pointer; }
+.kb-proj-only-toggle input { accent-color: var(--iris); }
+.kb-repo-status-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--hl-low); }
+.kb-repo-status-item { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--hl-med); background: var(--base); }
+.kb-hit-btn { width: 100%; text-align: left; font: inherit; color: inherit; }
+.kb-hit-btn:disabled { cursor: default; opacity: 1; }
+.guide-row { padding: 0 6px 0 0; }
+.guide-row-open { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; background: none; border: 0; padding: 9px 12px; text-align: left; color: inherit; font: inherit; cursor: pointer; border-radius: 8px; }
+.guide-row-open .guide-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.guide-row-open .guide-size { margin-left: auto; flex: none; }
