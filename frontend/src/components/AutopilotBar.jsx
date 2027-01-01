@@ -357,6 +357,7 @@ export function AutopilotStrip({ task, state, bridgeNotice = "", onClearBridgeNo
 
   const isRunning = run.status === "running";
   const isWaiting = run.status === "waiting_human";
+  const isSpawnFailed = isWaiting && run.escalation_reason === "spawn_failed";
   const isPaused = run.status === "paused";
   const isCompleted = run.status === "completed";
   const eff = state?.effective_profiles || {};
@@ -514,34 +515,45 @@ export function AutopilotStrip({ task, state, bridgeNotice = "", onClearBridgeNo
       {isWaiting && (
         <div className="ap-escalation">
           <div className="ap-esc-head">
-            <strong>⚠ Needs human decision</strong>
+            <strong>{isSpawnFailed ? "⚠ Could not launch agent session" : "⚠ Needs human decision"}</strong>
             {run.escalation_reason && <span className="badge warn">{run.escalation_reason.replace("_", " ")}</span>}
           </div>
           <p className="ap-esc-question">{run.escalation_question || "Autopilot paused for your decision."}</p>
-          {run.escalation_context && run.escalation_context !== run.escalation_question && (
+          {!isSpawnFailed && run.escalation_context && run.escalation_context !== run.escalation_question && (
             <p className="muted" style={{ margin: "2px 0 8px", fontSize: 12.5 }}>{run.escalation_context}</p>
           )}
-          <div className="ap-esc-controls">
-            <input
-              className="input"
-              placeholder="Write your decision or instructions for the Executor (optional if approving)…"
-              value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
-            />
-            <button type="button" className="btn small primary" disabled={busy || !answer.trim()}
-              title={!answer.trim() ? "Write instructions above before resuming the Executor" : undefined}
-              onClick={() => sendAnswer("resume_executor")}>
-              Send &amp; resume Executor
-            </button>
-            {run.current_subtask_id && (
-              <button type="button" className="btn small good" disabled={busy} onClick={() => sendAnswer("approve_slice")}>
-                ✓ Approve #{run.current_subtask_id} &amp; continue
+          {isSpawnFailed ? (
+            <div className="ap-esc-controls">
+              <button type="button" className="btn small primary" disabled={busy} onClick={() => sendAnswer("retry_launch")}>
+                ↻ Retry launch
               </button>
-            )}
-            <button type="button" className="btn small" onClick={() => onOpenReview?.(run.current_subtask_id)}>
-              Inspect Review
-            </button>
-          </div>
+              <span className="muted" style={{ fontSize: 12 }}>
+                Fix the error above, then retry — or stop Autopilot.
+              </span>
+            </div>
+          ) : (
+            <div className="ap-esc-controls">
+              <input
+                className="input"
+                placeholder="Write your decision or instructions for the Executor (optional if approving)…"
+                value={answer}
+                onChange={(e) => setAnswer(e.target.value)}
+              />
+              <button type="button" className="btn small primary" disabled={busy || !answer.trim()}
+                title={!answer.trim() ? "Write instructions above before resuming the Executor" : undefined}
+                onClick={() => sendAnswer("resume_executor")}>
+                Send &amp; resume Executor
+              </button>
+              {run.current_subtask_id && (
+                <button type="button" className="btn small good" disabled={busy} onClick={() => sendAnswer("approve_slice")}>
+                  ✓ Approve #{run.current_subtask_id} &amp; continue
+                </button>
+              )}
+              <button type="button" className="btn small" onClick={() => onOpenReview?.(run.current_subtask_id)}>
+                Inspect Review
+              </button>
+            </div>
+          )}
         </div>
       )}
 

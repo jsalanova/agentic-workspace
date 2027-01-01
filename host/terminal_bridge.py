@@ -1299,6 +1299,7 @@ async def _drive_autopilot(task_id: int, default_cli: str = "") -> None:
                             "phase": "human",
                             "escalation_reason": "spawn_failed",
                             "escalation_question": f"Could not launch {phase} session: {err_msg}",
+                            "escalation_context": phase,
                             "last_error": err_msg,
                         })
                         await asyncio.to_thread(notify_host, f"Autopilot paused (Task #{task_id})", err_msg[:160])

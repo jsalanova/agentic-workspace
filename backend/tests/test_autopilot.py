@@ -193,3 +193,53 @@ def test_autopilot_manual_slice_toggle_escalation_and_max_rounds(client):
     assert client.post(f"/api/tasks/{t}/autopilot/pause").json()["run"]["status"] == "paused"
     assert client.post(f"/api/tasks/{t}/autopilot/resume").json()["run"]["status"] == "running"
     assert client.post(f"/api/tasks/{t}/autopilot/stop").json()["run"]["status"] == "stopped"
+
+
+def test_autopilot_retry_launch_preserves_round_and_phase(client):
+    p = mk_project(client, "RetryProj")
+    t = mk_task(client, p, "Launch recovery")
+    mk_subtask(client, t, title="Slice 1")
+
+    st = client.post(f"/api/tasks/{t}/autopilot/start", json={"auto_approve_slices": False, "max_rounds": 2})
+    assert st.status_code == 200
+    assert st.json()["run"]["round"] == 1
+
+    # Simulate executor spawn failure -> waiting_human with spawn_failed
+    fail_ex = client.post(f"/api/tasks/{t}/autopilot/step", json={
+        "status": "waiting_human",
+        "phase": "human",
+        "escalation_reason": "spawn_failed",
+        "escalation_question": "Could not launch executor session: Checkpoint failed",
+        "escalation_context": "executor",
+        "last_error": "Checkpoint failed",
+    })
+    assert fail_ex.status_code == 200
+    assert fail_ex.json()["run"]["status"] == "waiting_human"
+
+    # Retrying launch keeps round=1, restores executor phase, and clears escalation fields
+    retried = client.post(f"/api/tasks/{t}/autopilot/answer", json={"action": "retry_launch"})
+    assert retried.status_code == 200, retried.text
+    r = retried.json()["run"]
+    assert r["status"] == "running"
+    assert r["current_phase"] == "executor"
+    assert r["round"] == 1
+    assert r["escalation_reason"] is None
+    assert r["last_error"] is None
+    assert retried.json()["handoffs"][-1]["verdict"] == "retried"
+
+    # Simulate reviewer spawn failure -> retry_launch restores reviewer phase without bumping round
+    fail_rv = client.post(f"/api/tasks/{t}/autopilot/step", json={
+        "status": "waiting_human",
+        "phase": "human",
+        "escalation_reason": "spawn_failed",
+        "escalation_question": "Could not launch reviewer session: CLI missing",
+        "escalation_context": "reviewer",
+        "last_error": "CLI missing",
+    })
+    assert fail_rv.status_code == 200
+    retried_rv = client.post(f"/api/tasks/{t}/autopilot/answer", json={"action": "retry_launch"})
+    assert retried_rv.status_code == 200
+    rr = retried_rv.json()["run"]
+    assert rr["status"] == "running"
+    assert rr["current_phase"] == "reviewer"
+    assert rr["round"] == 1

@@ -296,7 +296,7 @@ class AutopilotVerdictIn(BaseModel):
 
 
 class AutopilotAnswerIn(BaseModel):
-    action: Literal["resume_executor", "approve_slice", "stop"] = "resume_executor"
+    action: Literal["resume_executor", "approve_slice", "retry_launch", "stop"] = "resume_executor"
     answer: str = Field("", max_length=4000)
 
 

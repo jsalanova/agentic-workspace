@@ -445,6 +445,28 @@ def answer_escalation(db: Session, task: Task, data: schemas.AutopilotAnswerIn) 
         db.commit()
         return get_state(db, task)
 
+    if data.action == "retry_launch":
+        if run.escalation_context in ("executor", "reviewer"):
+            target_phase = run.escalation_context
+        elif run.escalation_question and "reviewer" in run.escalation_question.lower():
+            target_phase = "reviewer"
+        else:
+            target_phase = "executor"
+        run.current_phase = target_phase
+        run.status = "running"
+        run.active_session_key = None
+        run.escalation_reason = None
+        run.escalation_question = None
+        run.escalation_context = None
+        run.last_error = None
+        _add_handoff(
+            db, run, "human", target_phase, "retried",
+            answer_text or "Retried launching {} session.".format(target_phase),
+            subtask_id=sub.id if sub else None,
+        )
+        db.commit()
+        return get_state(db, task)
+
     # action == "resume_executor"
     if sub:
         if answer_text:

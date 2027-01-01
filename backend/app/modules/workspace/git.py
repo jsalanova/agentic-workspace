@@ -193,6 +193,16 @@ def checkout(repo: str, name: str, create: bool = False) -> None:
         _git(repo, "checkout", "-b", name)
     else:
         _git(repo, "checkout", name)
+    try:
+        gdir = _git(repo, "rev-parse", "--git-dir").output.strip()
+        if not os.path.isabs(gdir):
+            gdir = os.path.normpath(os.path.join(repo, gdir))
+        for sub in ("HEAD", "refs", "logs", "index"):
+            p = os.path.join(gdir, sub)
+            if os.path.exists(p):
+                match_owner(p, repo)
+    except GitError:
+        pass
 
 
 def _relativize_worktree_gitfile(wt_root: str) -> None:
