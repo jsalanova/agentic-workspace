@@ -335,15 +335,15 @@ def prepare_pipeline(task_id: int, db: Session = Depends(get_db)):
         cp_id = None
     except kanban.Conflict as e:
         raise HTTPException(409, str(e))
-    routing = service.get_routing(db)
+    profiles = autopilot.resolve_effective_profiles(db, task)
     bus.publish("workspace.updated", task.project_id, {"task_id": task.id})
     return schemas.PipelinePrepareOut(
         subtask_id=subtask.id,
         subtask_title=subtask.title,
         checkpoint_id=cp_id,
         branches=branches,
-        executor_cli=routing.modes.get("executor"),
-        reviewer_cli=routing.modes.get("reviewer"),
+        executor_cli=profiles["executor"].cli,
+        reviewer_cli=profiles["reviewer"].cli,
     )
 
 

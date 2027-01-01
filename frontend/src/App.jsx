@@ -215,8 +215,9 @@ export default function App() {
   const [dockHeight, setDockHeight] = useState(() => Math.max(320, Number(localStorage.getItem("dockHeight")) || 520));
   // `focus` is the name of a task document the session starts from (planner only); it always opens a new session.
   const openTerminal = (task, mode = "executor", forceNew = false, focus = "", cliOverride = "") => {
+    const taskCli = task?.agent_overrides?.[mode]?.cli || "";
     const routedCli = routing?.modes?.[mode] || "";
-    const chosenCli = cliOverride || routedCli || localStorage.getItem("cli") || "copilot";
+    const chosenCli = cliOverride || taskCli || routedCli || localStorage.getItem("cli") || "copilot";
     const existing = terms.find((t) => t.taskId === task.id && t.mode === mode && (!cliOverride || (t.cli || chosenCli) === chosenCli));
     setDockOpen(true);
     if (existing && !forceNew && !focus) return setActiveTerm(existing.id);
