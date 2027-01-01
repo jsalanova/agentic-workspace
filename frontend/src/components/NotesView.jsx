@@ -3,6 +3,7 @@ import { api } from "../api.js";
 import AutoTextarea from "./AutoTextarea.jsx";
 import Markdown from "./Markdown.jsx";
 import { dialog } from "./Dialog.jsx";
+import { fmtShortDateTime } from "../time.js";
 
 const KINDS = [
   { key: "note", label: "Note", color: "var(--iris)" },
@@ -139,7 +140,7 @@ export default function NotesView({ taskId, version, onError }) {
                     {meta.label}
                   </span>
                   <span className="muted" style={{ fontSize: 12 }}>
-                    {n.author} · {new Date(n.created_at + "Z").toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })}
+                    {n.author} · {fmtShortDateTime(n.created_at)}
                   </span>
                 </div>
                 <div className="row" style={{ gap: 6 }}>

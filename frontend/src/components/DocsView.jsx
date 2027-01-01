@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import Markdown from "./Markdown.jsx";
 import MarkdownEditor from "./MarkdownEditor.jsx";
 import { dialog } from "./Dialog.jsx";
+import useFocusTrap from "../useFocusTrap.js";
 
 const DOC_ORDER = ["proposal", "spec", "design"];
 
@@ -88,17 +89,13 @@ export default function DocsView({ task, initialDoc, projectId, version, onOpenT
   };
 
   const [newTask, setNewTask] = useState(null); // { title, busy, error }
+  const modalRef = useRef(null);
+  const closeNewTask = useCallback(() => { if (!newTask?.busy) setNewTask(null); }, [newTask?.busy]);
+  useFocusTrap(modalRef, Boolean(newTask), closeNewTask);
   const startTask = () => {
     const heading = (current.content.match(/^#\s+(.+)$/m) || [])[1];
     setNewTask({ title: (heading || current.name).trim().slice(0, 300), busy: false, error: "" });
   };
-
-  useEffect(() => {
-    if (!newTask) return;
-    const onKey = (e) => { if (e.key === "Escape" && !newTask.busy) setNewTask(null); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [newTask]);
 
   const createTask = async (e) => {
     e.preventDefault();
@@ -248,8 +245,8 @@ export default function DocsView({ task, initialDoc, projectId, version, onOpenT
       </section>
 
       {newTask && (
-        <div className="modal-bg" onClick={() => !newTask.busy && setNewTask(null)}>
-          <form className="modal" role="dialog" aria-modal="true" aria-labelledby="new-task-doc-title" onClick={(e) => e.stopPropagation()} onSubmit={createTask}>
+        <div className="modal-bg" onClick={closeNewTask}>
+          <form ref={modalRef} className="modal" role="dialog" aria-modal="true" aria-labelledby="new-task-doc-title" tabIndex={-1} onClick={(e) => e.stopPropagation()} onSubmit={createTask}>
             <h2 id="new-task-doc-title">Create task from &ldquo;{current.name}&rdquo;</h2>
             <p className="muted">Created in this project with the same repositories, copying this document as the starting point.</p>
             {newTask.error && <div className="error modal-error" role="alert">{newTask.error}</div>}

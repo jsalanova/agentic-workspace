@@ -21,6 +21,7 @@ import MarkdownEditor from "./MarkdownEditor.jsx";
 import Markdown from "./Markdown.jsx";
 import SubtaskBar from "./SubtaskBar.jsx";
 import { dialog } from "./Dialog.jsx";
+import useFocusTrap from "../useFocusTrap.js";
 
 const COLUMNS = [
   ["TODO", "To do"], ["IN_PROGRESS", "In progress"], ["BLOCKED", "Blocked"],
@@ -207,7 +208,51 @@ function AgentContext({ taskId, version, onError }) {
   );
 }
 
-export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId, showGit, project, repos, version, pipeline, onSetPipeline, onBack, onDeleted, onOpenTask, onOpenTerminal, onReopenTerminal, onAttachSession, onError }) {
+function ShortcutsModal({ onClose }) {
+  const ref = useRef(null);
+  useFocusTrap(ref, true, onClose);
+  const rows = [
+    [["Ctrl/⌘", "K"], "Open Command Palette (search + active task actions)"],
+    [["Ctrl", "`"], "Toggle the Terminal Dock open or minimized"],
+    [["/"], "Focus the subtask board filter"],
+    [["n"], "Focus the “New subtask” input on the Subtasks tab"],
+    [["1", "–", "5"], "Switch tabs (Subtasks, Code & Review, Docs, Activity, Settings)"],
+    [["?"], "Open this shortcuts & workflow guide"],
+  ];
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div ref={ref} className="modal shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+        <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
+          <h2 id="shortcuts-title" style={{ margin: 0 }}>Task Workspace shortcuts &amp; guide</h2>
+          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>×</button>
+        </div>
+        <div className="shortcuts-grid">
+          {rows.map(([keys, desc]) => (
+            <div key={desc} className="shortcuts-row">
+              <span className="shortcuts-keys">
+                {keys.map((k, i) => k === "–" ? <span key={i} className="muted">–</span> : <kbd key={i} className="kbd">{k}</kbd>)}
+              </span>
+              <span>{desc}</span>
+            </div>
+          ))}
+        </div>
+        <div className="panel shortcuts-guide">
+          <strong>Launch modes at a glance</strong>
+          <p className="muted">
+            <b>▸ Terminal</b> opens a manual persistent tmux session (Executor, Planner, Reviewer, or Researcher).{" "}
+            <b>▶ Run → Run next</b> runs one subtask step-by-step and pauses for your review.{" "}
+            <b>▶ Run → Autopilot</b> loops Executor → Verify → Reviewer across subtasks, pausing for your approval after each subtask by default.
+          </p>
+        </div>
+        <div className="row" style={{ justifyContent: "flex-end", marginTop: 10 }}>
+          <button type="button" className="btn small primary" onClick={onClose}>Done</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId, showGit, project, repos, version, pipeline, activeAgentCount = 0, onPageTitle, onRegisterTaskCommands, onSetPipeline, onBack, onDeleted, onOpenTask, onOpenTerminal, onReopenTerminal, onAttachSession, onError }) {
   const [task, setTask] = useState(null);
   const [board, setBoard] = useState(null);
   const [tab, setTab] = useState(reviewId != null || showGit ? "code" : initialDoc ? "docs" : "subtasks");
@@ -220,6 +265,7 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
   const [statusBusy, setStatusBusy] = useState(false);
   const [showLearnings, setShowLearnings] = useState(false);
   const [showAgentConfig, setShowAgentConfig] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const [autopilotState, setAutopilotState] = useState(null);
   const [bridgeNotice, setBridgeNotice] = useState("");
   const dirtyRef = useRef(false);
@@ -275,6 +321,55 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
       .catch((e) => onError(e?.message || String(e)));
     loadAutopilot();
   }, [taskId, version]);
+
+  useEffect(() => {
+    if (!task) return;
+    onPageTitle?.(`${task.title} · Agentic Workspace`);
+    return () => onPageTitle?.("Agentic Workspace");
+  }, [task?.title, onPageTitle]);
+
+  useEffect(() => {
+    if (!task || !onRegisterTaskCommands) return;
+    const cmds = [
+      { title: `Task: Open Executor terminal`, context: `#${task.id} ${task.title}`, kind: "Task", run: () => onOpenTerminal(task, "executor", false, "") },
+      { title: `Task: Open Reviewer terminal`, context: `#${task.id} ${task.title}`, kind: "Task", run: () => onOpenTerminal(task, "reviewer", false, "") },
+      { title: `Task: Open Planner terminal`, context: `#${task.id} ${task.title}`, kind: "Task", run: () => onOpenTerminal(task, "planner", false, "") },
+      { title: `Task: Code & Review`, context: `#${task.id} ${task.title}`, kind: "Task", run: () => switchTab("code", setCodeSub, "review") },
+      { title: `Task: Git & Verification`, context: `#${task.id} ${task.title}`, kind: "Task", run: () => switchTab("code", setCodeSub, "git") },
+      { title: `Task: Checkpoints`, context: `#${task.id} ${task.title}`, kind: "Task", run: () => switchTab("code", setCodeSub, "checkpoints") },
+      { title: `Task: Configure agent profiles`, context: `#${task.id} ${task.title}`, kind: "Task", run: () => setShowAgentConfig(true) },
+      { title: `Task: Extract learnings`, context: `#${task.id} ${task.title}`, kind: "Task", run: () => setShowLearnings(true) },
+      ...(task.status !== "DONE" ? [{ title: `Task: Mark task Done`, context: `#${task.id} ${task.title}`, kind: "Task", run: () => setTaskStatus("DONE") }] : []),
+    ];
+    onRegisterTaskCommands(cmds);
+    return () => onRegisterTaskCommands([]);
+  }, [task?.id, task?.title, task?.status, onRegisterTaskCommands]);
+
+  // Operate-mode keyboard shortcuts (strictly ignored inside inputs, xterm, or open modals/dialogs).
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      const t = e.target;
+      if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.closest?.(".xterm"))) return;
+      if (document.querySelector(".modal-bg, .overlay, dialog[open]")) return;
+      if (e.key === "?") {
+        e.preventDefault();
+        setShowShortcuts(true);
+      } else if (e.key === "/") {
+        const el = document.querySelector("[data-board-filter]");
+        if (el) { e.preventDefault(); el.focus(); }
+      } else if (e.key === "n" || e.key === "N") {
+        const el = document.querySelector("[data-board-add]");
+        if (el) { e.preventDefault(); el.focus(); }
+      } else if (["1", "2", "3", "4", "5"].includes(e.key)) {
+        const order = ["subtasks", "code", "docs", "activity", "settings"];
+        e.preventDefault();
+        switchTab(order[Number(e.key) - 1]);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [tab]);
 
   const activeAutopilotRun = autopilotState?.run && ["running", "paused", "waiting_human"].includes(autopilotState.run.status);
 
@@ -416,6 +511,7 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
               title="Configure per-task CLI, account, and model overrides for Executor, Reviewer, and Planner">
               ⚙ Agents{task.agent_overrides && Object.keys(task.agent_overrides).length > 0 ? " •" : ""}
             </button>
+            <button type="button" className="icon-btn hide-sm" title="Keyboard shortcuts & workflow guide (?)" aria-label="Shortcuts and help" onClick={() => setShowShortcuts(true)}>?</button>
             <div className="menu-wrap" onClick={(e) => e.stopPropagation()}>
               <button type="button" className="icon-btn" title="More task actions" aria-label="Task actions" aria-expanded={menu} onClick={() => setMenu(!menu)}>⋯</button>
               {menu && (
@@ -569,7 +665,7 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
             />
           )}
           {codeSub === "git" && <GitView task={task} version={version} onError={onError} />}
-          {codeSub === "checkpoints" && <Checkpoints key={task.id} taskId={task.id} version={version} onError={onError} />}
+          {codeSub === "checkpoints" && <Checkpoints key={task.id} taskId={task.id} activeAgentCount={activeAgentCount} version={version} onError={onError} />}
         </>
       )}
 
@@ -646,6 +742,7 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
       <AnimatePresence>
         {showLearnings && <LearningsModal task={task} onClose={() => setShowLearnings(false)} onError={onError} />}
       </AnimatePresence>
+      {showShortcuts && <ShortcutsModal onClose={() => setShowShortcuts(false)} />}
       {showAgentConfig && (
         <TaskAgentConfigModal
           task={task}

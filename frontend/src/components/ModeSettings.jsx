@@ -208,7 +208,7 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
         <section className="panel routing-card">
           <div className="routing-head">
             <div>
-              <h4 style={{ margin: 0 }}>Role routing &amp; budget guard</h4>
+              <h2 className="section-h2">Role routing &amp; budget guard</h2>
               <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>
                 Pin specific CLIs &amp; Copilot accounts to roles (e.g. cross-provider review) or leave on <b>Follow active CLI</b>.
               </p>
@@ -388,7 +388,7 @@ export default function ModeSettings({ version, activeCli, installedClis, onSele
       <section className="panel task-profiles-card">
         <div className="routing-head">
           <div>
-            <h4 style={{ margin: 0 }}>Task agent profiles</h4>
+            <h2 className="section-h2">Task agent profiles</h2>
             <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>
               Per-task CLI, account, and model overrides (tasks without one inherit the global defaults above).
             </p>

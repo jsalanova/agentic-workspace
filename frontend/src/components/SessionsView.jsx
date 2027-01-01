@@ -3,6 +3,7 @@ import { api } from "../api.js";
 import { BRIDGE_HTTP } from "./TerminalView.jsx";
 import { modeOf } from "../modes.js";
 import { dialog } from "./Dialog.jsx";
+import { fmtShortDateTime } from "../time.js";
 
 // Agent terminals opened for this task. Ended ones can be reopened: the CLI resumes its own conversation.
 export default function SessionsView({ taskId, version, onReopen, onStartTerminal, onError }) {
@@ -31,7 +32,7 @@ export default function SessionsView({ taskId, version, onReopen, onStartTermina
     <div className="page wide">
       <div className="task-tab-head">
         <div>
-          <h3>Agent sessions</h3>
+          <h2>Agent sessions</h2>
           <p className="muted">Reopen a finished session and the CLI resumes the same conversation in the same mode.</p>
         </div>
         <button type="button" className="btn small" onClick={load}>↻ Refresh</button>
@@ -75,7 +76,7 @@ export default function SessionsView({ taskId, version, onReopen, onStartTermina
                 <div className="session-title">{r.title}</div>
                 <div className="muted session-meta">
                   {[r.model, r.usage_aic ? `${r.usage_aic.toFixed(2)} AIC` : "", r.account].filter(Boolean).join(" · ")}
-                  <div>Last opened {new Date(r.last_opened_at + "Z").toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })}</div>
+                  <div>Last opened {fmtShortDateTime(r.last_opened_at)}</div>
                 </div>
                 <div className="session-card-foot">
                   <button type="button" className="btn small primary" onClick={() => onReopen(r, alive)}>

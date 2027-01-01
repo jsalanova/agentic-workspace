@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { api } from "../api.js";
+import useFocusTrap from "../useFocusTrap.js";
 
 const SOURCE_LABELS = {
   verify_failure: { label: "Verify failure", cls: "fail" },
@@ -18,6 +19,8 @@ export default function LearningsModal({ task, onClose, onError }) {
   const [busyId, setBusyId] = useState("");
   const [localError, setLocalError] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
+  const modalRef = useRef(null);
+  useFocusTrap(modalRef, true, onClose);
 
   const loadLearnings = () => {
     setLoadFailed(false);
@@ -44,12 +47,6 @@ export default function LearningsModal({ task, onClose, onError }) {
   useEffect(() => {
     loadLearnings();
   }, [task.id]);
-
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape") onClose?.(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const edit = (id, patch) => setDrafts((d) => ({ ...d, [id]: { ...d[id], ...patch } }));
 
@@ -79,7 +76,7 @@ export default function LearningsModal({ task, onClose, onError }) {
   return (
     <motion.div className="modal-bg" onClick={onClose}
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      <motion.div className="modal learn-modal" role="dialog" aria-modal="true" aria-labelledby="learn-modal-title" onClick={(e) => e.stopPropagation()}
+      <motion.div ref={modalRef} className="modal learn-modal" role="dialog" aria-modal="true" aria-labelledby="learn-modal-title" tabIndex={-1} onClick={(e) => e.stopPropagation()}
         initial={{ opacity: 0, y: 20, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 20, scale: 0.97 }} transition={{ type: "spring", stiffness: 380, damping: 30 }}>
         <div className="learn-head">

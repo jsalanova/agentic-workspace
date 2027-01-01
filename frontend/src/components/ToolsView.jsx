@@ -174,9 +174,9 @@ export default function ToolsView({ version, onError }) {
             </div>
           </div>
         </div>
-        <div className="tabs">
+        <div className="tabs" role="tablist" aria-label="Tools sections">
           {[["usage", "Usage & Quotas"], ["modes", "Agent modes"], ["backup", "Backup & Updates"]].map(([id, label]) => (
-            <button key={id} className={`tab ${tab === id ? "active" : ""}`} onClick={() => pick(id)}>{label}</button>
+            <button key={id} type="button" role="tab" aria-selected={tab === id} className={`tab ${tab === id ? "active" : ""}`} onClick={() => pick(id)}>{label}</button>
           ))}
         </div>
       </div>
@@ -189,7 +189,7 @@ export default function ToolsView({ version, onError }) {
           <div className="backup-grid">
             <section className="panel backup-card">
               <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-                <h4 style={{ margin: 0 }}>Export library</h4>
+                <h2 className="section-h2">Export library</h2>
                 <span className="badge">{counts ? `${counts.skills} skills · ${counts.guides} guides · ${counts.templates} templates` : "…"}</span>
               </div>
               <p className="muted">
@@ -207,7 +207,7 @@ export default function ToolsView({ version, onError }) {
 
             <section className="panel backup-card">
               <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-                <h4 style={{ margin: 0 }}>Import archive</h4>
+                <h2 className="section-h2">Import archive</h2>
                 <span className="badge">{mode === "overwrite" ? "replaces matches" : "safe merge"}</span>
               </div>
               <p className="muted">
@@ -247,7 +247,7 @@ export default function ToolsView({ version, onError }) {
             <section className="panel backup-card backup-card-wide">
               <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
                 <div>
-                  <h4 style={{ margin: 0 }}>Updates</h4>
+                  <h2 className="section-h2">Updates</h2>
                   <p className="muted" style={{ marginTop: 4 }}>
                     Check <code>main</code> for newer versions and install updates automatically with backup and database migration.
                   </p>

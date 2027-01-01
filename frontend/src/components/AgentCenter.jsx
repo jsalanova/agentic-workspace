@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { MODES, modeOf } from "../modes.js";
 import { dialog } from "./Dialog.jsx";
+import { parseUtc } from "../time.js";
 
 const labels = { BLOCKED: "Blocked", IN_REVIEW: "Ready for review", VERIFY: "Verification failed", DRAFT: "Draft pending" };
 const taskPath = (item) => `/project/${item.project_id}/task/${item.task_id}`;
@@ -37,7 +38,7 @@ function Launcher({ projects, onStart, onCancel, onError }) {
   return (
     <section className="panel ac-launcher">
       <div className="todo-new-head" style={{ marginBottom: 10 }}>
-        <h4>Launch agent session</h4>
+        <h2 className="section-h2">Launch agent session</h2>
         <button type="button" className="btn small" onClick={onCancel}>Cancel</button>
       </div>
       <div className="ac-launch-grid">
@@ -81,7 +82,7 @@ function Session({ agent, onTerminal, onStop, onOpen }) {
   const { rec, tab, state, connected, created } = agent;
   const mode = rec || tab ? modeOf(rec?.mode || tab?.mode) : null;
   const title = rec?.task_title || tab?.title || `Unregistered session · ${agent.key}`;
-  const opened = created ? new Date(created * 1000) : rec && new Date(`${rec.last_opened_at}Z`);
+  const opened = created ? new Date(created * 1000) : rec && parseUtc(rec.last_opened_at);
   const badgeClass = state === "Needs input" ? "warn"
     : state === "Done" ? "good"
     : connected || state === "Working" ? "badge-active" : "";
@@ -268,7 +269,7 @@ export default function AgentCenter({ center, notifications, inbox, projects, on
         {visibleAutopilots.length > 0 && (
           <section className="ac-section">
             <div className="todo-sec-head">
-              <h4>{inbox ? "⚡ Autopilot escalations" : "⚡ Active Autopilot runs"}</h4>
+              <h2>{inbox ? "⚡ Autopilot escalations" : "⚡ Active Autopilot runs"}</h2>
               <span className="kb-topic-n muted">{visibleAutopilots.length}</span>
             </div>
             <div className="ac-rows">
@@ -280,7 +281,7 @@ export default function AgentCenter({ center, notifications, inbox, projects, on
                         {r.status === "running" && <span className="live-dot on" />}
                         ⚡ {r.status.replace("_", " ")}
                       </span>
-                      <span className="badge">{r.done_slices}/{r.total_slices} slices</span>
+                      <span className="badge">{r.done_slices}/{r.total_slices} subtasks</span>
                       <span className="muted">Round {r.round}/{r.max_rounds}</span>
                     </div>
                     <strong className="ac-row-title">#{r.task_id} · {r.task_title}</strong>
@@ -302,7 +303,7 @@ export default function AgentCenter({ center, notifications, inbox, projects, on
         {groups.map(([title, rows]) => rows.length > 0 && (
           <section key={title} className="ac-section">
             <div className="todo-sec-head">
-              <h4>{title}</h4>
+              <h2>{title}</h2>
               <span className="kb-topic-n muted">{rows.length}</span>
             </div>
             <div className="ac-rows">
@@ -314,7 +315,7 @@ export default function AgentCenter({ center, notifications, inbox, projects, on
         {decisions.length > 0 && (
           <section className="ac-section">
             <div className="todo-sec-head">
-              <h4>Decisions &amp; checks</h4>
+              <h2>Decisions &amp; checks</h2>
               <span className="kb-topic-n muted">{decisions.length}</span>
             </div>
             <div className="ac-rows">
@@ -326,7 +327,7 @@ export default function AgentCenter({ center, notifications, inbox, projects, on
         {overview && !error && !sessions.length && !decisions.length && (
           <div className="panel task-empty">
             <div className="task-empty-icon" aria-hidden="true">{inbox ? "✓" : "▸"}</div>
-            <h3>{query ? "No matching items" : inbox ? "Inbox zero" : "No agent sessions yet"}</h3>
+            <h2>{query ? "No matching items" : inbox ? "Inbox zero" : "No agent sessions yet"}</h2>
             <p className="muted">
               {query
                 ? `Nothing matched "${filter}".`

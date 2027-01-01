@@ -344,7 +344,8 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
   return (
     <div className="terminal-wrap" style={{ display: visible ? "flex" : "none" }}>
       <div className="terminal-bar">
-        <select className="input" value={cli} disabled={status !== "idle"}
+        <select className="input" aria-label="Terminal CLI" value={cli} disabled={status !== "idle"}
+          title={status !== "idle" ? "Stop the running session to change CLI or model settings" : "CLI provider"}
           onChange={(e) => {
             const nextCli = e.target.value;
             setCli(nextCli);
@@ -361,16 +362,22 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
         </select>
         {cli !== "shell" && (
           <>
-            <input className="input model-in" list={`aw-models-${sessionKey}`} placeholder="model (default)" title="Model for this mode, e.g. a lighter one to save quota"
+            {cli === "copilot" && opts.account && (
+              <span className="badge mono" title="Active Copilot account for this session">@{opts.account}</span>
+            )}
+            <input className="input model-in" list={`aw-models-${sessionKey}`} placeholder="model (default)"
+              title={status !== "idle" ? "Stop the running session to change model" : "Model for this mode, e.g. a lighter one to save quota"}
               value={opts.model || ""} onChange={setOpt("model")} disabled={status !== "idle"} />
             {EFFORTS_BY_CLI[cli] && (
-              <select className="input" value={opts.effort || ""} onChange={setOpt("effort")} disabled={status !== "idle"} title="Reasoning effort">
+              <select className="input" aria-label="Reasoning effort" value={opts.effort || ""} onChange={setOpt("effort")} disabled={status !== "idle"}
+                title={status !== "idle" ? "Stop the running session to change effort" : "Reasoning effort"}>
                 <option value="">effort</option>
                 {EFFORTS_BY_CLI[cli].map((x) => <option key={x}>{x}</option>)}
               </select>
             )}
             {cli === "copilot" && (
-              <input className="input credits-in" type="number" min="0" step="1" placeholder="max AIC" title="Credit limit for this session"
+              <input className="input credits-in" type="number" min="0" step="1" placeholder="max AIC"
+                title={status !== "idle" ? "Stop the running session to change credit limit" : "Maximum AI credits (AIC) for this session"}
                 value={opts.credits || ""} onChange={setOpt("credits")} disabled={status !== "idle"} />
             )}
           </>

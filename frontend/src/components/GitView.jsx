@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { dialog } from "./Dialog.jsx";
 import { fmtBytes } from "./WorktreesModal.jsx";
+import { fmtTime } from "../time.js";
 
 const diffClass = (l) => (l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : "");
 const cleanCmd = (cmd) => (cmd || "").replace(/\/repos\/\.aw-worktrees\//g, ".aw-worktrees/");
@@ -72,7 +73,7 @@ export default function GitView({ task, version, onError }) {
     <div className="page wide">
       <div className="task-tab-head">
         <div>
-          <h3>Git &amp; Verification</h3>
+          <h2>Git &amp; Verification</h2>
           <p className="muted">Task branches, local commits, diffs and verification gates across attached repositories.</p>
         </div>
         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
@@ -255,7 +256,7 @@ export default function GitView({ task, version, onError }) {
                 <code>{cleanCmd(r.command)}</code>
                 {r.subtask_id && <span className="badge">#{r.subtask_id}</span>}
                 <span className="muted" style={{ marginLeft: "auto" }}>
-                  {new Date(r.created_at + "Z").toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })}
+                  {fmtTime(r.created_at)}
                 </span>
               </div>
               {open === r.id && r.output && <pre className="combined" style={{ marginTop: 8 }}>{r.output}</pre>}

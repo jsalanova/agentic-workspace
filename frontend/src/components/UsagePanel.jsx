@@ -3,13 +3,14 @@ import { api } from "../api.js";
 import { modeOf } from "../modes.js";
 import { BRIDGE_HTTP } from "./TerminalView.jsx";
 import { CLI_LABELS, budgetAlert, providerUsagePct } from "../budget.js";
+import { parseUtc } from "../time.js";
 
 const fmt = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
 const aic = (n) => (Math.round(n * 100) / 100).toLocaleString();
 
 function fmtTime(iso) {
   if (!iso) return "";
-  const d = new Date(iso.endsWith("Z") ? iso : iso + "Z");
+  const d = parseUtc(iso);
   if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
@@ -118,7 +119,7 @@ function AgyQuotaCard({ quota, isActiveCli, onSelectCli }) {
                   <div className="bar-track big">
                     <span className="bar-fill" style={{ width: `${usedPct}%`, background: color }} />
                   </div>
-                  <div className="muted" style={{ fontSize: 11 }}>
+                  <div className="muted" style={{ fontSize: 12 }}>
                     {reset || (usedPct === 0 ? "Full window available" : "\u00a0")}
                   </div>
                 </div>
@@ -303,7 +304,7 @@ export default function UsagePanel({ activeCli = "copilot", onSelectCli, onError
       )}
       <div className="section-toolbar">
         <div>
-          <h4 style={{ margin: 0 }}>Provider quotas</h4>
+          <h2 className="section-h2">Provider quotas</h2>
           <span className="muted" style={{ fontSize: 12 }}>
             Live quota snapshots across installed CLIs (active provider shown first).
           </span>

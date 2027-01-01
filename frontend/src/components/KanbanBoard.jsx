@@ -20,6 +20,7 @@ export default function KanbanBoard({
   emptyText,
 }) {
   const [over, setOver] = useState(null);
+  const [draggingItem, setDraggingItem] = useState(null);
   const [title, setTitle] = useState("");
   const [adding, setAdding] = useState(false);
   const [q, setQ] = useState("");
@@ -44,9 +45,12 @@ export default function KanbanBoard({
   const drop = (e, target) => {
     e.preventDefault();
     setOver(null);
+    setDraggingItem(null);
     const id = Number(e.dataTransfer.getData("text/plain"));
     const item = all.find((i) => i.id === id);
-    if (item && item.status !== target) onMove(item, target);
+    if (!item || item.status === target) return;
+    if (isMoveDisabled?.(item, target)) return;
+    onMove(item, target);
   };
 
   const submit = async (e) => {
@@ -70,7 +74,11 @@ export default function KanbanBoard({
       <div
         className={`card ${readyIds && readyIds.has(item.id) ? "ready" : ""}`}
         draggable={Boolean(onMove) && !isNarrow && view === "board"}
-        onDragStart={(e) => e.dataTransfer.setData("text/plain", String(item.id))}
+        onDragStart={(e) => {
+          e.dataTransfer.setData("text/plain", String(item.id));
+          setDraggingItem(item);
+        }}
+        onDragEnd={() => { setDraggingItem(null); setOver(null); }}
       >
         <button type="button" className="card-open" onClick={() => onOpen(item)}>
           {renderCard(item)}
@@ -127,6 +135,7 @@ export default function KanbanBoard({
         <div className="kb-filter-wrap board-filter-wrap">
           <input
             className="input board-filter-input"
+            data-board-filter="true"
             aria-label="Filter items by title, ID, or priority"
             placeholder="Filter by title, #id or priority…"
             value={q}
@@ -157,7 +166,7 @@ export default function KanbanBoard({
         <div className="board-mobile">
           {onAdd && (
             <form className="add-subtask" onSubmit={submit}>
-              <input className="input" placeholder={addPlaceholder} value={title} disabled={adding}
+              <input className="input" data-board-add="true" placeholder={addPlaceholder} value={title} disabled={adding}
                 onChange={(e) => setTitle(e.target.value)} />
               {title.trim() && (
                 <button type="submit" className="btn small primary add-subtask-btn" disabled={adding} title="Add">+</button>
@@ -223,7 +232,7 @@ export default function KanbanBoard({
         <div className="board-list">
           {onAdd && (
             <form className="add-subtask board-list-add" onSubmit={submit}>
-              <input className="input" placeholder={addPlaceholder} value={title} disabled={adding}
+              <input className="input" data-board-add="true" placeholder={addPlaceholder} value={title} disabled={adding}
                 onChange={(e) => setTitle(e.target.value)} />
               {title.trim() && (
                 <button type="submit" className="btn small primary add-subtask-btn" disabled={adding} title="Add">Add</button>
@@ -259,14 +268,19 @@ export default function KanbanBoard({
           {columns.map(([key, label], idx) => {
             const items = shown(key);
             const isEmpty = items.length === 0;
+            const dropBlocked = Boolean(draggingItem && draggingItem.status !== key && isMoveDisabled?.(draggingItem, key));
             return (
               <motion.div
                 key={key}
-                className={`column col-${key} ${isEmpty ? "is-empty" : ""} ${over === key ? "over" : ""}`}
+                className={`column col-${key} ${isEmpty ? "is-empty" : ""} ${over === key ? (dropBlocked ? "over-blocked" : "over") : ""} ${dropBlocked ? "drop-disabled" : ""}`}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: idx * 0.04, type: "spring", stiffness: 320, damping: 28 }}
-                onDragOver={(e) => { e.preventDefault(); setOver(key); }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (e.dataTransfer) e.dataTransfer.dropEffect = dropBlocked ? "none" : "move";
+                  setOver(key);
+                }}
                 onDragLeave={() => setOver(null)}
                 onDrop={(e) => drop(e, key)}
               >
@@ -280,9 +294,13 @@ export default function KanbanBoard({
                   </motion.span>
                 </h2>
 
+                {dropBlocked && over === key && (
+                  <div className="drop-blocked-hint" role="status">Submit for review first</div>
+                )}
+
                 {idx === 0 && onAdd && (
                   <form className="add-subtask" onSubmit={submit}>
-                    <input className="input" placeholder={addPlaceholder} value={title} disabled={adding}
+                    <input className="input" data-board-add="true" placeholder={addPlaceholder} value={title} disabled={adding}
                       onChange={(e) => setTitle(e.target.value)} />
                     {title.trim() && (
                       <button type="submit" className="btn small primary add-subtask-btn" disabled={adding} title="Add">+</button>

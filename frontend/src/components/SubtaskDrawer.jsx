@@ -7,6 +7,7 @@ import Markdown from "./Markdown.jsx";
 import SkillSelect from "./SkillSelect.jsx";
 import TaskDocs from "./TaskDocs.jsx";
 import { dialog } from "./Dialog.jsx";
+import { fmtShortDateTime, parseUtc } from "../time.js";
 
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 const STATUS = { TODO: "To do", IN_PROGRESS: "In progress", BLOCKED: "Blocked", IN_REVIEW: "In review", DONE: "Done" };
@@ -23,7 +24,7 @@ function Activity({ notes }) {
         <li key={n.id} className={n.author}>
           <div className="row">
             <strong>{n.author}</strong>
-            <time dateTime={`${n.created_at}Z`}>{new Date(`${n.created_at}Z`).toLocaleString()}</time>
+            <time dateTime={parseUtc(n.created_at).toISOString()}>{fmtShortDateTime(n.created_at)}</time>
           </div>
           <Markdown>{n.content}</Markdown>
         </li>
@@ -33,8 +34,13 @@ function Activity({ notes }) {
 }
 
 function editValues(t) {
-  return { title: t.title, description: t.description, priority: t.priority,
-    criteria: t.acceptance_criteria.join("\n"), deps: t.depends_on.join(", ") };
+  return {
+    title: t.title,
+    description: t.description,
+    priority: t.priority,
+    criteria: t.acceptance_criteria.join("\n"),
+    depends_on: [...(t.depends_on || [])].sort((a, b) => a - b),
+  };
 }
 
 export default function SubtaskDrawer({ subtaskId, subtasks, version, onClose, onOpen, onReview, onError }) {
@@ -43,6 +49,7 @@ export default function SubtaskDrawer({ subtaskId, subtasks, version, onClose, o
   const [tab, setTab] = useState("Overview");
   const [expanded, setExpanded] = useState(false);
   const [note, setNote] = useState("");
+  const [depQuery, setDepQuery] = useState("");
   const [reload, setReload] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -110,15 +117,22 @@ export default function SubtaskDrawer({ subtaskId, subtasks, version, onClose, o
     }
   };
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+  const toggleDep = (depId) => {
+    setForm((prev) => {
+      const has = prev.depends_on.includes(depId);
+      const next = has ? prev.depends_on.filter((x) => x !== depId) : [...prev.depends_on, depId].sort((a, b) => a - b);
+      return { ...prev, depends_on: next };
+    });
+  };
   const save = () => run(async () => {
-    const depends_on = form.deps.split(/[,\s]+/).filter(Boolean).map(Number);
-    if (depends_on.some(Number.isNaN)) throw new Error("Dependencies: use numeric IDs separated by commas.");
     const updated = await api.updateSubtask(task.id, {
       title: form.title, description: form.description, priority: form.priority,
-      acceptance_criteria: form.criteria.split("\n").map((s) => s.trim()).filter(Boolean), depends_on,
+      acceptance_criteria: form.criteria.split("\n").map((s) => s.trim()).filter(Boolean),
+      depends_on: form.depends_on,
     });
     setTask((t) => ({ ...t, ...updated }));
     setForm(null);
+    setDepQuery("");
     setTab("Overview");
   });
   const remove = () => run(async () => {
@@ -165,11 +179,16 @@ export default function SubtaskDrawer({ subtaskId, subtasks, version, onClose, o
     <section>
       <h3>Latest activity</h3>
       {latest.content.length > 400 ? <>
-        <Activity notes={[{ ...latest, content: latest.content.slice(0, 400) + "…" }]} />
-        <button className="btn small" onClick={() => setTab("Activity")}>Read full note</button>
+        <div className="activity-preview-clamp">
+          <Activity notes={[latest]} />
+        </div>
+        <button type="button" className="btn small" style={{ marginTop: 8 }} onClick={() => setTab("Activity")}>Read full note</button>
       </> : <Activity notes={[latest]} />}
     </section>
   );
+  const siblingCandidates = subtasks.filter((s) => s.id !== task.id);
+  const depNeedle = depQuery.trim().toLowerCase().replace(/^#/, "");
+  const filteredSiblings = siblingCandidates.filter((s) => !depNeedle || `#${s.id} ${s.title}`.toLowerCase().includes(depNeedle));
   const expandLabel = expanded ? "Exit full screen" : "Full screen";
 
   return (
@@ -181,11 +200,12 @@ export default function SubtaskDrawer({ subtaskId, subtasks, version, onClose, o
         transition={{ type: "spring", stiffness: 380, damping: 36 }}>
         <div className="drawer-head">
           <span>Task #{task.task_id} / <b>Subtask #{task.id}</b></span>
-          {!form && <button className="btn small" onClick={() => setForm(editValues(task))} disabled={busy}>Edit</button>}
-          <button className="icon-btn drawer-expand" title={expandLabel} aria-label={expandLabel} onClick={() => setExpanded(!expanded)}>
+          {!form && <button type="button" className="btn small" onClick={() => setForm(editValues(task))} disabled={busy}>Edit</button>}
+          {!form && <button type="button" className="btn small danger" onClick={remove} disabled={busy}>Delete</button>}
+          <button type="button" className="icon-btn drawer-expand" title={expandLabel} aria-label={expandLabel} onClick={() => setExpanded(!expanded)}>
             <Icon name={expanded ? "minimize" : "maximize"} />
           </button>
-          <button className="icon-btn" aria-label="Close subtask" title="Close (Esc)" onClick={() => leave(onClose)}><Icon name="close" /></button>
+          <button type="button" className="icon-btn" aria-label="Close subtask" title="Close (Esc)" onClick={() => leave(onClose)}><Icon name="close" /></button>
         </div>
         {error && <div className="error" role="alert">{error}</div>}
         <div className="drawer-body" ref={body}>
@@ -194,15 +214,35 @@ export default function SubtaskDrawer({ subtaskId, subtasks, version, onClose, o
             <label className="field">Title<AutoTextarea rows={1} minHeight={42} value={form.title} onChange={set("title")} /></label>
             <label className="field">Description (Markdown)<AutoTextarea minHeight={140} value={form.description} onChange={set("description")} /></label>
             <label className="field">Acceptance criteria (one per line)<AutoTextarea minHeight={100} value={form.criteria} onChange={set("criteria")} /></label>
-            <div className="row">
-              <label className="field">Priority
-                <select className="input" value={form.priority} onChange={set("priority")}>
-                  {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
-                </select>
-              </label>
-              <label className="field grow">Depends on (IDs)
-                <input className="input" value={form.deps} onChange={set("deps")} placeholder="Comma-separated IDs" />
-              </label>
+            <label className="field">Priority
+              <select className="input" value={form.priority} onChange={set("priority")}>
+                {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
+              </select>
+            </label>
+            <div className="field">
+              <span>Dependencies ({form.depends_on.length} selected)</span>
+              {siblingCandidates.length === 0 ? (
+                <span className="muted" style={{ fontSize: 12 }}>No other subtasks in this task yet.</span>
+              ) : (
+                <div className="dep-picker">
+                  <input className="input" type="search" aria-label="Filter sibling subtasks" placeholder="Filter subtasks by title or #id…"
+                    value={depQuery} onChange={(e) => setDepQuery(e.target.value)} />
+                  <div className="dep-picker-list" role="group" aria-label="Select dependencies">
+                    {filteredSiblings.map((s) => {
+                      const checked = form.depends_on.includes(s.id);
+                      return (
+                        <label key={s.id} className={`dep-picker-item ${checked ? "on" : ""}`}>
+                          <input type="checkbox" checked={checked} onChange={() => toggleDep(s.id)} />
+                          <span className="mono muted">#{s.id}</span>
+                          <span className="dep-picker-title">{s.title}</span>
+                          <Status value={s.status} />
+                        </label>
+                      );
+                    })}
+                    {filteredSiblings.length === 0 && <div className="muted" style={{ fontSize: 12, padding: 6 }}>No matching subtasks.</div>}
+                  </div>
+                </div>
+              )}
             </div>
           </> : <>
             <h2 id="subtask-title">{task.title}</h2>
@@ -230,9 +270,9 @@ export default function SubtaskDrawer({ subtaskId, subtasks, version, onClose, o
               <div>{task.blocked_reason}</div>
               <button className="btn small" disabled={busy} onClick={() => changeStatus("TODO", "Clear the block reason and move this subtask back to To do?", "Unblock")}>Unblock</button>
             </div>}
-            <div className="tabs" role="group" aria-label="Subtask sections">
+            <div className="tabs" role="tablist" aria-label="Subtask sections">
               {["Overview", "Activity", "Resources"].map((name) => (
-                <button key={name} className={`tab ${tab === name ? "active" : ""}`} aria-pressed={tab === name} onClick={() => setTab(name)}>
+                <button key={name} type="button" role="tab" className={`tab ${tab === name ? "active" : ""}`} aria-selected={tab === name} onClick={() => setTab(name)}>
                   {name}{name === "Activity" && ` (${notes.length})`}
                 </button>
               ))}

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { api } from "../api.js";
+import { parseUtc } from "../time.js";
 
 const FILTERS = [
   { id: "all", label: "All" },
@@ -31,12 +32,6 @@ function toneOf(ev) {
   if (ev.status === "ok" || ev.status === "DONE") return "good";
   if (ev.category === "session" || ev.category === "doc") return "accent";
   return "neutral";
-}
-
-function parseUtc(ts) {
-  if (!ts) return new Date(0);
-  const s = String(ts);
-  return new Date(s.endsWith("Z") || /[+-]\d\d:\d\d$/.test(s) ? s : `${s}Z`);
 }
 
 function dayLabel(date) {
@@ -131,7 +126,7 @@ export default function ActivityFeed({ scope = "task", taskId, projectId, versio
     <div className="page wide act-page">
       <div className="task-tab-head">
         <div>
-          <h3>Live activity</h3>
+          <h2>Live activity</h2>
           <p className="muted">
             Unified chronological feed of {scope === "project" ? "all tasks, " : ""}subtasks, notes, docs, git commits, verification runs, checkpoints and agent sessions.
           </p>

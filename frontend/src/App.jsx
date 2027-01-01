@@ -216,6 +216,46 @@ export default function App() {
   }, [version, activeCli]);
   const [dockOpen, setDockOpen] = useState(true);
   const [dockHeight, setDockHeight] = useState(() => Math.max(320, Number(localStorage.getItem("dockHeight")) || 520));
+  const [pageTitle, setPageTitle] = useState("Agentic Workspace");
+  const [taskCommands, setTaskCommands] = useState([]);
+  const [bridgeStatus, setBridgeStatus] = useState("checking"); // "checking" | "online" | "offline"
+  const [bridgeClis, setBridgeClis] = useState(null);
+
+  const checkBridge = useCallback(() => {
+    setBridgeStatus("checking");
+    fetch(`${BRIDGE_HTTP}/health`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((h) => {
+        setBridgeStatus("online");
+        setBridgeClis(h?.clis || null);
+      })
+      .catch(() => {
+        setBridgeStatus("offline");
+        setBridgeClis(null);
+      });
+  }, []);
+
+  useEffect(() => {
+    checkBridge();
+    const t = setInterval(checkBridge, 45000);
+    return () => clearInterval(t);
+  }, [checkBridge]);
+
+  useEffect(() => {
+    if (!terms.length) document.title = pageTitle;
+  }, [pageTitle, terms.length]);
+
+  useEffect(() => {
+    const onDockKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key !== "`" || e.isComposing) return;
+      if (!terms.length) return;
+      if (e.target && (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) || e.target.isContentEditable)) return;
+      e.preventDefault();
+      setDockOpen((o) => !o);
+    };
+    window.addEventListener("keydown", onDockKey);
+    return () => window.removeEventListener("keydown", onDockKey);
+  }, [terms.length]);
   // `focus` is the name of a task document the session starts from (planner only); it always opens a new session.
   const openTerminal = (task, mode = "executor", forceNew = false, focus = "", cliOverride = "") => {
     const taskCli = task?.agent_overrides?.[mode]?.cli || "";
@@ -385,8 +425,10 @@ export default function App() {
     content = <ProjectView key={route.projectId} projectId={route.projectId} center={center} repos={repos} version={version}
       onOpenTask={(id) => go(`/project/${route.projectId}/task/${id}`)} onOpenTerminal={openTerminal} onDeleted={() => go("/")} onError={reportError} />;
   } else if (route.page === "task" && project) {
+    const taskActiveAgents = terms.filter((t) => t.taskId === route.taskId && (status[t.id] === "running" || activity[t.id] === "working")).length;
     content = <TaskView key={route.taskId} taskId={route.taskId} initialDoc={route.doc} initialSubtask={route.subtaskId} reviewId={route.reviewId} showGit={route.git} project={project} repos={repos} version={version}
-      pipeline={pipelines[route.taskId] || null} onSetPipeline={(v) => setTaskPipeline(route.taskId, v)}
+      pipeline={pipelines[route.taskId] || null} activeAgentCount={taskActiveAgents} onPageTitle={setPageTitle} onRegisterTaskCommands={setTaskCommands}
+      onSetPipeline={(v) => setTaskPipeline(route.taskId, v)}
       onBack={goProject} onDeleted={goProject} onOpenTask={(id) => go(`/project/${project.id}/task/${id}`)} onOpenTerminal={openTerminal} onReopenTerminal={reopenTerminal} onAttachSession={attachSession} onError={reportError} />;
   } else if (route.page === "home") {
     content = <LandingView center={center} loaded={loaded} repos={repos} projects={projects} version={version} onOpen={go} onCreate={createProject} onReopen={reopenTerminal} onError={reportError} />;
@@ -424,7 +466,10 @@ export default function App() {
           </div>
         </div>
 
-        <CommandPalette collapsed={collapsed} onOpen={(path) => {
+        <CommandPalette collapsed={collapsed} extraCommands={[
+          ...taskCommands,
+          ...(terms.length > 0 ? [{ title: dockOpen ? "Minimize terminal dock" : "Open terminal dock", kind: "Action", run: () => setDockOpen((o) => !o) }] : []),
+        ]} onOpen={(path) => {
           if (window.location.hash === `#${path}`) setRoute((r) => ({ ...r, reopen: (r.reopen || 0) + 1 }));
           go(path);
         }} onCreate={createProject} onTheme={() => toggleTheme(toggleRef.current)} />
@@ -492,6 +537,36 @@ export default function App() {
                   {planBadge ? `${cliShort} · ${planBadge.pct}%` : cliShort}
                 </span>
               } />
+            <button
+              type="button"
+              className={`bridge-pill ${bridgeStatus} ${collapsed ? "icon-only" : ""}`}
+              onClick={async () => {
+                if (bridgeStatus === "online") {
+                  checkBridge();
+                  return;
+                }
+                const retry = await dialog.confirm(
+                  "The host terminal bridge (127.0.0.1:8765) is offline. Agent terminals and Autopilot require it.\n\nStart it on your machine with:\n./host/run.sh\n\nCheck connection again now?",
+                  { title: "Host bridge offline", confirmText: "Recheck now" },
+                );
+                if (retry) checkBridge();
+              }}
+              aria-label={`Host bridge ${bridgeStatus}`}
+              data-tip={collapsed ? `Host bridge: ${bridgeStatus}` : undefined}
+              title={bridgeStatus === "online"
+                ? `Host bridge connected (${bridgeClis ? Object.entries(bridgeClis).filter(([, ok]) => ok).map(([k]) => k).join(", ") : "ready"}). Click to recheck.`
+                : "Host terminal bridge offline — click for recovery steps (./host/run.sh)"}
+            >
+              <span className={`bridge-dot ${bridgeStatus}`} aria-hidden="true" />
+              {!collapsed && (
+                <>
+                  <span className="bridge-label">
+                    {bridgeStatus === "online" ? "Bridge online" : bridgeStatus === "offline" ? "Bridge offline" : "Checking bridge…"}
+                  </span>
+                  {bridgeStatus === "offline" && <span className="bridge-action">Fix</span>}
+                </>
+              )}
+            </button>
           </div>
         </div>
         <SidebarTip enabled={collapsed} containerRef={sideRef} />
@@ -511,7 +586,7 @@ export default function App() {
             {content}
           </motion.div>
         </AnimatePresence>
-        <TerminalDock terms={terms} activeId={activeTerm} open={dockOpen} height={dockHeight}
+        <TerminalDock terms={terms} activeId={activeTerm} open={dockOpen} height={dockHeight} pageTitle={pageTitle}
           status={status} setStatus={setStatus} activity={activity} setActivity={setActivity}
           onSelect={setActiveTerm} onClose={closeTerm} onToggle={() => setDockOpen((o) => !o)} onHeight={setHeight}
           onError={reportError}

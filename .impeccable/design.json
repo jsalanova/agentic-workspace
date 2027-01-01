@@ -1,0 +1,578 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2027-01-01T12:48:00Z",
+  "title": "Design System: Agentic Workspace",
+  "extensions": {
+    "colorMeta": {
+      "canvas-dark": {
+        "role": "neutral",
+        "displayName": "Rosé Pine Base",
+        "canonical": "#191724",
+        "tonalRamp": [
+          "#0f0e17",
+          "#191724",
+          "#232032",
+          "#312d45",
+          "#474263",
+          "#6e688f",
+          "#a9a3c4",
+          "#ece9f7"
+        ]
+      },
+      "surface-dark": {
+        "role": "neutral",
+        "displayName": "Rosé Pine Surface",
+        "canonical": "#1f1d2e",
+        "tonalRamp": [
+          "#13121c",
+          "#1f1d2e",
+          "#2b2840",
+          "#3a3654",
+          "#524d73",
+          "#787299",
+          "#b2add0",
+          "#efedf8"
+        ]
+      },
+      "overlay-dark": {
+        "role": "neutral",
+        "displayName": "Rosé Pine Overlay",
+        "canonical": "#26233a",
+        "tonalRamp": [
+          "#171524",
+          "#26233a",
+          "#353152",
+          "#47426b",
+          "#615b8c",
+          "#857fb0",
+          "#bbb6d9",
+          "#f2f0fa"
+        ]
+      },
+      "hairline-dark": {
+        "role": "neutral",
+        "displayName": "Hairline Low",
+        "canonical": "#21202e",
+        "tonalRamp": [
+          "#14131c",
+          "#21202e",
+          "#2f2d42",
+          "#403d59",
+          "#595578",
+          "#807ca1",
+          "#b8b4cf",
+          "#f0eff7"
+        ]
+      },
+      "border-dark": {
+        "role": "neutral",
+        "displayName": "Highlight Med Border",
+        "canonical": "#403d52",
+        "tonalRamp": [
+          "#1c1a24",
+          "#2d2a3b",
+          "#403d52",
+          "#56526e",
+          "#736e8f",
+          "#9893b3",
+          "#c6c2d9",
+          "#f3f2f8"
+        ]
+      },
+      "border-strong-dark": {
+        "role": "neutral",
+        "displayName": "Highlight High Border",
+        "canonical": "#524f67",
+        "tonalRamp": [
+          "#21202b",
+          "#383647",
+          "#524f67",
+          "#6b6885",
+          "#8985a6",
+          "#aba8c4",
+          "#d1cfe0",
+          "#f5f4f9"
+        ]
+      },
+      "ink-dark": {
+        "role": "neutral",
+        "displayName": "Primary Ink (Dark)",
+        "canonical": "#e0def4",
+        "tonalRamp": [
+          "#222030",
+          "#3a3752",
+          "#565278",
+          "#7772a1",
+          "#9b96c4",
+          "#bebae0",
+          "#e0def4",
+          "#f7f6fc"
+        ]
+      },
+      "ink-secondary-dark": {
+        "role": "neutral",
+        "displayName": "Subtle Ink (Dark)",
+        "canonical": "#9a96b4",
+        "tonalRamp": [
+          "#212029",
+          "#373545",
+          "#514e66",
+          "#706c8c",
+          "#9a96b4",
+          "#b7b4cc",
+          "#d7d5e6",
+          "#f5f4fa"
+        ]
+      },
+      "ink-muted-dark": {
+        "role": "neutral",
+        "displayName": "Muted Ink (Dark)",
+        "canonical": "#8d89a8",
+        "tonalRamp": [
+          "#201f29",
+          "#353345",
+          "#4e4b63",
+          "#6b6787",
+          "#8d89a8",
+          "#aea9c4",
+          "#d2cfe0",
+          "#f4f3f9"
+        ]
+      },
+      "iris-accent": {
+        "role": "primary",
+        "displayName": "Iris Accent",
+        "canonical": "#c4a7e7",
+        "tonalRamp": [
+          "#291c38",
+          "#45305e",
+          "#66488a",
+          "#8a66b5",
+          "#aa87d4",
+          "#c4a7e7",
+          "#dfd0f2",
+          "#f7f2fc"
+        ]
+      },
+      "foam-signal": {
+        "role": "secondary",
+        "displayName": "Foam Signal",
+        "canonical": "#9ccfd8",
+        "tonalRamp": [
+          "#162c30",
+          "#24484f",
+          "#366b75",
+          "#4d909c",
+          "#6fb2be",
+          "#9ccfd8",
+          "#c8e6eb",
+          "#eef8fa"
+        ]
+      },
+      "pine-action": {
+        "role": "secondary",
+        "displayName": "Pine Action",
+        "canonical": "#31748f",
+        "tonalRamp": [
+          "#122c36",
+          "#1d4657",
+          "#275d73",
+          "#31748f",
+          "#4c91ad",
+          "#77b2ca",
+          "#b0d5e3",
+          "#eaf4f8"
+        ]
+      },
+      "gold-warn": {
+        "role": "tertiary",
+        "displayName": "Gold Warn",
+        "canonical": "#f6c177",
+        "tonalRamp": [
+          "#38260d",
+          "#5e3f16",
+          "#8c5f21",
+          "#bd8332",
+          "#e3a652",
+          "#f6c177",
+          "#fadcb2",
+          "#fdf4e7"
+        ]
+      },
+      "love-danger": {
+        "role": "tertiary",
+        "displayName": "Love Danger",
+        "canonical": "#eb6f92",
+        "tonalRamp": [
+          "#38141f",
+          "#5e2234",
+          "#8a324c",
+          "#b84668",
+          "#db5d82",
+          "#eb6f92",
+          "#f4a7bd",
+          "#fcebf0"
+        ]
+      },
+      "rose-heading": {
+        "role": "secondary",
+        "displayName": "Rose Heading",
+        "canonical": "#ebbcba",
+        "tonalRamp": [
+          "#362221",
+          "#593938",
+          "#825553",
+          "#ad7572",
+          "#d19997",
+          "#ebbcba",
+          "#f4d8d7",
+          "#fcf3f3"
+        ]
+      },
+      "canvas-dawn": {
+        "role": "neutral",
+        "displayName": "Dawn Base",
+        "canonical": "#faf4ed",
+        "tonalRamp": [
+          "#362f28",
+          "#594e42",
+          "#827464",
+          "#ad9d8c",
+          "#d1c3b4",
+          "#e8dfd5",
+          "#faf4ed",
+          "#fdfbf8"
+        ]
+      },
+      "surface-dawn": {
+        "role": "neutral",
+        "displayName": "Dawn Surface",
+        "canonical": "#fffaf3",
+        "tonalRamp": [
+          "#383128",
+          "#5c5143",
+          "#857765",
+          "#b0a18d",
+          "#d4c7b6",
+          "#ebe3d8",
+          "#fffaf3",
+          "#fffdfa"
+        ]
+      },
+      "overlay-dawn": {
+        "role": "neutral",
+        "displayName": "Dawn Overlay",
+        "canonical": "#f2e9e1",
+        "tonalRamp": [
+          "#332c26",
+          "#54493f",
+          "#7a6c5f",
+          "#a39486",
+          "#c9bcb0",
+          "#e3d8ce",
+          "#f2e9e1",
+          "#faf6f2"
+        ]
+      },
+      "border-dawn": {
+        "role": "neutral",
+        "displayName": "Dawn Border",
+        "canonical": "#dfdad9",
+        "tonalRamp": [
+          "#2e2b2b",
+          "#4d4948",
+          "#706b6a",
+          "#96908f",
+          "#bbb6b5",
+          "#dfdad9",
+          "#edeae9",
+          "#f8f7f7"
+        ]
+      },
+      "ink-dawn": {
+        "role": "neutral",
+        "displayName": "Dawn Ink",
+        "canonical": "#575279",
+        "tonalRamp": [
+          "#1f1d2b",
+          "#38354f",
+          "#575279",
+          "#726c9c",
+          "#928cb8",
+          "#b4b0d1",
+          "#d7d4e8",
+          "#f4f3fa"
+        ]
+      },
+      "ink-secondary-dawn": {
+        "role": "neutral",
+        "displayName": "Dawn Secondary Ink",
+        "canonical": "#5f5a7a",
+        "tonalRamp": [
+          "#211f2b",
+          "#3c394f",
+          "#5f5a7a",
+          "#7b759c",
+          "#9994b8",
+          "#bab6d1",
+          "#dad8e8",
+          "#f5f4fa"
+        ]
+      },
+      "ink-muted-dawn": {
+        "role": "neutral",
+        "displayName": "Dawn Muted Ink",
+        "canonical": "#676282",
+        "tonalRamp": [
+          "#24222e",
+          "#413e54",
+          "#676282",
+          "#837ea3",
+          "#a29dbf",
+          "#c1bdd6",
+          "#dfdde8",
+          "#f6f5fa"
+        ]
+      },
+      "iris-dawn": {
+        "role": "primary",
+        "displayName": "Dawn Iris",
+        "canonical": "#907aa9",
+        "tonalRamp": [
+          "#261f2e",
+          "#433752",
+          "#67557d",
+          "#907aa9",
+          "#ab97c2",
+          "#c7b8d9",
+          "#e1d9eb",
+          "#f7f4fa"
+        ]
+      },
+      "pine-dawn": {
+        "role": "secondary",
+        "displayName": "Dawn Pine",
+        "canonical": "#286983",
+        "tonalRamp": [
+          "#0e252e",
+          "#193f4f",
+          "#215469",
+          "#286983",
+          "#4387a3",
+          "#70abc2",
+          "#acd0de",
+          "#e9f3f7"
+        ]
+      },
+      "gold-dawn": {
+        "role": "tertiary",
+        "displayName": "Dawn Gold Ink",
+        "canonical": "#8c5a09",
+        "tonalRamp": [
+          "#2e1d03",
+          "#523405",
+          "#704807",
+          "#8c5a09",
+          "#b3791b",
+          "#d69f47",
+          "#ebc98f",
+          "#faf0dc"
+        ]
+      },
+      "love-dawn": {
+        "role": "tertiary",
+        "displayName": "Dawn Love Ink",
+        "canonical": "#9b3d59",
+        "tonalRamp": [
+          "#30121b",
+          "#54202f",
+          "#782e44",
+          "#9b3d59",
+          "#bd5c78",
+          "#d6879e",
+          "#ebbdc9",
+          "#faebf0"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "page-title": {
+        "displayName": "Page Title",
+        "purpose": "Primary H1 surface heading in topbars."
+      },
+      "section-heading": {
+        "displayName": "Section Heading",
+        "purpose": "H2 section heads inside workspace tabs and panels."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default UI copy, Markdown specs, and journal notes."
+      },
+      "label": {
+        "displayName": "Uppercase Label",
+        "purpose": "Sidebar groups and Kanban column headers (11.5px floor)."
+      },
+      "mono": {
+        "displayName": "Technical Mono",
+        "purpose": "Code, git refs, CLI commands, token counts, and terminals."
+      }
+    },
+    "shadows": [
+      {
+        "name": "popover",
+        "value": "0 8px 24px rgba(0, 0, 0, 0.35)",
+        "purpose": "Dropdown menus and popovers."
+      },
+      {
+        "name": "toast",
+        "value": "0 12px 32px rgba(0, 0, 0, 0.42)",
+        "purpose": "Floating top-layer global error alert."
+      },
+      {
+        "name": "modal",
+        "value": "0 18px 60px rgba(0, 0, 0, 0.27)",
+        "purpose": "Centered Command Palette and dialogs."
+      },
+      {
+        "name": "drawer",
+        "value": "-20px 0 60px rgba(0, 0, 0, 0.13)",
+        "purpose": "Right-edge SubtaskDrawer overlay."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ui-fast",
+        "value": "140ms ease",
+        "purpose": "Border, color, and background transitions on controls."
+      },
+      {
+        "name": "page-enter",
+        "value": "180ms ease-out",
+        "purpose": "Route container opacity and 10px vertical settle."
+      },
+      {
+        "name": "spring-panel",
+        "value": "spring(stiffness: 380, damping: 30)",
+        "purpose": "Modals, drawers, and dock open/minimize transitions."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "mobile",
+        "value": "768px"
+      },
+      {
+        "name": "review-stack",
+        "value": "900px"
+      },
+      {
+        "name": "editor-stack",
+        "value": "1100px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "High-emphasis action trigger such as launching a terminal or saving changes.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\">▸ Terminal Copilot ▾</button>",
+      "css": ".ds-btn-primary { font: 600 12px/1.4 system-ui, sans-serif; background: var(--iris, #c4a7e7); color: var(--base, #191724); border: 1px solid var(--iris, #c4a7e7); border-radius: 8px; padding: 6px 12px; cursor: pointer; transition: filter 0.15s, transform 0.1s; } .ds-btn-primary:hover { filter: brightness(1.06); } .ds-btn-primary:active { transform: scale(0.97); } .ds-btn-primary:focus-visible { outline: 2px solid var(--iris, #c4a7e7); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Standard operator control for secondary actions like Refresh, Run, or Agents.",
+      "html": "<button type=\"button\" class=\"ds-btn-secondary\">▶ Run ▾</button>",
+      "css": ".ds-btn-secondary { font: 500 12px/1.4 system-ui, sans-serif; background: var(--overlay, #26233a); color: var(--text, #e0def4); border: 1px solid var(--hl-med, #403d52); border-radius: 8px; padding: 6px 12px; cursor: pointer; transition: border-color 0.15s, transform 0.1s; } .ds-btn-secondary:hover { border-color: var(--iris, #c4a7e7); } .ds-btn-secondary:active { transform: scale(0.97); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--iris, #c4a7e7); outline-offset: 2px; }"
+    },
+    {
+      "name": "Approve Button",
+      "kind": "button",
+      "refersTo": "button-approve",
+      "description": "Explicit human sign-off trigger for approving subtasks or closing completed tasks.",
+      "html": "<button type=\"button\" class=\"ds-btn-approve\">✓ Mark task Done</button>",
+      "css": ".ds-btn-approve { font: 600 12px/1.4 system-ui, sans-serif; background: var(--pine, #31748f); color: #ffffff; border: 1px solid var(--pine, #31748f); border-radius: 8px; padding: 6px 12px; cursor: pointer; transition: filter 0.15s, transform 0.1s; } .ds-btn-approve:hover { filter: brightness(1.1); } .ds-btn-approve:active { transform: scale(0.97); } .ds-btn-approve:focus-visible { outline: 2px solid var(--iris, #c4a7e7); outline-offset: 2px; }"
+    },
+    {
+      "name": "Semantic Status Badges",
+      "kind": "chip",
+      "refersTo": "badge-pill",
+      "description": "WCAG AA status and priority pills rendered on overlay surface with 1px hairline border.",
+      "html": "<div class=\"ds-badge-row\"><span class=\"ds-badge ds-done\">DONE</span><span class=\"ds-badge ds-warn\">Ready with warnings (2)</span><span class=\"ds-badge ds-crit\">CRITICAL</span></div>",
+      "css": ".ds-badge-row { display: inline-flex; gap: 6px; flex-wrap: wrap; } .ds-badge { font: 600 11px/1.5 system-ui, sans-serif; padding: 1px 8px; border-radius: 999px; background: var(--overlay, #26233a); border: 1px solid var(--hl-med, #403d52); color: var(--text, #e0def4); } .ds-done { color: var(--foam, #9ccfd8); } .ds-warn { color: var(--gold, #f6c177); } .ds-crit { color: var(--love, #eb6f92); }"
+    },
+    {
+      "name": "Recessed Input Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Form input recessed to canvas base with AA-calibrated placeholder ink and iris focus ring.",
+      "html": "<input class=\"ds-input\" type=\"text\" placeholder=\"Filter by title, #id or priority…\" />",
+      "css": ".ds-input { font: 400 13px/1.4 system-ui, sans-serif; width: 280px; background: var(--base, #191724); color: var(--text, #e0def4); border: 1px solid var(--hl-med, #403d52); border-radius: 8px; padding: 7px 10px; } .ds-input::placeholder { color: var(--subtle, #9a96b4); opacity: 1; } .ds-input:focus-visible { border-color: var(--iris, #c4a7e7); outline: 2px solid var(--iris, #c4a7e7); outline-offset: 1px; }"
+    },
+    {
+      "name": "Subtask Card",
+      "kind": "card",
+      "refersTo": "surface-panel",
+      "description": "Keyboard-accessible Kanban subtask card separating the native open trigger from sibling move controls.",
+      "html": "<div class=\"ds-card\"><button type=\"button\" class=\"ds-card-open\"><div class=\"ds-card-title\">Verify isolated git worktree creation</div><div class=\"ds-card-meta\"><span class=\"ds-badge ds-crit\">CRITICAL</span><span>✓ 5</span><span>#1</span></div></button><div class=\"ds-card-foot\"><span class=\"ds-card-move\">Done ▾</span></div></div>",
+      "css": ".ds-card { width: 320px; background: var(--overlay, #26233a); border: 1px solid var(--hl-med, #403d52); border-radius: 10px; font-family: system-ui, sans-serif; overflow: hidden; } .ds-card:hover { border-color: var(--iris, #c4a7e7); } .ds-card-open { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 10px; color: var(--text, #e0def4); cursor: pointer; } .ds-card-open:focus-visible { outline: 2px solid var(--iris, #c4a7e7); outline-offset: -2px; } .ds-card-title { font: 600 13.5px/1.4 system-ui, sans-serif; margin-bottom: 6px; } .ds-card-meta { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--subtle, #9a96b4); } .ds-badge { font: 600 11px/1.5 system-ui, sans-serif; padding: 1px 8px; border-radius: 999px; background: var(--overlay, #26233a); border: 1px solid var(--hl-med, #403d52); } .ds-crit { color: var(--love, #eb6f92); } .ds-card-foot { display: flex; justify-content: flex-end; padding: 0 10px 9px; } .ds-card-move { font-size: 11.5px; padding: 2px 8px; border-radius: 6px; background: var(--base, #191724); border: 1px solid var(--hl-med, #403d52); color: var(--subtle, #9a96b4); }"
+    },
+    {
+      "name": "Host Bridge Status Pill",
+      "kind": "custom",
+      "refersTo": "badge-pill",
+      "description": "Sidebar footer indicator reporting live host terminal bridge reachability with one-click recovery.",
+      "html": "<button type=\"button\" class=\"ds-bridge\"><span class=\"ds-bridge-dot\"></span><span>Bridge online</span></button>",
+      "css": ".ds-bridge { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 9px; border: 1px solid var(--hl-med, #403d52); background: var(--base, #191724); color: var(--subtle, #9a96b4); font: 500 12px/1.3 system-ui, sans-serif; cursor: pointer; } .ds-bridge:hover { border-color: var(--iris, #c4a7e7); color: var(--text, #e0def4); } .ds-bridge:focus-visible { outline: 2px solid var(--iris, #c4a7e7); outline-offset: 2px; } .ds-bridge-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--foam, #9ccfd8); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Flight Deck",
+    "overview": "Agentic Workspace is a calm, high-signal engineering cockpit built on Rosé Pine (dark) and Rosé Pine Dawn (light). Like a modern flight deck, it stays visually quiet at rest so that real operational state—an agent working, a terminal waiting for human input, a bridge disconnect, a quality gate warning, or a task ready to close—cuts through immediately without visual fatigue during long coding sessions.\n\nHierarchy comes from flat tonal layering, crisp 1px structural borders, deliberate whitespace, and restrained semantic color rather than decorative gradients, colored glows, or heavy drop shadows. Every surface optimizes for Operate and Read clarity: predictable layout rhythm, keyboard-first ergonomics, scannable metadata, and honest failure states.",
+    "keyCharacteristics": [
+      "Rosé Pine duality: Composed dark (main) and warm paper light (dawn) themes with independent WCAG AA contrast calibration.",
+      "Flat tonal elevation: Three stacked surface steps (base -> surface -> overlay) separated by 1px borders; drop shadows belong strictly to floating layers (modals, popovers, drawers, toasts).",
+      "Signal-driven color: Iris owns primary focus and interactive selection; Foam/Pine signal verified/done states; Gold signals warnings and pending human decisions; Love signals errors, blockers, and destructive actions.",
+      "Keyboard-first operator craft: Universal :focus-visible outlines, guarded workspace shortcuts, semantic tablists, and accessible dialogs."
+    ],
+    "rules": [
+      {
+        "name": "The Quiet Surface Rule",
+        "body": "Badges and status pills always sit on overlay (#26233a dark / #f2e9e1 dawn) with a 1px border (--hl-med) rather than mid-tone fills, guaranteeing >=4.7:1 contrast across every semantic ink color without neon saturation.",
+        "section": "colors"
+      },
+      {
+        "name": "The Honest Signal Rule",
+        "body": "Green/Foam never represents an abnormal exit, an offline bridge, or a gate with warnings; warnings use Gold and broken connections use Love with an explicit recovery action.",
+        "section": "colors"
+      },
+      {
+        "name": "The Flat-Deck Rule",
+        "body": "Resting workspace content—panels, Kanban columns, subtask cards, sidebar navigation, and quota groups—uses flat tonal layering (canvas -> surface -> overlay) plus crisp 1px borders (--hl-low / --hl-med). No colored glows, no decorative drop shadows, and no card-inside-card nesting for grouped content.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use the semantic Rosé Pine token pairs (--base, --surface, --overlay, --hl-med, --text, --subtle, --muted) and verify >=4.5:1 contrast in both main and dawn.",
+      "Do keep every interactive element natively keyboard-accessible (<button>, <select>, :focus-visible, useFocusTrap on modals/popovers, Escape to dismiss).",
+      "Do surface bridge, git, and API failures inline near the action with plain-language recovery steps (role=\"alert\").",
+      "Do keep top-level tab bars at 5-6 items max, grouping secondary views into segmented sub-bars.",
+      "Do use flat tonal layering and hairline dividers inside panels instead of nesting bordered boxes."
+    ],
+    "donts": [
+      "Don't add colored glow box-shadows, violet gradients on brand marks, or 3px left-edge side-tab stripes on rounded boxes.",
+      "Don't nest <button> elements inside clickable <div> cards or tabs—keep the primary trigger and secondary actions as siblings.",
+      "Don't ship functional text smaller than 11px or apply opacity reductions to muted text that push contrast below 4.5:1.",
+      "Don't skip heading levels (<h1> straight to <h3> or <h4>) or strip :focus-visible outlines with bare outline: none.",
+      "Don't display optimistic \"running\", \"done\", or \"Ready\" badges when a host bridge call failed, a socket closed abnormally, or quality gates carry warnings."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "1f606cfa500d852611fede6e9a378f6061b72ff1e4b4c0673537fc46ef32c053"
+  }
+}

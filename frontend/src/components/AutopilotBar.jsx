@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import { BRIDGE_HTTP } from "./TerminalView.jsx";
 import { dialog } from "./Dialog.jsx";
+import useFocusTrap from "../useFocusTrap.js";
 
 const CLIS = [
   { id: "copilot", label: "Copilot CLI" },
@@ -50,13 +51,10 @@ export function TaskAgentConfigModal({ task, activeCli = "", onClose, onSaved, o
   const [saving, setSaving] = useState(false);
   const [localError, setLocalError] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
+  const modalRef = useRef(null);
   const fallbackCli = activeCli || localStorage.getItem("cli") || "copilot";
 
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape") onClose?.(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useFocusTrap(modalRef, true, onClose);
 
   const loadConfig = () => {
     setLoadFailed(false);
@@ -116,7 +114,7 @@ export function TaskAgentConfigModal({ task, activeCli = "", onClose, onSaved, o
 
   return (
     <div className="modal-bg" onClick={onClose}>
-      <form className="modal agent-cfg-modal" role="dialog" aria-modal="true" aria-labelledby="agent-cfg-title" onClick={(e) => e.stopPropagation()} onSubmit={save}>
+      <form ref={modalRef} className="modal agent-cfg-modal" role="dialog" aria-modal="true" aria-labelledby="agent-cfg-title" tabIndex={-1} onClick={(e) => e.stopPropagation()} onSubmit={save}>
         <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
           <div>
             <h2 id="agent-cfg-title" style={{ margin: 0 }}>Task agent profiles</h2>
@@ -194,7 +192,7 @@ export function TaskAgentConfigModal({ task, activeCli = "", onClose, onSaved, o
                     )}
                     {resolvedCli === "copilot" && (
                       <label className="field" style={{ margin: 0 }}>
-                        <span>Max AIC</span>
+                        <span title="Maximum AI credits (AIC) allowed per session">Max AI credits</span>
                         <input className="input" type="number" min="0" placeholder="Inherit"
                           value={cur.max_credits || ""} onChange={(e) => setField(id, "max_credits", e.target.value)} />
                       </label>
@@ -226,17 +224,15 @@ export function AutopilotMenu({ task, state, disabled, readySubtask, pipeBusy, o
   const [maxRounds, setMaxRounds] = useState(2);
   const [busy, setBusy] = useState(false);
   const wrap = useRef(null);
+  const popRef = useRef(null);
+  const closePop = useCallback(() => setOpen(false), []);
+  useFocusTrap(popRef, open, closePop);
 
   useEffect(() => {
     if (!open) return;
     const onDoc = (e) => { if (wrap.current && !wrap.current.contains(e.target)) setOpen(false); };
-    const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
     document.addEventListener("mousedown", onDoc);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDoc);
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => document.removeEventListener("mousedown", onDoc);
   }, [open]);
 
   const activeRun = state?.run && ["running", "paused", "waiting_human"].includes(state.run.status);
@@ -281,7 +277,7 @@ export function AutopilotMenu({ task, state, disabled, readySubtask, pipeBusy, o
         {activeRun ? `⚡ Autopilot (${state.run.status.replace("_", " ")})` : pipeBusy ? "Preparing…" : "▶ Run ▾"}
       </button>
       {open && !activeRun && (
-        <div className="menu autopilot-popover" role="dialog" aria-label="Run task agents" onClick={(e) => e.stopPropagation()}>
+        <div ref={popRef} className="menu autopilot-popover" role="dialog" aria-label="Run task agents" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
           {readySubtask && onStartPipeline && (
             <div className="ap-pop-single">
               <div className="ap-pop-head">
@@ -459,7 +455,7 @@ export function AutopilotStrip({ task, state, bridgeNotice = "", onClearBridgeNo
             {isRunning && <span className="live-dot on" />}
             ⚡ Autopilot · {run.status.replace("_", " ")}
           </span>
-          <span className="badge">{run.done_slices}/{run.total_slices} slices</span>
+          <span className="badge">{run.done_slices}/{run.total_slices} subtasks</span>
           {run.current_subtask_id && (
             <strong>#{run.current_subtask_id} {run.current_subtask_title}</strong>
           )}
@@ -471,7 +467,7 @@ export function AutopilotStrip({ task, state, bridgeNotice = "", onClearBridgeNo
               Reviewer ({eff.reviewer?.cli || "active"}{eff.reviewer?.model ? `·${eff.reviewer.model}` : ""})
             </span>
             <span className="pipe-step">Round {run.round}/{run.max_rounds}</span>
-            <span className="pipe-step">{run.auto_approve_slices ? "Auto-approve ON" : "Manual slice approval"}</span>
+            <span className="pipe-step">{run.auto_approve_slices ? "Auto-approve ON" : "Manual subtask approval"}</span>
           </div>
         </div>
 
@@ -532,7 +528,9 @@ export function AutopilotStrip({ task, state, bridgeNotice = "", onClearBridgeNo
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}
             />
-            <button type="button" className="btn small primary" disabled={busy} onClick={() => sendAnswer("resume_executor")}>
+            <button type="button" className="btn small primary" disabled={busy || !answer.trim()}
+              title={!answer.trim() ? "Write instructions above before resuming the Executor" : undefined}
+              onClick={() => sendAnswer("resume_executor")}>
               Send &amp; resume Executor
             </button>
             {run.current_subtask_id && (

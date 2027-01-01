@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import { dialog } from "./Dialog.jsx";
 import { QualityGates } from "./QualityGates.jsx";
+import { fmtShortDateTime } from "../time.js";
+import useFocusTrap from "../useFocusTrap.js";
 
 function Check({ repo }) {
   const run = repo.check;
@@ -19,7 +21,7 @@ function Check({ repo }) {
         <span className={`badge ${run.exit_code ? "fail" : "ok"}`}>{run.exit_code ? `Failed (${run.exit_code})` : "Passed"}</span>
         <strong>{repo.name}</strong>
         <span className="muted">
-          {new Date(`${run.created_at}Z`).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })} · {run.duration_ms} ms
+          {fmtShortDateTime(run.created_at)} · {run.duration_ms} ms
           {run.subtask_id && ` · #${run.subtask_id}`}
         </span>
       </summary>
@@ -61,7 +63,7 @@ function Findings({ report, files, onView, onDecide, busy }) {
         )}
       </div>
       <div className="meta">
-        Last report · {new Date(`${report.created_at}Z`).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })}
+        Last report · {fmtShortDateTime(report.created_at)}
         {report.partial && <span className="badge warn">Partial diff</span>}
       </div>
       {!report.findings.length && <p className="muted" style={{ margin: "8px 0 0" }}>No findings reported for the reviewed changes.</p>}
@@ -170,6 +172,9 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
   const [draft, setDraft] = useState(null);
   const [report, setReport] = useState(null);
   const [jump, setJump] = useState(null);
+  const modalRef = useRef(null);
+  const closeDraft = useCallback(() => { if (!busy) setDraft(null); }, [busy]);
+  useFocusTrap(modalRef, Boolean(draft), closeDraft);
   const subtask = target ? subtasks.find((s) => s.id === target)
     : subtasks.find((s) => s.status === "IN_REVIEW") || subtasks[0];
   const id = subtask?.id;
@@ -277,7 +282,7 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
     <div className="page wide review">
       <div className="task-tab-head">
         <div>
-          <h3>Code review</h3>
+          <h2>Code review</h2>
           <p className="muted">Quality gates, AI review findings, subtask approval and line-by-line diff inspection.</p>
         </div>
         <div className="row review-head-actions" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
@@ -320,6 +325,11 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
                 </div>
               )}
             </div>
+            {subtask && (
+              <p className="review-subtask-full-title" title={subtask.title}>
+                <b>#{subtask.id}</b> {subtask.title}
+              </p>
+            )}
             {subtask?.acceptance_criteria.length > 0 && (
               <details className="review-details">
                 <summary>Acceptance criteria ({subtask.acceptance_criteria.length})</summary>
@@ -411,9 +421,9 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
       </section>
 
       {draft && (
-        <div className="modal-bg" onClick={() => !busy && setDraft(null)}>
-          <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
-            <h2>{draft.anchor ? "Line comment" : "Request changes"} · #{draft.subtaskId}</h2>
+        <div className="modal-bg" onClick={closeDraft}>
+          <form ref={modalRef} className="modal" role="dialog" aria-modal="true" aria-labelledby="review-draft-title" tabIndex={-1} onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+            <h2 id="review-draft-title">{draft.anchor ? "Line comment" : "Request changes"} · #{draft.subtaskId}</h2>
             <p className="muted">
               {draft.anchor ? `${draft.anchor.path}:${draft.anchor.line} (${draft.anchor.side})` :
                 "Return this subtask to To do with feedback for the Executor. No agent will start automatically."}

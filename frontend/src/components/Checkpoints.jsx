@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { dialog } from "./Dialog.jsx";
+import { fmtShortDateTime } from "../time.js";
 
-export default function Checkpoints({ taskId, version, onError }) {
+export default function Checkpoints({ taskId, activeAgentCount = 0, version, onError }) {
   const [rows, setRows] = useState(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -19,12 +20,15 @@ export default function Checkpoints({ taskId, version, onError }) {
     return () => { disposed = true; };
   }, [taskId, version, refresh]);
 
-  const run = async (fn) => {
+  const run = async (fn, { clearComparisonOnError = false } = {}) => {
     setBusy(true);
     onError("");
     setMessage("");
     try { await fn(); }
-    catch (e) { setComparison(null); onError(e.message); }
+    catch (e) {
+      if (clearComparisonOnError) setComparison(null);
+      onError(e?.message || String(e));
+    }
     finally { setBusy(false); }
   };
 
@@ -46,12 +50,15 @@ export default function Checkpoints({ taskId, version, onError }) {
 
   const restore = () => run(async () => {
     const { row, files, preview } = comparison;
+    const liveWarn = activeAgentCount > 0
+      ? `Warning: ${activeAgentCount} active agent terminal${activeAgentCount === 1 ? " is" : "s are"} currently running on this task — stop them before restoring to avoid conflicting writes.\n\n`
+      : "";
     if (!await dialog.confirm(
-      `Restore #${row.id} "${row.name}"? This will change ${files.length} files, including ${files.filter((f) => f.action === "delete").length} deletions. Stop any agents editing these files first. A backup will be saved before restoring.`,
+      `${liveWarn}Restore #${row.id} "${row.name}"? This will change ${files.length} files, including ${files.filter((f) => f.action === "delete").length} deletions. A backup will be saved before restoring.`,
       { danger: true, confirmText: "Restore files" })) return;
-    setComparison(null);
     try {
       const backup = await api.restoreCheckpoint(taskId, row.id, preview);
+      setComparison(null);
       setMessage(`Restored #${row.id}. Previous files saved in backup #${backup.id}.`);
     } finally { setRefresh((n) => n + 1); }
   });
@@ -60,12 +67,21 @@ export default function Checkpoints({ taskId, version, onError }) {
     <div className="page wide checkpoints">
       <div className="task-tab-head">
         <div>
-          <h3>Checkpoints</h3>
+          <h2>Checkpoints</h2>
           <p className="muted">
-            Snapshots of unstaged changes and untracked files. Each new Executor session saves one automatically; restoring requires the same HEAD and staging area.
+            Snapshots of unstaged edits and untracked files on disk. Each new Executor session saves one automatically; commits and git history are untouched, and restoring requires no new commits or staged changes since capture.
           </p>
         </div>
       </div>
+
+      {activeAgentCount > 0 && (
+        <div className="panel git-overlap-banner" role="alert">
+          <div className="git-overlap-head">
+            <span className="badge warn">⚠ {activeAgentCount} active agent{activeAgentCount === 1 ? "" : "s"} on this task</span>
+            <span className="muted">Stop running terminals before restoring a checkpoint so agents don&apos;t overwrite restored files.</span>
+          </div>
+        </div>
+      )}
 
       {message && <div className="panel task-inline-notice ok" role="status">{message}</div>}
 
@@ -106,7 +122,7 @@ export default function Checkpoints({ taskId, version, onError }) {
                 </button>
               </div>
               <div className="muted" style={{ fontSize: 12 }}>
-                {new Date(row.created_at + "Z").toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })}
+                {fmtShortDateTime(row.created_at)}
                 {row.agent ? ` · ${row.agent}` : ""}
               </div>
               {row.description && <p className="chk-desc">{row.description}</p>}
@@ -118,13 +134,27 @@ export default function Checkpoints({ taskId, version, onError }) {
                   </div>
                 </details>
               ))}
-              {comparison?.row.id === row.id && (
+              {comparison?.row.id === row.id && (() => {
+                const added = comparison.files.filter((f) => f.action === "add" || f.action === "create").length;
+                const deleted = comparison.files.filter((f) => f.action === "delete").length;
+                const modified = comparison.files.length - added - deleted;
+                return (
                 <div className="chk-diff-box">
-                  <div className="details-subhead">
-                    <h4>{other ? `#${other}` : "Current workspace"} → #{row.id}</h4>
-                    {comparison.preview && comparison.files.length > 0 && (
-                      <button type="button" className="btn small danger" disabled={busy} onClick={restore}>Restore checkpoint</button>
-                    )}
+                  <div className="details-subhead" style={{ flexWrap: "wrap" }}>
+                    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                      <h4>{other ? `#${other}` : "Current workspace"} → #{row.id}</h4>
+                      {comparison.files.length > 0 && (
+                        <span className="badge mono" style={{ fontSize: 11 }}>
+                          {added > 0 ? `+${added} ` : ""}{modified > 0 ? `~${modified} ` : ""}{deleted > 0 ? `-${deleted}` : ""}
+                        </span>
+                      )}
+                    </div>
+                    <div className="row" style={{ gap: 6 }}>
+                      {comparison.preview && comparison.files.length > 0 && (
+                        <button type="button" className="btn small danger" disabled={busy} onClick={restore}>Restore checkpoint</button>
+                      )}
+                      <button type="button" className="btn small" disabled={busy} onClick={() => setComparison(null)}>Close preview</button>
+                    </div>
                   </div>
                   {!comparison.files.length && <p className="muted" style={{ margin: 0 }}>No differences.</p>}
                   {comparison.files.map((file) => (
@@ -138,7 +168,8 @@ export default function Checkpoints({ taskId, version, onError }) {
                     </details>
                   ))}
                 </div>
-              )}
+                );
+              })()}
             </article>
           ))}
         </section>

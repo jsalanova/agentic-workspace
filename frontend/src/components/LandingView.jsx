@@ -4,6 +4,7 @@ import { api } from "../api.js";
 import Icon from "./Icon.jsx";
 import { modeOf } from "../modes.js";
 import { BRIDGE_HTTP } from "./TerminalView.jsx";
+import { parseUtc } from "../time.js";
 
 const PALETTE = ["--iris", "--foam", "--rose", "--gold", "--love", "--pine"];
 const CLI_LABELS = { copilot: "Copilot", agy: "Antigravity", claude: "Claude", shell: "Shell" };
@@ -36,7 +37,7 @@ function Card({ color, index, onClick, className = "", children }) {
 const SEGMENTS = [["DONE", "--pine"], ["IN_REVIEW", "--iris"], ["IN_PROGRESS", "--gold"], ["BLOCKED", "--love"]];
 
 function ago(iso) {
-  const m = Math.max(0, Math.round((Date.now() - new Date(iso + "Z").getTime()) / 60000));
+  const m = Math.max(0, Math.round((Date.now() - parseUtc(iso).getTime()) / 60000));
   return m < 1 ? "now" : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
 }
 

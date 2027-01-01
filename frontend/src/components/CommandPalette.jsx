@@ -22,7 +22,7 @@ function pathFor(hit) {
   }
 }
 
-export default function CommandPalette({ collapsed, onOpen, onCreate, onTheme }) {
+export default function CommandPalette({ collapsed, extraCommands = [], onOpen, onCreate, onTheme }) {
   const dialog = useRef(null);
   const input = useRef(null);
   const [open, setOpen] = useState(false);
@@ -33,6 +33,7 @@ export default function CommandPalette({ collapsed, onOpen, onCreate, onTheme })
   const [loading, setLoading] = useState(false);
   const text = query.trim();
   const commands = [
+    ...extraCommands,
     { title: "New project", kind: "Action", run: onCreate },
     { title: "Toggle theme", kind: "Action", run: onTheme },
     ...pages,
