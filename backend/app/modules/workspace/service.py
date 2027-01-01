@@ -123,6 +123,8 @@ def _default_base(repo_path: str, name: str) -> str:
     for cand in ("main", "master", "develop"):
         if cand != name and git.branch_exists(repo_path, cand):
             return cand
+    if not git.has_head(repo_path):
+        return "main"
     raise Conflict("Cannot tell the base branch of '{}'; check out the base branch and retry".format(name))
 
 
@@ -192,7 +194,8 @@ def start_branches(db: Session, task: Task) -> List[schemas.BranchOut]:
                              "git worktree add {} {} (from {})".format(wt_root, name, base), 0)
                 by_root[root] = (rec.branch, rec.base_branch)
             else:
-                if root in by_root and git.current_branch(repo.path) == by_root[root][0]:
+                cur_branch = _git_call(git.current_branch, repo.path)
+                if root in by_root and cur_branch == by_root[root][0]:
                     branch, base = by_root[root]
                     if rec:
                         rec.branch, rec.base_branch = branch, base
@@ -200,24 +203,29 @@ def start_branches(db: Session, task: Task) -> List[schemas.BranchOut]:
                         rec = TaskBranch(task_id=task.id, repo_id=repo.id, branch=branch, base_branch=base)
                         db.add(rec)
                     db.commit()
+                elif rec and cur_branch == rec.branch:
+                    # Already checked out on this task's branch (including unborn branches with 0 commits yet).
+                    pass
                 elif rec and git.branch_exists(repo.path, rec.branch):
                     _git_call(git.checkout, repo.path, rec.branch)
                     _log(db, task, None, repo, "git", "git checkout {}".format(rec.branch), 0)
                 else:
-                    base = _git_call(git.current_branch, repo.path)
-                    if base.startswith(("task-", "epic-")) or base in _all_task_branches(db):
-                        raise Conflict("Repo '{}' is on task branch '{}'. Check out its base branch first.".format(
-                            repo.name, base))
-                    exists = git.branch_exists(repo.path, name)
-                    if exists and not task.branch_name:
-                        raise Conflict("Branch '{}' already exists in '{}'".format(name, repo.name))
-                    if exists:  # user-defined branch that already exists: reuse it
-                        if base == name:
-                            base = _default_base(repo.path, name)
-                        else:
-                            _git_call(git.checkout, repo.path, name)
+                    base = cur_branch
+                    if base == name:
+                        # Already on this task's own branch (e.g. unborn or created beforehand); adopt it cleanly.
+                        base = _default_base(repo.path, name)
+                        exists = True
                     else:
-                        _git_call(git.checkout, repo.path, name, True)
+                        if base.startswith(("task-", "epic-")) or base in _all_task_branches(db):
+                            raise Conflict("Repo '{}' is on task branch '{}'. Check out its base branch first.".format(
+                                repo.name, base))
+                        exists = git.branch_exists(repo.path, name)
+                        if exists and not task.branch_name:
+                            raise Conflict("Branch '{}' already exists in '{}'".format(name, repo.name))
+                        if exists:  # user-defined branch that already exists: reuse it
+                            _git_call(git.checkout, repo.path, name)
+                        else:
+                            _git_call(git.checkout, repo.path, name, True)
                     if rec:
                         rec.branch, rec.base_branch = name, base
                     else:

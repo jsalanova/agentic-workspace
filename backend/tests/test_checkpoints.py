@@ -141,6 +141,15 @@ def test_checkpoint_and_git_on_unborn_repo_without_commits(client):
     wt_err = client.post(f"/api/tasks/{task_id}/branch")
     assert wt_err.status_code == 409 and "initial commit" in wt_err.json()["detail"].lower()
 
+    # Non-worktree branch creation on an unborn repo is idempotent (Run next works before first commit).
+    assert client.patch(f"/api/projects/{project_id}", json={"use_worktrees": False}).status_code == 200
+    b1 = client.post(f"/api/tasks/{task_id}/branch")
+    assert b1.status_code == 200, b1.text
+    b2 = client.post(f"/api/tasks/{task_id}/branch")
+    assert b2.status_code == 200, b2.text
+    assert b2.json()[0]["branch"] == b1.json()[0]["branch"]
+    assert git.current_branch(str(unborn)) == b1.json()[0]["branch"]
+
     # Once an initial commit is made, HEAD changes from "" to a SHA, invalidating pre-commit restore.
     git._git(str(unborn), "add", "hello.txt")
     git._git(str(unborn), "commit", "-m", "initial")
