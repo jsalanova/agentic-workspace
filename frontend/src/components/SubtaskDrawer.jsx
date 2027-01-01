@@ -141,6 +141,23 @@ export default function SubtaskDrawer({ subtaskId, subtasks, version, onClose, o
     const updated = target === "DONE" ? await api.approve(task.id) : await api.setStatus(task.id, target);
     setTask((t) => ({ ...t, ...updated }));
   });
+  const pickStatus = (target) => run(async () => {
+    if (target === task.status) return;
+    if (target === "DONE") {
+      if (task.status !== "IN_REVIEW") throw new Error("Only subtasks in review can be approved (DONE).");
+      if (!await dialog.confirm("Approve this subtask and mark it done?", { confirmText: "Approve" })) return;
+      const updated = await api.approve(task.id);
+      setTask((t) => ({ ...t, ...updated }));
+      return;
+    }
+    let reason;
+    if (target === "BLOCKED") {
+      reason = await dialog.prompt("Block reason:", "", { title: "Block subtask", confirmText: "Block" });
+      if (!reason) return;
+    }
+    const updated = await api.setStatus(task.id, target, reason);
+    setTask((t) => ({ ...t, ...updated }));
+  });
   const dependencies = task.depends_on.map((id) => subtasks.find((s) => s.id === id));
   const notes = [...task.notes].reverse();
   const latest = notes[0];
@@ -191,6 +208,12 @@ export default function SubtaskDrawer({ subtaskId, subtasks, version, onClose, o
             <h2 id="subtask-title">{task.title}</h2>
             <div className="row subtask-meta">
               <Status value={task.status} />
+              <select className="input subtask-status-select" aria-label="Change subtask status" value={task.status} disabled={busy}
+                onChange={(e) => pickStatus(e.target.value)}>
+                {Object.entries(STATUS).map(([k, label]) => (
+                  <option key={k} value={k} disabled={k === "DONE" && task.status !== "IN_REVIEW"}>{label}</option>
+                ))}
+              </select>
               <span className={`prio-${task.priority}`}>{task.priority.toLowerCase()} priority</span>
               {dependencies.length > 0 && <span>Dependencies: {dependencies.filter((dep) => dep?.status === "DONE").length}/{dependencies.length} done</span>}
               {task.status === "TODO" && dependencies.every((dep) => dep?.status === "DONE") &&

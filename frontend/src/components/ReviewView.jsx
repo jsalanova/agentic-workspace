@@ -150,7 +150,16 @@ function FileDiff({ file, notes, report, onComment }) {
   );
 }
 
-export default function ReviewView({ task, subtasks, target, onSelect, version, onError, onDecision, onReview }) {
+function explainGitError(raw) {
+  if (!raw) return "";
+  const m = raw.match(/Not a valid object name\s+(\S+)/i);
+  if (m) {
+    return `Could not compute diff because base branch "${m[1]}" was not found in this repository. Check the base branch or commit history in the Git tab.`;
+  }
+  return "Could not compute the repository diff. Check the branch and repository status in the Git tab.";
+}
+
+export default function ReviewView({ task, subtasks, target, onSelect, version, onError, onDecision, onReview, onOpenGit }) {
   const [quality, setQuality] = useState(null);
   const repos = quality?.repos;
   const [fileKey, setFileKey] = useState("");
@@ -202,6 +211,7 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
   const files = (repos || []).flatMap((repo) => repo.files.map((f) => ({
     ...f, repo_id: repo.repo_id, name: repo.name, branch: repo.branch, base: repo.base, key: `${repo.repo_id}:${f.path}`,
   })));
+  const repoErrors = (repos || []).filter((repo) => repo.error);
   const file = files.find((f) => f.key === fileKey) || files[0];
   const notes = detail && detail.id === id ? detail.notes.filter((n) => n.review_anchor) : [];
   const pending = subtask?.status === "IN_REVIEW";
@@ -270,12 +280,17 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
           <h3>Code review</h3>
           <p className="muted">Quality gates, AI review findings, subtask approval and line-by-line diff inspection.</p>
         </div>
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row review-head-actions" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          {!files.length && repos && (
+            <span className="muted" style={{ fontSize: 12 }}>
+              {repoErrors.length ? "Fix git diff error to run AI review" : "Make changes on a task branch to run AI review"}
+            </span>
+          )}
           <button type="button" className="btn small" disabled={busy} onClick={() => { onError(""); setRefresh((n) => n + 1); }}>
             ↻ Refresh
           </button>
           <button type="button" className="btn small primary" disabled={busy || !files.length} onClick={startReview}
-            title={!files.length ? "Requires file changes on a task branch" : "Launch Reviewer agent session"}>
+            title={!files.length ? (repoErrors.length ? "Resolve git diff error first" : "Requires file changes on a task branch") : "Launch Reviewer agent session"}>
             Run AI Review
           </button>
         </div>
@@ -343,8 +358,8 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
           </div>
           <div className="review-scope-pills">
             {repos?.map((repo) => (
-              <span key={repo.repo_id} className="badge">
-                <b>{repo.name}</b> · {repo.error ? repo.error : !repo.branch ? "no task branch" :
+              <span key={repo.repo_id} className={`badge ${repo.error ? "fail" : ""}`}>
+                <b>{repo.name}</b> · {repo.error ? "diff unavailable" : !repo.branch ? "no task branch" :
                   repo.working ? "commits + working tree" : "commits only"}
                 {repo.truncated ? " · partial" : ""}
               </span>
@@ -352,7 +367,29 @@ export default function ReviewView({ task, subtasks, target, onSelect, version, 
           </div>
         </div>
 
-        {repos && !files.length && (
+        {repoErrors.length > 0 && (
+          <div className="panel review-error-alert" role="alert">
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+              <div style={{ flex: "1 1 280px", minWidth: 0 }}>
+                <strong>Diff unavailable for {repoErrors.map((r) => r.name).join(", ")}</strong>
+                {repoErrors.map((r) => (
+                  <div key={r.repo_id} style={{ marginTop: 4 }}>
+                    <p style={{ margin: 0, fontSize: 13 }}>{explainGitError(r.error)}</p>
+                    <details style={{ marginTop: 4 }}>
+                      <summary className="muted" style={{ fontSize: 12, cursor: "pointer" }}>Technical details ({r.name})</summary>
+                      <code style={{ fontSize: 12, display: "block", marginTop: 4 }}>{r.error}</code>
+                    </details>
+                  </div>
+                ))}
+              </div>
+              {onOpenGit && (
+                <button type="button" className="btn small" onClick={onOpenGit}>Open Git tab</button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {repos && !files.length && !repoErrors.length && (
           <div className="panel git-history-empty muted">
             No file changes to display. Create a task branch in <b>Git</b> and make changes to review them here.
           </div>

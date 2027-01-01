@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import { BRIDGE_HTTP } from "./TerminalView.jsx";
+import { dialog } from "./Dialog.jsx";
 
 const CLIS = [
   { id: "copilot", label: "Copilot CLI" },
@@ -24,13 +25,20 @@ const fmtProfile = (p, fallbackCli = "") => {
 
 async function bridgePost(path, body = {}) {
   try {
-    await fetch(`${BRIDGE_HTTP}${path}`, {
+    const res = await fetch(`${BRIDGE_HTTP}${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-  } catch {
-    // Bridge may be offline; backend state is already persisted and bridge re-attaches when started.
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      const detail = typeof data?.detail === "string" ? data.detail : `HTTP ${res.status}`;
+      return { ok: false, error: detail };
+    }
+    const data = await res.json().catch(() => null);
+    return { ok: true, data };
+  } catch (e) {
+    return { ok: false, error: e?.message || "Cannot reach host terminal bridge" };
   }
 }
 
@@ -40,6 +48,8 @@ export function TaskAgentConfigModal({ task, activeCli = "", onClose, onSaved, o
   const [accounts, setAccounts] = useState([]);
   const [draft, setDraft] = useState({ executor: {}, reviewer: {}, planner: {} });
   const [saving, setSaving] = useState(false);
+  const [localError, setLocalError] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
   const fallbackCli = activeCli || localStorage.getItem("cli") || "copilot";
 
   useEffect(() => {
@@ -48,7 +58,10 @@ export function TaskAgentConfigModal({ task, activeCli = "", onClose, onSaved, o
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  useEffect(() => {
+  const loadConfig = () => {
+    setLoadFailed(false);
+    setLocalError("");
+    setCfg(null);
     Promise.all([
       api.taskAgentConfig(task.id, fallbackCli),
       api.modelCatalog().catch(() => ({})),
@@ -62,7 +75,14 @@ export function TaskAgentConfigModal({ task, activeCli = "", onClose, onSaved, o
         reviewer: { ...(c.overrides?.reviewer || {}) },
         planner: { ...(c.overrides?.planner || {}) },
       });
-    }).catch((e) => onError(e.message));
+    }).catch((e) => {
+      setLoadFailed(true);
+      setLocalError(e?.message || String(e));
+    });
+  };
+
+  useEffect(() => {
+    loadConfig();
   }, [task.id, fallbackCli]);
 
   const setField = (role, key, val) => {
@@ -75,8 +95,9 @@ export function TaskAgentConfigModal({ task, activeCli = "", onClose, onSaved, o
   const save = async (e) => {
     e.preventDefault();
     setSaving(true);
+    setLocalError("");
     try {
-      onError("");
+      onError?.("");
       const cleaned = {};
       for (const role of ["executor", "reviewer", "planner"]) {
         const cur = draft[role] || {};
@@ -87,7 +108,7 @@ export function TaskAgentConfigModal({ task, activeCli = "", onClose, onSaved, o
       onSaved?.(updated);
       onClose();
     } catch (err) {
-      onError(err.message);
+      setLocalError(err?.message || String(err));
     } finally {
       setSaving(false);
     }
@@ -95,10 +116,10 @@ export function TaskAgentConfigModal({ task, activeCli = "", onClose, onSaved, o
 
   return (
     <div className="modal-bg" onClick={onClose}>
-      <form className="modal agent-cfg-modal" onClick={(e) => e.stopPropagation()} onSubmit={save}>
+      <form className="modal agent-cfg-modal" role="dialog" aria-modal="true" aria-labelledby="agent-cfg-title" onClick={(e) => e.stopPropagation()} onSubmit={save}>
         <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
           <div>
-            <h2 style={{ margin: 0 }}>Task agent profiles</h2>
+            <h2 id="agent-cfg-title" style={{ margin: 0 }}>Task agent profiles</h2>
             <p className="muted" style={{ margin: "4px 0 0", fontSize: 12.5 }}>
               Override CLI, account, or model for <b>#{task.id} · {task.title}</b>. Leave empty to inherit global defaults from Tools.
             </p>
@@ -106,9 +127,16 @@ export function TaskAgentConfigModal({ task, activeCli = "", onClose, onSaved, o
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">×</button>
         </div>
 
-        {!cfg ? (
+        {localError && (
+          <div className="error modal-error" role="alert">
+            <span>{localError}</span>
+            {loadFailed && <button type="button" className="btn small" onClick={loadConfig}>Retry</button>}
+          </div>
+        )}
+
+        {!cfg && !loadFailed ? (
           <div className="skeleton" style={{ height: 140, margin: "14px 0" }} />
-        ) : (
+        ) : cfg ? (
           <div className="agent-cfg-roles">
             {[
               { id: "executor", label: "Executor", hint: "Writes code, tests, and runs verify" },
@@ -127,7 +155,7 @@ export function TaskAgentConfigModal({ task, activeCli = "", onClose, onSaved, o
                       <strong>{label}</strong> <span className="muted" style={{ fontSize: 12 }}>— {hint}</span>
                     </div>
                     <span className="badge mono" style={{ fontSize: 11 }}>
-                      Global: {fmtProfile(eff, fallbackCli)}
+                      Effective: {fmtProfile(eff, fallbackCli)}
                     </span>
                   </div>
                   <div className={`agent-cfg-fields ${resolvedCli === "copilot" ? "cols-5" : ""}`}>
@@ -176,15 +204,15 @@ export function TaskAgentConfigModal({ task, activeCli = "", onClose, onSaved, o
               );
             })}
           </div>
-        )}
+        ) : null}
 
         <div className="row" style={{ justifyContent: "space-between", marginTop: 12 }}>
-          <button type="button" className="btn small" onClick={() => setDraft({ executor: {}, reviewer: {}, planner: {} })}>
+          <button type="button" className="btn small" disabled={!cfg || saving} onClick={() => setDraft({ executor: {}, reviewer: {}, planner: {} })}>
             Reset all to global
           </button>
           <div className="row" style={{ gap: 8 }}>
             <button type="button" className="btn" onClick={onClose}>Cancel</button>
-            <button className="btn primary" disabled={saving}>{saving ? "Saving…" : "Save overrides"}</button>
+            <button className="btn primary" disabled={!cfg || saving}>{saving ? "Saving…" : "Save overrides"}</button>
           </div>
         </div>
       </form>
@@ -192,9 +220,9 @@ export function TaskAgentConfigModal({ task, activeCli = "", onClose, onSaved, o
   );
 }
 
-export function AutopilotMenu({ task, state, disabled, onRefresh, onOpenConfig, onError }) {
+export function AutopilotMenu({ task, state, disabled, readySubtask, pipeBusy, onStartPipeline, onBridgeWarn, onRefresh, onOpenConfig, onError }) {
   const [open, setOpen] = useState(false);
-  const [autoApprove, setAutoApprove] = useState(true);
+  const [autoApprove, setAutoApprove] = useState(false);
   const [maxRounds, setMaxRounds] = useState(2);
   const [busy, setBusy] = useState(false);
   const wrap = useRef(null);
@@ -202,8 +230,13 @@ export function AutopilotMenu({ task, state, disabled, onRefresh, onOpenConfig, 
   useEffect(() => {
     if (!open) return;
     const onDoc = (e) => { if (wrap.current && !wrap.current.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
     document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [open]);
 
   const activeRun = state?.run && ["running", "paused", "waiting_human"].includes(state.run.status);
@@ -213,15 +246,25 @@ export function AutopilotMenu({ task, state, disabled, onRefresh, onOpenConfig, 
     setBusy(true);
     try {
       onError("");
+      onBridgeWarn?.("");
       await api.startAutopilot(task.id, { auto_approve_slices: autoApprove, max_rounds: Number(maxRounds) || 2 });
-      await bridgePost(`/autopilot/drive/${task.id}`, { default_cli: localStorage.getItem("cli") || "copilot" });
+      const br = await bridgePost(`/autopilot/drive/${task.id}`, { default_cli: localStorage.getItem("cli") || "copilot" });
+      if (!br.ok) {
+        onBridgeWarn?.(`Autopilot state was saved, but the host terminal bridge did not respond (${br.error}). Start it with ./host/run.sh and click Retry bridge.`);
+      }
       setOpen(false);
       onRefresh?.();
     } catch (e) {
-      onError(e.message);
+      onError(e?.message || String(e));
     } finally {
       setBusy(false);
     }
+  };
+
+  const runNext = async () => {
+    if (!onStartPipeline || !readySubtask || pipeBusy || activeRun) return;
+    setOpen(false);
+    await onStartPipeline();
   };
 
   return (
@@ -229,31 +272,52 @@ export function AutopilotMenu({ task, state, disabled, onRefresh, onOpenConfig, 
       <button
         type="button"
         className={`btn small ${activeRun ? "good" : ""}`}
+        aria-expanded={open}
+        aria-haspopup="dialog"
         disabled={disabled || activeRun}
         onClick={() => setOpen((o) => !o)}
-        title="Optional multi-agent Autopilot loop: Executor → Verify → Reviewer across subtasks until final human review"
+        title="Run the next ready subtask step-by-step or start a multi-subtask Autopilot loop"
       >
-        ⚡ {activeRun ? `Autopilot (${state.run.status.replace("_", " ")})` : "Autopilot ▾"}
+        {activeRun ? `⚡ Autopilot (${state.run.status.replace("_", " ")})` : pipeBusy ? "Preparing…" : "▶ Run ▾"}
       </button>
       {open && !activeRun && (
-        <div className="menu autopilot-popover" onClick={(e) => e.stopPropagation()}>
-          <div className="ap-pop-head">
-            <strong>⚡ Start Autopilot</strong>
-            <span className="muted" style={{ fontSize: 11.5 }}>Optional · visible tmux</span>
+        <div className="menu autopilot-popover" role="dialog" aria-label="Run task agents" onClick={(e) => e.stopPropagation()}>
+          {readySubtask && onStartPipeline && (
+            <div className="ap-pop-single">
+              <div className="ap-pop-head">
+                <strong>Single subtask</strong>
+                <span className="muted" style={{ fontSize: 11.5 }}>Checkpoint → Executor → Reviewer</span>
+              </div>
+              <button type="button" className="btn small" style={{ width: "100%", justifyContent: "space-between" }} disabled={pipeBusy} onClick={runNext}>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  ▶ Run next: #{readySubtask.id} {readySubtask.title}
+                </span>
+              </button>
+            </div>
+          )}
+
+          <div className="ap-pop-head" style={readySubtask && onStartPipeline ? { marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--hl-low)" } : undefined}>
+            <strong>⚡ Autopilot loop</strong>
+            <span className="muted" style={{ fontSize: 11.5 }}>Multi-subtask · visible tmux</span>
           </div>
+          {readySubtask && (
+            <div className="muted" style={{ fontSize: 12, lineHeight: 1.4 }}>
+              Next up: <b>#{readySubtask.id}</b> {readySubtask.title}
+            </div>
+          )}
           <label className="wt-toggle" style={{ padding: "8px 10px" }}>
             <input type="checkbox" checked={autoApprove} onChange={(e) => setAutoApprove(e.target.checked)} />
             <span>
-              <b>Auto-approve slices</b>
+              <b>Auto-approve subtasks</b>
               <small className="muted">
                 {autoApprove
-                  ? "Reviewer marks approved slices DONE and continues until final human review."
-                  : "Pause after each slice for your approval."}
+                  ? "Reviewer marks approved subtasks DONE automatically until final review."
+                  : "Recommended: pause after each subtask for your manual approval."}
               </small>
             </span>
           </label>
           <label className="field" style={{ margin: "6px 0" }}>
-            <span>Max rounds per slice (Executor → Reviewer)</span>
+            <span>Max rounds per subtask (Executor → Reviewer)</span>
             <select className="input" value={maxRounds} onChange={(e) => setMaxRounds(Number(e.target.value))}>
               <option value={1}>1 round (escalate immediately if changes needed)</option>
               <option value={2}>2 rounds (recommended)</option>
@@ -281,14 +345,19 @@ export function AutopilotMenu({ task, state, disabled, onRefresh, onOpenConfig, 
   );
 }
 
-export function AutopilotStrip({ task, state, onRefresh, onAttachSession, onOpenReview, onOpenLearnings, onError }) {
+export function AutopilotStrip({ task, state, bridgeNotice = "", onClearBridgeNotice, onRefresh, onAttachSession, onOpenReview, onOpenLearnings, onError }) {
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
   const [dismissedId, setDismissedId] = useState(null);
+  const [bridgeWarn, setBridgeWarn] = useState("");
+
+  useEffect(() => {
+    if (bridgeNotice) setBridgeWarn(bridgeNotice);
+  }, [bridgeNotice]);
 
   const run = state?.run;
   if (!run) return null;
-  if (["stopped", "failed"].includes(run.status) && dismissedId === run.id) return null;
+  if (["stopped", "failed", "completed"].includes(run.status) && dismissedId === run.id) return null;
 
   const isRunning = run.status === "running";
   const isWaiting = run.status === "waiting_human";
@@ -304,7 +373,7 @@ export function AutopilotStrip({ task, state, onRefresh, onAttachSession, onOpen
       await fn();
       onRefresh?.();
     } catch (e) {
-      onError(e.message);
+      onError(e?.message || String(e));
     } finally {
       setBusy(false);
     }
@@ -312,26 +381,66 @@ export function AutopilotStrip({ task, state, onRefresh, onAttachSession, onOpen
 
   const pause = () => act(async () => {
     await api.pauseAutopilot(task.id);
-    await bridgePost(`/autopilot/stop/${task.id}`);
+    const br = await bridgePost(`/autopilot/stop/${task.id}`);
+    if (!br.ok) {
+      setBridgeWarn(`Autopilot marked paused, but the host bridge could not be reached to halt the live agent (${br.error}). Verify or stop the tmux session on the host.`);
+    } else {
+      setBridgeWarn("");
+      onClearBridgeNotice?.();
+    }
   });
 
   const resume = () => act(async () => {
     await api.resumeAutopilot(task.id);
-    await bridgePost(`/autopilot/drive/${task.id}`, { default_cli: localStorage.getItem("cli") || "copilot" });
+    const br = await bridgePost(`/autopilot/drive/${task.id}`, { default_cli: localStorage.getItem("cli") || "copilot" });
+    if (!br.ok) {
+      setBridgeWarn(`Autopilot state resumed, but the host terminal bridge did not respond (${br.error}). Start it with ./host/run.sh and click Retry bridge.`);
+    } else {
+      setBridgeWarn("");
+      onClearBridgeNotice?.();
+    }
   });
 
-  const stop = () => act(async () => {
-    await api.stopAutopilot(task.id);
-    await bridgePost(`/autopilot/stop/${task.id}`);
+  const retryBridge = () => act(async () => {
+    const br = await bridgePost(`/autopilot/drive/${task.id}`, { default_cli: localStorage.getItem("cli") || "copilot" });
+    if (!br.ok) {
+      setBridgeWarn(`Host terminal bridge is still unreachable (${br.error}). Start it with ./host/run.sh.`);
+    } else {
+      setBridgeWarn("");
+      onClearBridgeNotice?.();
+    }
   });
+
+  const stop = async () => {
+    if (!(await dialog.confirm("Stop Autopilot? Stopped runs cannot be resumed.", { danger: true, confirmText: "Stop Autopilot" }))) return;
+    await act(async () => {
+      await api.stopAutopilot(task.id);
+      const br = await bridgePost(`/autopilot/stop/${task.id}`);
+      if (!br.ok) {
+        setBridgeWarn(`Autopilot marked stopped, but the host bridge could not halt the live tmux process (${br.error}). Check running terminals or stop tmux on the host.`);
+      } else {
+        setBridgeWarn("");
+        onClearBridgeNotice?.();
+      }
+    });
+  };
 
   const sendAnswer = (action) => act(async () => {
     const updated = await api.answerAutopilot(task.id, { action, answer });
     setAnswer("");
     if (updated?.run?.status === "running") {
-      await bridgePost(`/autopilot/drive/${task.id}`, { default_cli: localStorage.getItem("cli") || "copilot" });
+      const br = await bridgePost(`/autopilot/drive/${task.id}`, { default_cli: localStorage.getItem("cli") || "copilot" });
+      if (!br.ok) {
+        setBridgeWarn(`Decision saved, but the host terminal bridge did not respond (${br.error}). Start it with ./host/run.sh and click Retry bridge.`);
+      } else {
+        setBridgeWarn("");
+        onClearBridgeNotice?.();
+      }
     } else if (action === "stop") {
-      await bridgePost(`/autopilot/stop/${task.id}`);
+      const br = await bridgePost(`/autopilot/stop/${task.id}`);
+      if (!br.ok) {
+        setBridgeWarn(`Autopilot marked stopped, but the host bridge could not halt the live tmux process (${br.error}).`);
+      }
     }
   });
 
@@ -393,6 +502,18 @@ export function AutopilotStrip({ task, state, onRefresh, onAttachSession, onOpen
           )}
         </div>
       </div>
+
+      {bridgeWarn && (
+        <div className="ap-bridge-alert" role="alert">
+          <span>⚠ {bridgeWarn}</span>
+          <div className="row" style={{ gap: 6, flex: "none" }}>
+            {isRunning && (
+              <button type="button" className="btn small" disabled={busy} onClick={retryBridge}>Retry bridge</button>
+            )}
+            <button type="button" className="icon-btn" aria-label="Dismiss bridge warning" onClick={() => { setBridgeWarn(""); onClearBridgeNotice?.(); }}>×</button>
+          </div>
+        </div>
+      )}
 
       {isWaiting && (
         <div className="ap-escalation">

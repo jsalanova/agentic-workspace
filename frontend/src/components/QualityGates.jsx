@@ -100,13 +100,17 @@ export function ProjectQuality({ project, onSaved, onError }) {
 export function QualityGates({ quality }) {
   if (!quality) return null;
   const { gates, blockers } = quality;
+  const warningCount = gates.filter((g) => g.mode === "warning" && g.issues.length > 0).length;
+  const headerBadge = blockers.length > 0
+    ? <span className="badge fail">Approval blocked</span>
+    : warningCount > 0
+      ? <span className="badge warn">Ready with warnings ({warningCount})</span>
+      : <span className="badge ok">All checks passed</span>;
   return (
     <section className="panel quality-gates review-card">
       <div className="details-subhead">
         <h4>Definition of Done</h4>
-        {blockers.length > 0
-          ? <span className="badge fail">Approval blocked</span>
-          : <span className="badge ok">Ready</span>}
+        {headerBadge}
       </div>
       {!gates.length && <p className="muted" style={{ margin: 0, fontSize: 13 }}>All project checks are disabled.</p>}
       <div className="quality-rules-list">

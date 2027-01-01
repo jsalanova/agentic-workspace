@@ -144,6 +144,9 @@ export default function App() {
   const [loaded, setLoaded] = useState({ projects: false, repos: false }); // lets the home show placeholders instead of popping in
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
+  const reportError = useCallback((msg) => {
+    setError(typeof msg === "string" ? msg : msg?.message || (msg ? String(msg) : ""));
+  }, []);
   const [theme, setTheme] = useState(() => localStorage.getItem("theme") || "main");
 
   const toggleRef = useRef(null);
@@ -255,14 +258,16 @@ export default function App() {
   };
   const closeTerm = async (id) => {
     const agent = center.agents.find((a) => a.key === id);
-    if (!agent) return;
-    const title = agent.tab?.title || agent.rec?.task_title || id;
-    if (agent.state !== "Ended" && !(await dialog.confirm(`Stop session "${title}"?`, { danger: true, confirmText: "Stop session" }))) return;
+    const tab = terms.find((t) => t.id === id);
+    if (!agent && !tab) return;
+    const title = agent?.tab?.title || agent?.rec?.task_title || tab?.title || id;
+    const isEnded = agent ? agent.state === "Ended" : (status[id] || "idle") === "idle";
+    if (!isEnded && !(await dialog.confirm(`Stop session "${title}"?`, { danger: true, confirmText: "Stop session" }))) return;
     try {
       const res = await fetch(`${BRIDGE_HTTP}/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
     } catch (e) {
-      setError(`Could not stop session: ${e.message}`);
+      reportError(`Could not stop session: ${e?.message || String(e)}`);
       return;
     }
     const remove = (prev) => { const next = { ...prev }; delete next[id]; return next; };
@@ -326,21 +331,26 @@ export default function App() {
   useEffect(load, [load]);
   useEffect(() => subscribeEvents(() => { load(); setVersion((v) => v + 1); }), [load]);
 
-  // Global watcher for active pipelines: if a tracked subtask enters IN_REVIEW while user is on another view, auto-launch Reviewer.
+  // Single global watcher for active pipelines: deduplicated so rapid SSE events never launch duplicate Reviewer terminals.
+  const launchedReviewsRef = useRef(new Set());
   useEffect(() => {
     const entries = Object.entries(pipelines).filter(([, p]) => p && !p.reviewed && p.stage !== "done");
     if (!entries.length) return;
     entries.forEach(([tidStr, pipe]) => {
+      const dedupeKey = `${tidStr}:${pipe.subtaskId}`;
       api.subtask(pipe.subtaskId).then((sub) => {
         if (sub.status === "IN_REVIEW") {
+          if (launchedReviewsRef.current.has(dedupeKey)) return;
+          launchedReviewsRef.current.add(dedupeKey);
           setTaskPipeline(Number(tidStr), (cur) => (cur ? { ...cur, stage: "approval", reviewed: true } : null));
           openTerminal({ id: Number(tidStr), title: pipe.taskTitle || `Task #${tidStr}` }, "reviewer", true, "", pipe.reviewerCli || "");
         } else if (sub.status === "DONE") {
+          launchedReviewsRef.current.delete(dedupeKey);
           setTaskPipeline(Number(tidStr), (cur) => (cur ? { ...cur, stage: "done" } : null));
         }
       }).catch(() => {});
     });
-  }, [version]);
+  }, [version, pipelines]);
 
   const project = projects.find((p) => p.id === route.projectId);
   const goProject = () => go(`/project/${route.projectId}`);
@@ -353,33 +363,33 @@ export default function App() {
       onTerminal={(a) => {
         if (a.tab) { setActiveTerm(a.key); setDockOpen(true); }
         else reopenTerminal(a.rec, a.connected);
-      }} onError={setError} />;
+      }} onError={reportError} />;
   } else if (route.page === "repos") {
-    content = <ReposView version={version} onError={setError} />;
+    content = <ReposView version={version} onError={reportError} />;
   } else if (route.page === "knowledge") {
-    content = <KnowledgeView guideId={route.guideId} projects={projects} version={version} onError={setError} />;
+    content = <KnowledgeView guideId={route.guideId} projects={projects} version={version} onError={reportError} />;
   } else if (route.page === "tools") {
-    content = <ToolsView version={version} onError={setError} />;
+    content = <ToolsView version={version} onError={reportError} />;
   } else if (route.page === "skills") {
-    content = <SkillsView skillId={route.skillId} version={version} onError={setError} />;
+    content = <SkillsView skillId={route.skillId} version={version} onError={reportError} />;
   } else if (route.page === "initiatives") {
     content = <InitiativesView initiativeId={route.initiativeId} showDocument={route.document} projects={projects} version={version} onOpen={(id) => go(id ? `/initiatives/${id}` : "/initiatives")} onOpenTerminal={openInitiativeTerminal}
-      onOpenTask={(t) => go(`/project/${t.project_id}/task/${t.id}`)} onError={setError} />;
+      onOpenTask={(t) => go(`/project/${t.project_id}/task/${t.id}`)} onError={reportError} />;
   } else if (route.page === "todo") {
-    content = <TodoView projects={projects} version={version} onError={setError} onChange={refreshTodos} />;
+    content = <TodoView projects={projects} version={version} onError={reportError} onChange={refreshTodos} />;
   } else if (route.page === "templates") {
-    content = <TemplatesView version={version} onError={setError} />;
+    content = <TemplatesView version={version} onError={reportError} />;
   } else if (route.page === "context") {
-    content = <ContextView kind="global" version={version} onError={setError} />;
+    content = <ContextView kind="global" version={version} onError={reportError} />;
   } else if (route.page === "project") {
     content = <ProjectView key={route.projectId} projectId={route.projectId} center={center} repos={repos} version={version}
-      onOpenTask={(id) => go(`/project/${route.projectId}/task/${id}`)} onOpenTerminal={openTerminal} onDeleted={() => go("/")} onError={setError} />;
+      onOpenTask={(id) => go(`/project/${route.projectId}/task/${id}`)} onOpenTerminal={openTerminal} onDeleted={() => go("/")} onError={reportError} />;
   } else if (route.page === "task" && project) {
     content = <TaskView key={route.taskId} taskId={route.taskId} initialDoc={route.doc} initialSubtask={route.subtaskId} reviewId={route.reviewId} showGit={route.git} project={project} repos={repos} version={version}
       pipeline={pipelines[route.taskId] || null} onSetPipeline={(v) => setTaskPipeline(route.taskId, v)}
-      onBack={goProject} onDeleted={goProject} onOpenTask={(id) => go(`/project/${project.id}/task/${id}`)} onOpenTerminal={openTerminal} onReopenTerminal={reopenTerminal} onAttachSession={attachSession} onError={setError} />;
+      onBack={goProject} onDeleted={goProject} onOpenTask={(id) => go(`/project/${project.id}/task/${id}`)} onOpenTerminal={openTerminal} onReopenTerminal={reopenTerminal} onAttachSession={attachSession} onError={reportError} />;
   } else if (route.page === "home") {
-    content = <LandingView center={center} loaded={loaded} repos={repos} projects={projects} version={version} onOpen={go} onCreate={createProject} onReopen={reopenTerminal} onError={setError} />;
+    content = <LandingView center={center} loaded={loaded} repos={repos} projects={projects} version={version} onOpen={go} onCreate={createProject} onReopen={reopenTerminal} onError={reportError} />;
   } else {
     content = <div className="empty">Select or create a project to get started.</div>;
   }
@@ -488,7 +498,12 @@ export default function App() {
       </aside>
 
       <main className="main">
-        {error && <motion.div className="error" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>{error}</motion.div>}
+        {error && (
+          <motion.div className="error global-error" role="alert" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
+            <span className="global-error-text">{typeof error === "string" ? error : error?.message || String(error)}</span>
+            <button type="button" className="icon-btn error-close" aria-label="Dismiss error" onClick={() => setError("")}>×</button>
+          </motion.div>
+        )}
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={pageKey} className="page-transition"
             initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}
@@ -499,16 +514,20 @@ export default function App() {
         <TerminalDock terms={terms} activeId={activeTerm} open={dockOpen} height={dockHeight}
           status={status} setStatus={setStatus} activity={activity} setActivity={setActivity}
           onSelect={setActiveTerm} onClose={closeTerm} onToggle={() => setDockOpen((o) => !o)} onHeight={setHeight}
+          onError={reportError}
           onCloseAll={() => { setTerms([]); setActiveTerm(null); }}
-          onNew={(mode, cli) => {
+          onNew={async (mode, cli) => {
             const t = terms.find((x) => x.id === activeTerm) || terms[0];
-            if (t && !t.initiativeId) openTerminal({ id: t.taskId, title: t.title.replace(/( — .+)?( \(\d+\))?$/, "") }, mode, true, "", cli);
+            if (!t || t.initiativeId) return;
+            const fallback = { id: t.taskId, title: t.title.replace(/( — .+)?( \(\d+\))?$/, "") };
+            const fullTask = await api.task(t.taskId).catch(() => fallback);
+            openTerminal(fullTask, mode, true, "", cli);
           }} />
       </main>
 
       <AnimatePresence>
         {creating && (
-          <NewProject repos={repos} onError={setError} onClose={() => setCreating(false)}
+          <NewProject repos={repos} onError={reportError} onClose={() => setCreating(false)}
             onCreated={(p) => { setCreating(false); load(); go(`/project/${p.id}`); }} />
         )}
       </AnimatePresence>

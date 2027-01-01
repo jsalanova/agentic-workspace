@@ -11,7 +11,7 @@ const BAR_H = 47;
 const FONT_MIN = 9, FONT_MAX = 24, FONT_DEFAULT = 13;
 const BASE_TITLE = document.title;
 
-export default function TerminalDock({ terms, activeId, open, height, onSelect, onClose, onCloseAll, onNew, onToggle, onHeight,
+export default function TerminalDock({ terms, activeId, open, height, onSelect, onClose, onCloseAll, onNew, onToggle, onHeight, onError,
   status, setStatus, activity, setActivity }) {
   const [fontSize, setFontSize] = useState(() => Math.min(FONT_MAX, Math.max(FONT_MIN, Number(localStorage.getItem("termFont")) || FONT_DEFAULT)));
   const senders = useRef({});
@@ -45,10 +45,16 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
 
   const closeAll = async () => {
     if (!(await dialog.confirm(`Kill all ${terms.length} terminals (and any orphaned bridge processes)?`, { danger: true, confirmText: "Kill all" }))) return;
+    try {
+      const res = await fetch(`${BRIDGE_HTTP}/sessions`, { method: "DELETE" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch (e) {
+      onError?.(`Could not reach host terminal bridge to stop all sessions (${e?.message || "bridge unreachable"}). Terminals were kept open so running agents are not hidden.`);
+      return;
+    }
     onCloseAll();
     setStatus({});
     setActivity({});
-    try { await fetch(`${BRIDGE_HTTP}/sessions`, { method: "DELETE" }); } catch { /* bridge is down */ }
   };
 
   const startDrag = (e) => {
@@ -81,26 +87,31 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
             const act = activity[t.id];
             const needsInput = isNeedsInput(act);
             const isDone = act === "done";
-            const tip = needsInput
-              ? "Needs your input"
-              : act === "working"
-                ? "Working…"
-                : isDone
-                  ? "Finished — ready for next prompt"
-                  : undefined;
+            const isError = act === "error";
+            const tip = isError
+              ? "Disconnected — click to retry"
+              : needsInput
+                ? "Needs your input"
+                : act === "working"
+                  ? "Working…"
+                  : isDone
+                    ? "Finished — ready for next prompt"
+                    : undefined;
             return (
-              <div key={t.id} className={`dock-tab ${t.id === activeId ? "active" : ""} ${needsInput ? "attention" : isDone ? "done" : ""}`}
+              <div key={t.id} className={`dock-tab ${t.id === activeId ? "active" : ""} ${isError ? "error-tab" : needsInput ? "attention" : isDone ? "done" : ""}`}
                 title={tip}
                 onClick={() => {
                   onSelect(t.id);
                   if (!open) onToggle();
                   if (isDone) setAct(t.id)(null);
                 }}>
-                {needsInput
-                  ? <span className="bell" aria-label="needs input">🔔</span>
-                  : isDone
-                    ? <span className="dock-done-icon" aria-label="done">✓</span>
-                    : <span className={`dot ${act === "working" ? "working" : status[t.id] || "idle"}`} />}
+                {isError
+                  ? <span className="dock-err-icon" aria-label="disconnected">!</span>
+                  : needsInput
+                    ? <span className="bell" aria-label="needs input">🔔</span>
+                    : isDone
+                      ? <span className="dock-done-icon" aria-label="done">✓</span>
+                      : <span className={`dot ${act === "working" ? "working" : status[t.id] || "idle"}`} />}
                 <span title={modeOf(t.mode).label}>{modeOf(t.mode).icon}</span>
                 <span className="dock-tab-title">{t.title}</span>
                 <button className="dock-x" title="Close and kill session" onClick={(e) => { e.stopPropagation(); onClose(t.id); }}>×</button>
@@ -109,7 +120,7 @@ export default function TerminalDock({ terms, activeId, open, height, onSelect, 
           })}
         </div>
         {active && !active.initiativeId && <SkillMenu taskId={active.taskId} disabled={(status[active.id] || "idle") !== "running" || !open} onPick={applySkill} />}
-        <ModeMenu up label="+ Terminal" title="New terminal for the active task" onPick={onNew} />
+        {active && !active.initiativeId && <ModeMenu up label="+ Terminal" title="New terminal for the active task" onPick={onNew} />}
         <div className="font-ctl" title="Terminal text size (terminals only)">
           <button className="btn small icon-only" onClick={() => changeFont(-1)} disabled={fontSize <= FONT_MIN} aria-label="Smaller text">A−</button>
           <button className="font-val" onClick={() => changeFont(0)} title="Reset to default">{fontSize}</button>

@@ -16,8 +16,13 @@ export default function LearningsModal({ task, onClose, onError }) {
   const [drafts, setDrafts] = useState({});
   const [applied, setApplied] = useState({});
   const [busyId, setBusyId] = useState("");
+  const [localError, setLocalError] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
 
-  useEffect(() => {
+  const loadLearnings = () => {
+    setLoadFailed(false);
+    setLocalError("");
+    setItems(null);
     api.taskLearnings(task.id)
       .then((list) => {
         setItems(list);
@@ -30,8 +35,21 @@ export default function LearningsModal({ task, onClose, onError }) {
           },
         ])));
       })
-      .catch((e) => onError(e.message));
+      .catch((e) => {
+        setLoadFailed(true);
+        setLocalError(e?.message || String(e));
+      });
+  };
+
+  useEffect(() => {
+    loadLearnings();
   }, [task.id]);
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose?.(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const edit = (id, patch) => setDrafts((d) => ({ ...d, [id]: { ...d[id], ...patch } }));
 
@@ -39,7 +57,8 @@ export default function LearningsModal({ task, onClose, onError }) {
     const d = drafts[id];
     if (!d || !d.title.trim() || !d.content.trim() || busyId) return;
     setBusyId(id);
-    onError("");
+    setLocalError("");
+    onError?.("");
     try {
       const target = d.dest === "project_context" ? "project_context" : "guide";
       const scope = d.dest === "guide:global" ? "global" : "project";
@@ -51,7 +70,7 @@ export default function LearningsModal({ task, onClose, onError }) {
       });
       setApplied((a) => ({ ...a, [id]: res.message }));
     } catch (e) {
-      onError(e.message);
+      setLocalError(e?.message || String(e));
     } finally {
       setBusyId("");
     }
@@ -60,12 +79,12 @@ export default function LearningsModal({ task, onClose, onError }) {
   return (
     <motion.div className="modal-bg" onClick={onClose}
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      <motion.div className="modal learn-modal" onClick={(e) => e.stopPropagation()}
+      <motion.div className="modal learn-modal" role="dialog" aria-modal="true" aria-labelledby="learn-modal-title" onClick={(e) => e.stopPropagation()}
         initial={{ opacity: 0, y: 20, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 20, scale: 0.97 }} transition={{ type: "spring", stiffness: 380, damping: 30 }}>
         <div className="learn-head">
           <div style={{ minWidth: 0 }}>
-            <h2 style={{ margin: 0 }}>✦ Extract learnings <span className="muted">· Task #{task.id}</span></h2>
+            <h2 id="learn-modal-title" style={{ margin: 0 }}>✦ Extract learnings <span className="muted">· Task #{task.id}</span></h2>
             <p className="muted" style={{ margin: "4px 0 0", fontSize: 12.5 }}>
               Grounded retrospective proposals extracted from verify failures, review feedback, blockers, and journal decisions. Nothing is saved until you approve it.
             </p>
@@ -73,8 +92,15 @@ export default function LearningsModal({ task, onClose, onError }) {
           <button type="button" className="btn small" style={{ flex: "none" }} onClick={onClose}>Close</button>
         </div>
 
+        {localError && (
+          <div className="error modal-error" role="alert">
+            <span>{localError}</span>
+            {loadFailed && <button type="button" className="btn small" onClick={loadLearnings}>Retry</button>}
+          </div>
+        )}
+
         <div className="learn-list">
-          {!items && (
+          {!items && !loadFailed && (
             <>
               <span className="skeleton" style={{ height: 110 }} />
               <span className="skeleton" style={{ height: 110 }} />

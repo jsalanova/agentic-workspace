@@ -21,7 +21,7 @@ export default function NotesView({ taskId, version, onError }) {
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
 
-  const load = () => api.journal(taskId).then(setNotes).catch(onError);
+  const load = () => api.journal(taskId).then(setNotes).catch((e) => onError(e?.message || String(e)));
   useEffect(() => { load(); }, [taskId, version]);
 
   const add = async () => {
@@ -32,7 +32,7 @@ export default function NotesView({ taskId, version, onError }) {
       setText("");
       load();
     } catch (e) {
-      onError(e);
+      onError(e?.message || String(e));
     } finally {
       setSaving(false);
     }
@@ -44,13 +44,13 @@ export default function NotesView({ taskId, version, onError }) {
       setEditing(null);
       load();
     } catch (e) {
-      onError(e);
+      onError(e?.message || String(e));
     }
   };
 
   const remove = async (n) => {
     if (!(await dialog.confirm("Delete this journal entry?", { danger: true, confirmText: "Delete" }))) return;
-    try { await api.deleteJournal(taskId, n.id); load(); } catch (e) { onError(e); }
+    try { await api.deleteJournal(taskId, n.id); load(); } catch (e) { onError(e?.message || String(e)); }
   };
 
   const shown = notes.filter((n) => filter === "all" || n.kind === filter).slice().reverse();

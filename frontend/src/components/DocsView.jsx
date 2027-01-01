@@ -7,7 +7,7 @@ import { dialog } from "./Dialog.jsx";
 const DOC_ORDER = ["proposal", "spec", "design"];
 
 // Task documents (research, proposal, spec, design...) written by agents or humans.
-export default function DocsView({ task, initialDoc, projectId, version, onOpenTask, onPlan, onError }) {
+export default function DocsView({ task, initialDoc, projectId, version, onOpenTask, onPlan, onDirtyChange, onError }) {
   const taskId = task.id;
   const [docs, setDocs] = useState([]);
   const [current, setCurrent] = useState(null); // { name, content, saved, isNew, editing }
@@ -87,15 +87,22 @@ export default function DocsView({ task, initialDoc, projectId, version, onOpenT
     }
   };
 
-  const [newTask, setNewTask] = useState(null); // { title, busy }
+  const [newTask, setNewTask] = useState(null); // { title, busy, error }
   const startTask = () => {
     const heading = (current.content.match(/^#\s+(.+)$/m) || [])[1];
-    setNewTask({ title: (heading || current.name).trim().slice(0, 300), busy: false });
+    setNewTask({ title: (heading || current.name).trim().slice(0, 300), busy: false, error: "" });
   };
+
+  useEffect(() => {
+    if (!newTask) return;
+    const onKey = (e) => { if (e.key === "Escape" && !newTask.busy) setNewTask(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [newTask]);
 
   const createTask = async (e) => {
     e.preventDefault();
-    setNewTask((n) => ({ ...n, busy: true }));
+    setNewTask((n) => ({ ...n, busy: true, error: "" }));
     try {
       onError("");
       const created = await api.createTask(projectId, {
@@ -107,12 +114,15 @@ export default function DocsView({ task, initialDoc, projectId, version, onOpenT
       setNewTask(null);
       onOpenTask(created.id);
     } catch (err) {
-      onError(err.message);
-      setNewTask((n) => n && { ...n, busy: false });
+      setNewTask((n) => n && { ...n, busy: false, error: err?.message || String(err) });
     }
   };
 
   const dirty = Boolean(current && current.content !== current.saved);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
   const tokens = current ? Math.round(current.content.length / 4) : 0;
 
   return (
@@ -239,9 +249,10 @@ export default function DocsView({ task, initialDoc, projectId, version, onOpenT
 
       {newTask && (
         <div className="modal-bg" onClick={() => !newTask.busy && setNewTask(null)}>
-          <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={createTask}>
-            <h2>Create task from &ldquo;{current.name}&rdquo;</h2>
+          <form className="modal" role="dialog" aria-modal="true" aria-labelledby="new-task-doc-title" onClick={(e) => e.stopPropagation()} onSubmit={createTask}>
+            <h2 id="new-task-doc-title">Create task from &ldquo;{current.name}&rdquo;</h2>
             <p className="muted">Created in this project with the same repositories, copying this document as the starting point.</p>
+            {newTask.error && <div className="error modal-error" role="alert">{newTask.error}</div>}
             <label className="field">
               <span>Task title</span>
               <input className="input" autoFocus required value={newTask.title}

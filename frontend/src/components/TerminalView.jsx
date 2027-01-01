@@ -4,6 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { api } from "../api.js";
 import { createTerminalStateTracker } from "../terminalState.js";
+import { dialog } from "./Dialog.jsx";
 
 export const BRIDGE_HTTP = `http://${window.location.hostname}:8765`;
 const BRIDGE_WS = `ws://${window.location.hostname}:8765`;
@@ -50,36 +51,43 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
   };
   const [catalog, setCatalog] = useState({});
   useEffect(() => { api.modelCatalog().then(setCatalog).catch(() => {}); }, []);
-  useEffect(() => { // load the mode's defaults for the selected CLI (Tools → Agent modes)
-    if (cli === "shell") {
-      optsRef.current = {}; setOpts({});
-      return;
+  const loadSessionOptions = async (targetCli) => {
+    if (targetCli === "shell") {
+      optsRef.current = {};
+      setOpts({});
+      return {};
     }
+    const [all, taskCfg] = await Promise.all([
+      api.modeSettings(targetCli).catch(() => []),
+      taskId && !initiativeId ? api.taskAgentConfig(taskId, targetCli).catch(() => null) : Promise.resolve(null),
+    ]);
+    const d = (all || []).find((s) => s.mode === mode);
+    const eff = taskCfg?.effective?.[mode];
+    const useEff = eff && (!eff.cli || eff.cli === targetCli);
+    const next = {
+      model: (useEff && eff.model) || d?.model || "",
+      effort: (useEff && eff.effort) || d?.effort || "",
+      credits: targetCli === "copilot" ? ((useEff && eff.max_credits) || d?.max_credits || "") : "",
+      account: targetCli === "copilot" ? ((useEff && eff.account) || "") : "",
+    };
+    optsRef.current = next;
+    setOpts(next);
+    return next;
+  };
+  const didBoot = useRef(false);
+  useEffect(() => { // reload mode defaults when the user manually switches CLI while idle
+    if (!didBoot.current) return;
     let cancelled = false;
-    Promise.all([
-      api.modeSettings(cli).catch(() => []),
-      taskId && !initiativeId ? api.taskAgentConfig(taskId).catch(() => null) : Promise.resolve(null),
-    ]).then(([all, taskCfg]) => {
-      if (cancelled) return;
-      const d = all.find((s) => s.mode === mode);
-      const eff = taskCfg?.effective?.[mode];
-      const useEff = eff && (!eff.cli || eff.cli === cli);
-      const next = {
-        model: (useEff && eff.model) || d?.model || "",
-        effort: (useEff && eff.effort) || d?.effort || "",
-        credits: cli === "copilot" ? ((useEff && eff.max_credits) || d?.max_credits || "") : "",
-        account: cli === "copilot" ? ((useEff && eff.account) || "") : "",
-      };
-      optsRef.current = next; setOpts(next);
-    });
+    loadSessionOptions(cli).then((next) => { if (!cancelled) setOpts(next); }).catch(() => {});
     return () => { cancelled = true; };
   }, [cli, mode]);
   const [status, setStatus] = useState("idle");
-  const [actState, setActState] = useState(null); // null | "working" | "needs_input" | "done"
+  const [actState, setActState] = useState(null); // null | "working" | "needs_input" | "done" | "error"
   const [started, setStarted] = useState(false);
+  const socketFailed = useRef(false);
   const seen = useRef(true); // the user is looking at this terminal (dock open and tab selected)
   seen.current = visible && active;
-  const activity = useRef(null); // null | "working" | "needs_input" | "done"
+  const activity = useRef(null); // null | "working" | "needs_input" | "done" | "error"
   const quietTimer = useRef(0);
   const staleTimer = useRef(0);
   const ignoreUntil = useRef(0);
@@ -121,6 +129,7 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
     socket.current?.close();
     clearTimers();
     tracker.current.reset();
+    socketFailed.current = false;
     setActivity(null);
     const t = term.current;
     t.reset();
@@ -130,7 +139,7 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
     ignoreUntil.current = Date.now() + REDRAW_GRACE_MS;
     const ws = new WebSocket(`${BRIDGE_WS}/ws/terminal?${initiativeId ? `initiative=${initiativeId}` : `task=${taskId}`}&mode=${mode}&session=${sessionKey}${focus ? `&focus=${encodeURIComponent(focus)}` : ""}${resuming ? "&resume=1" : ""}${reopening ? `&reopen=1${typeof reopening === "number" ? `&rec=${reopening}` : ""}` : ""}${title ? `&title=${encodeURIComponent(title)}` : ""}${typeof reopening === "number" ? "" : ["model", "effort", "credits", "account"].map((k) => optsRef.current[k] ? `&${k}=${encodeURIComponent(optsRef.current[k])}` : "").join("")}&cli=${cliRef.current}&cols=${t.cols}&rows=${t.rows}`);
     socket.current = ws;
-    ws.onopen = () => { updateStatus("running"); t.focus(); };
+    ws.onopen = () => { socketFailed.current = false; updateStatus("running"); t.focus(); };
     ws.onmessage = (e) => {
       t.write(e.data);
       const hasVisible = tracker.current.push(e.data);
@@ -141,15 +150,23 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
       const delay = instant === "needs_input" ? NEEDS_INPUT_SETTLE_MS : QUIET_MS;
       quietTimer.current = setTimeout(() => settle(false), delay);
     };
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       if (socket.current !== ws) return;
       updateStatus("idle");
+      if (socketFailed.current || (!ev.wasClean && ev.code !== 1000)) {
+        clearTimers();
+        setActivity("error");
+        return;
+      }
       settle(true);
     };
     ws.onerror = () => {
+      socketFailed.current = true;
+      clearTimers();
       t.write("\r\n\x1b[31mCannot connect to the host terminal bridge.\x1b[0m\r\n" +
         "Start it with: \x1b[1m./host/run.sh\x1b[0m\r\n");
       updateStatus("idle");
+      setActivity("error");
     };
   };
 
@@ -259,6 +276,10 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
           }
         }
       } catch { /* bridge unreachable: connect will report the error */ }
+      if (!disposed) {
+        try { await loadSessionOptions(cliRef.current); } catch { /* fall back to defaults */ }
+        didBoot.current = true;
+      }
       if (!disposed) connect(resume, reopen);
     }, 50);
     return () => {
@@ -298,17 +319,27 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
   }, []);
 
   const stop = async () => {
-    try { await fetch(`${BRIDGE_HTTP}/sessions/${sessionKey}`, { method: "DELETE" }); } catch { /* bridge is down */ }
-    socket.current?.close();
+    if (!(await dialog.confirm(`Stop terminal session "${title || sessionKey}"?`, { danger: true, confirmText: "Stop session" }))) return;
+    try {
+      const res = await fetch(`${BRIDGE_HTTP}/sessions/${encodeURIComponent(sessionKey)}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch (e) {
+      term.current?.write(`\r\n\x1b[31mCould not stop session on the host bridge (${e?.message || "bridge unreachable"}). Verify tmux on the host.\x1b[0m\r\n`);
+      setActivity("error");
+      return;
+    }
+    socket.current?.close(1000, "Stopped by user");
     updateStatus("idle");
   };
-  const stateChip = actState === "needs_input"
-    ? { cls: "warn", text: "🔔 needs input" }
-    : actState === "working"
-      ? { cls: "working", text: "● working…" }
-      : actState === "done"
-        ? { cls: "good", text: "✓ done" }
-        : { cls: "", text: { running: "● running", connecting: "connecting…", idle: "no session" }[status] };
+  const stateChip = actState === "error"
+    ? { cls: "fail", text: "✕ disconnected" }
+    : actState === "needs_input"
+      ? { cls: "warn", text: "🔔 needs input" }
+      : actState === "working"
+        ? { cls: "working", text: "● working…" }
+        : actState === "done"
+          ? { cls: "good", text: "✓ done" }
+          : { cls: "", text: { running: "● running", connecting: "connecting…", idle: "no session" }[status] };
 
   return (
     <div className="terminal-wrap" style={{ display: visible ? "flex" : "none" }}>
@@ -346,8 +377,10 @@ export default function TerminalView({ sessionKey, initialCli = "", resume = fal
         )}
         {status === "idle"
           ? <>
-              <button className="btn primary small" onClick={() => connect(false)}>{started ? "Restart" : "Start"}</button>
-              {started && cli !== "shell" && (
+              <button className="btn primary small" onClick={() => connect(false)}>
+                {actState === "error" ? "Retry connection" : started ? "Restart" : "Start"}
+              </button>
+              {started && cli !== "shell" && actState !== "error" && (
                 <button className="btn small" title="Reopen the same conversation where it left off"
                   onClick={() => connect(false, true)}>Continue</button>
               )}

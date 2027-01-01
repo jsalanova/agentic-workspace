@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { api } from "../api.js";
 import KanbanBoard from "./KanbanBoard.jsx";
@@ -26,15 +26,44 @@ const COLUMNS = [
   ["TODO", "To do"], ["IN_PROGRESS", "In progress"], ["BLOCKED", "Blocked"],
   ["IN_REVIEW", "In review"], ["DONE", "Done"],
 ];
+const TASK_STATUSES = [
+  ["TODO", "To do"], ["IN_PROGRESS", "In progress"], ["DONE", "Done"],
+];
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 
-function Details({ task, project, repos, version, onError }) {
-  const initial = { title: task.title, description: task.description, priority: task.priority, branch_name: task.branch_name || "", epic_id: task.epic_id ?? null };
-  const [form, setForm] = useState(initial);
-  const [extra, setExtra] = useState(task.repo_ids);
+const taskSnapshot = (task) => ({
+  title: task.title,
+  description: task.description,
+  priority: task.priority,
+  branch_name: task.branch_name || "",
+  epic_id: task.epic_id ?? null,
+});
+
+function Details({ task, project, repos, version, onDirtyChange, onError }) {
+  const [baseline, setBaseline] = useState(() => ({ form: taskSnapshot(task), extra: [...task.repo_ids] }));
+  const [form, setForm] = useState(() => taskSnapshot(task));
+  const [extra, setExtra] = useState(() => [...task.repo_ids]);
   const [saving, setSaving] = useState(false);
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
-  const dirty = Object.keys(initial).some((k) => form[k] !== initial[k]) || JSON.stringify([...extra].sort()) !== JSON.stringify([...task.repo_ids].sort());
+
+  const dirty = Object.keys(baseline.form).some((k) => form[k] !== baseline.form[k])
+    || JSON.stringify([...extra].sort()) !== JSON.stringify([...baseline.extra].sort());
+
+  // Sync incoming SSE updates only when there are no unsaved edits, so background events never wipe user input.
+  useEffect(() => {
+    if (dirty) return;
+    const nextForm = taskSnapshot(task);
+    const nextExtra = [...task.repo_ids];
+    setBaseline({ form: nextForm, extra: nextExtra });
+    setForm(nextForm);
+    setExtra(nextExtra);
+  }, [task.id, task.title, task.description, task.priority, task.branch_name, task.epic_id, JSON.stringify(task.repo_ids)]);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+
+  const set = (k) => (e) => setForm((prev) => ({ ...prev, [k]: e.target.value }));
 
   const save = async () => {
     if (!dirty || saving) return;
@@ -42,8 +71,9 @@ function Details({ task, project, repos, version, onError }) {
     try {
       onError("");
       await api.updateTask(task.id, { ...form, repo_ids: extra });
+      setBaseline({ form: { ...form }, extra: [...extra] });
     } catch (e) {
-      onError(e.message);
+      onError(e?.message || String(e));
     } finally {
       setSaving(false);
     }
@@ -61,7 +91,7 @@ function Details({ task, project, repos, version, onError }) {
     >
       <div className="task-tab-head">
         <div>
-          <h3>Task details</h3>
+          <h2>Task details</h2>
           <p className="muted">Title, scope, branch configuration, repositories and task-level skills.</p>
         </div>
         <div className="row" style={{ gap: 10 }}>
@@ -89,7 +119,7 @@ function Details({ task, project, repos, version, onError }) {
 
           <div className="panel details-card">
             <div className="details-subhead">
-              <h4>Task documents</h4>
+              <h3>Task documents</h3>
               <span className="muted" style={{ fontSize: 12 }}>Quick read-only preview</span>
             </div>
             <TaskDocs taskId={task.id} version={version} />
@@ -107,7 +137,7 @@ function Details({ task, project, repos, version, onError }) {
             </label>
             <label className="field" style={{ marginBottom: 0 }}>
               <span>Epic</span>
-              <EpicSelect value={form.epic_id} onChange={(v) => setForm({ ...form, epic_id: v })} onError={onError} />
+              <EpicSelect value={form.epic_id} onChange={(v) => setForm((prev) => ({ ...prev, epic_id: v }))} onError={onError} />
             </label>
           </div>
 
@@ -126,7 +156,7 @@ function Details({ task, project, repos, version, onError }) {
           </div>
 
           <div className="details-side-sec">
-            <span className="tpl-side-label">Task skills</span>
+            <span className="tpl-side-label">Task skills <span className="field-opt">saves immediately</span></span>
             <SkillSelect version={version} onError={onError}
               load={() => api.taskSkills(task.id)} save={(ids) => api.setTaskSkills(task.id, ids)} />
           </div>
@@ -140,15 +170,17 @@ function AgentContext({ taskId, version, onError }) {
   const [ctx, setCtx] = useState(null);
   const [raw, setRaw] = useState(false);
   const [copied, setCopied] = useState(false);
-  useEffect(() => { api.taskContext(taskId).then(setCtx).catch((e) => onError(e.message)); }, [taskId, version]);
+  useEffect(() => { api.taskContext(taskId).then(setCtx).catch((e) => onError(e?.message || String(e))); }, [taskId, version]);
   if (!ctx) return <div className="page wide"><span className="skeleton" style={{ height: 320 }} /></div>;
   const tokens = Math.round(ctx.combined.length / 4);
-  const copy = () => navigator.clipboard.writeText(ctx.combined).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
+  const copy = () => navigator.clipboard.writeText(ctx.combined)
+    .then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })
+    .catch(() => onError("Could not copy to clipboard. Check browser clipboard permissions."));
   return (
     <div className="page wide">
       <div className="task-tab-head">
         <div>
-          <h3>Context the agent receives</h3>
+          <h2>Context the agent receives</h2>
           <p className="muted">
             Combined global + project + task + repositories prompt ·{" "}
             <span className="mono">{ctx.combined.length.toLocaleString()} chars · ~{tokens.toLocaleString()} tokens</span>
@@ -178,27 +210,61 @@ function AgentContext({ taskId, version, onError }) {
 export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId, showGit, project, repos, version, pipeline, onSetPipeline, onBack, onDeleted, onOpenTask, onOpenTerminal, onReopenTerminal, onAttachSession, onError }) {
   const [task, setTask] = useState(null);
   const [board, setBoard] = useState(null);
-  const [tab, setTab] = useState(reviewId != null ? "review" : initialDoc ? "docs" : showGit ? "git" : "subtasks");
+  const [tab, setTab] = useState(reviewId != null || showGit ? "code" : initialDoc ? "docs" : "subtasks");
+  const [codeSub, setCodeSub] = useState(showGit ? "git" : "review");
+  const [docsSub, setDocsSub] = useState("docs");
+  const [activitySub, setActivitySub] = useState("timeline");
+  const [settingsSub, setSettingsSub] = useState("details");
   const [reviewTarget, setReviewTarget] = useState(reviewId);
   const [pipeBusy, setPipeBusy] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
   const [showLearnings, setShowLearnings] = useState(false);
   const [showAgentConfig, setShowAgentConfig] = useState(false);
   const [autopilotState, setAutopilotState] = useState(null);
+  const [bridgeNotice, setBridgeNotice] = useState("");
+  const dirtyRef = useRef(false);
+  const setDirty = useCallback((d) => { dirtyRef.current = Boolean(d); }, []);
   const taskPath = `#/project/${project.id}/task/${taskId}`;
 
-  // Keep active tab in sync when navigating via deep-links on the same mounted task.
+  // Keep active tab and sub-tab synced when navigating via hash deep-links on the same mounted task.
   useEffect(() => {
-    if (reviewId != null) { setTab("review"); setReviewTarget(reviewId); }
-    else if (initialDoc) setTab("docs");
-    else if (showGit) setTab("git");
+    if (reviewId != null) { setTab("code"); setCodeSub("review"); setReviewTarget(reviewId); }
+    else if (initialDoc) { setTab("docs"); setDocsSub("docs"); }
+    else if (showGit) { setTab("code"); setCodeSub("git"); }
   }, [reviewId, initialDoc, showGit]);
+
+  const confirmLeaveDirty = async () => {
+    if (!dirtyRef.current) return true;
+    const ok = await dialog.confirm("Discard unsaved changes before switching views?", { danger: true, confirmText: "Discard" });
+    if (ok) dirtyRef.current = false;
+    return ok;
+  };
+
+  const switchTab = async (nextTab, subSetter, subVal) => {
+    if (nextTab === tab && (!subSetter || subVal === undefined)) return;
+    if (!(await confirmLeaveDirty())) return;
+    setTab(nextTab);
+    if (subSetter && subVal !== undefined) subSetter(subVal);
+  };
+
+  const switchSub = async (current, next, setter) => {
+    if (current === next) return;
+    if (!(await confirmLeaveDirty())) return;
+    setter(next);
+  };
+
   const openSubtask = (id) => { window.location.hash = `${taskPath}/subtask/${id}`; };
   const [menu, setMenu] = useState(false);
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(false);
+    const onKey = (e) => { if (e.key === "Escape") setMenu(false); };
     window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [menu]);
 
   const loadAutopilot = () => api.autopilot(taskId, localStorage.getItem("cli") || "copilot").then(setAutopilotState).catch(() => {});
@@ -206,26 +272,14 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
   useEffect(() => {
     Promise.all([api.task(taskId), api.taskBoard(taskId)])
       .then(([e, b]) => { setTask(e); setBoard(b); })
-      .catch((e) => onError(e.message));
+      .catch((e) => onError(e?.message || String(e)));
     loadAutopilot();
   }, [taskId, version]);
 
-  // Keep local board-driven pipeline status synced while viewing this task.
-  useEffect(() => {
-    if (!pipeline || !board || !task || !onSetPipeline) return;
-    const flat = Object.values(board.columns).flat();
-    const cur = flat.find((s) => s.id === pipeline.subtaskId);
-    if (!cur) return;
-    if (cur.status === "IN_REVIEW" && !pipeline.reviewed) {
-      onSetPipeline((p) => (p ? { ...p, stage: "approval", reviewed: true } : null));
-      onOpenTerminal(task, "reviewer", true, "", pipeline.reviewerCli || "");
-    } else if (cur.status === "DONE" && pipeline.stage !== "done") {
-      onSetPipeline((p) => (p ? { ...p, stage: "done" } : null));
-    }
-  }, [board, pipeline, task]);
+  const activeAutopilotRun = autopilotState?.run && ["running", "paused", "waiting_human"].includes(autopilotState.run.status);
 
   const startPipeline = async () => {
-    if (pipeBusy || !task) return;
+    if (pipeBusy || !task || activeAutopilotRun) return;
     setPipeBusy(true);
     try {
       onError("");
@@ -242,13 +296,35 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
       });
       onOpenTerminal(task, "executor", true, "", res.executor_cli || "");
     } catch (e) {
-      onError(e.message);
+      onError(e?.message || String(e));
     } finally {
       setPipeBusy(false);
     }
   };
 
-  const run = async (fn) => { try { onError(""); await fn(); } catch (e) { onError(e.message); } };
+  const run = async (fn) => {
+    try {
+      onError("");
+      return await fn();
+    } catch (e) {
+      onError(e?.message || String(e));
+      throw e;
+    }
+  };
+
+  const setTaskStatus = async (nextStatus) => {
+    if (!task || statusBusy || nextStatus === task.status) return;
+    setStatusBusy(true);
+    try {
+      onError("");
+      const updated = await api.setTaskStatus(task.id, nextStatus);
+      setTask((prev) => (prev ? { ...prev, ...updated, status: nextStatus } : updated));
+    } catch (e) {
+      onError(e?.message || String(e));
+    } finally {
+      setStatusBusy(false);
+    }
+  };
 
   if (!task || !board) return <div className="topbar task-topbar" style={{ minHeight: 150 }}><span className="skeleton" style={{ height: 24, width: 320 }} /></div>;
 
@@ -268,9 +344,15 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
   const allSubtasks = Object.values(board.columns).flat();
   const subtaskCounts = Object.fromEntries(Object.entries(board.columns).map(([k, v]) => [k, v.length]));
   const subtaskTotal = allSubtasks.length;
+  const allSubtasksDone = subtaskTotal > 0 && subtaskCounts.DONE === subtaskTotal;
+  const readySubtask = board.ready_subtask_ids.length > 0
+    ? allSubtasks.find((s) => s.id === board.ready_subtask_ids[0]) || { id: board.ready_subtask_ids[0], title: "" }
+    : null;
+  const canRunWork = task.status !== "DONE" && subtaskTotal > 0 && subtaskCounts.DONE < subtaskTotal;
+
   const tabBtn = (key, label, n) => (
     <button key={key} type="button" role="tab" aria-selected={tab === key}
-      className={`tab ${tab === key ? "active" : ""}`} onClick={() => setTab(key)}>
+      className={`tab ${tab === key ? "active" : ""}`} onClick={() => switchTab(key)}>
       {label}{n ? <span className="tab-count">{n}</span> : null}
     </button>
   );
@@ -283,12 +365,20 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
             <div className="crumbs"><a href="#/">Projects</a> <span>›</span> <a href={`#/project/${project.id}`}>{project.name}</a> <span>›</span> <span>Task #{task.id}</span></div>
             <h1>{task.title}</h1>
             <div className="project-meta">
-              <span className={`badge status-${task.status}`}>{task.status.replace("_", " ")}</span>
+              <select
+                className={`input task-status-select status-${task.status}`}
+                aria-label="Task status"
+                value={task.status}
+                disabled={statusBusy}
+                onChange={(e) => setTaskStatus(e.target.value)}
+              >
+                {TASK_STATUSES.map(([val, label]) => <option key={val} value={val}>{label}</option>)}
+              </select>
               {task.archived && <span className="badge">archived</span>}
               <span className={`badge prio-${task.priority}`}>{task.priority}</span>
               {task.branch_name && <span className="badge" title="Git branch">⎇ {task.branch_name}</span>}
               {task.repos.some((r) => r.worktree_path) && (
-                <button type="button" className="badge src-git wt-pill-btn" onClick={() => setTab("git")}
+                <button type="button" className="badge src-git wt-pill-btn" onClick={() => switchTab("code", setCodeSub, "git")}
                   title="Running in an isolated git worktree (click to view or clean up)">
                   ⎇ worktree
                 </button>
@@ -301,47 +391,56 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
             </div>
           </div>
           <div className="row task-actions">
-            {board.ready_subtask_ids.length > 0 && task.status !== "DONE" && (
-              <button type="button" className="btn small" disabled={pipeBusy} onClick={startPipeline}
-                title="Assisted pipeline: create branch/worktree & checkpoint → launch Executor → auto-launch Reviewer on IN_REVIEW → pause for human approval">
-                {pipeBusy ? "Preparing…" : `▶ Run next (#${board.ready_subtask_ids[0]})`}
+            {allSubtasksDone && task.status !== "DONE" && (
+              <button type="button" className="btn small good" disabled={statusBusy} onClick={() => setTaskStatus("DONE")}>
+                ✓ Mark task Done
               </button>
             )}
-            {task.status !== "DONE" && subtaskTotal > 0 && subtaskCounts.DONE < subtaskTotal && (
+            {canRunWork && (
               <AutopilotMenu
                 task={task}
                 state={autopilotState}
                 disabled={pipeBusy}
+                readySubtask={readySubtask}
+                pipeBusy={pipeBusy}
+                onStartPipeline={startPipeline}
+                onBridgeWarn={setBridgeNotice}
                 onRefresh={loadAutopilot}
                 onOpenConfig={() => setShowAgentConfig(true)}
                 onError={onError}
               />
             )}
-            {(task.status === "DONE" || (subtaskTotal > 0 && subtaskCounts.DONE === subtaskTotal)) && (
-              <button type="button" className="btn small" onClick={() => setShowLearnings(true)}
-                title="Extract retrospective learnings into Knowledge Guides or Project Context">
-                ✦ Extract learnings
-              </button>
-            )}
-            <button type="button" className="btn small" onClick={() => setShowAgentConfig(true)}
+            <ModeMenu className="btn small primary" label="▸ Terminal" title="Open an agent terminal with a mode and CLI (it persists when you switch tabs)"
+              onPick={(mode, cli) => onOpenTerminal(task, mode, false, "", cli)} />
+            <button type="button" className="btn small hide-sm" onClick={() => setShowAgentConfig(true)}
               title="Configure per-task CLI, account, and model overrides for Executor, Reviewer, and Planner">
               ⚙ Agents{task.agent_overrides && Object.keys(task.agent_overrides).length > 0 ? " •" : ""}
             </button>
-            <ModeMenu className="btn small primary" label="▸ Terminal" title="Open an agent terminal with a mode and CLI (it persists when you switch tabs)"
-              onPick={(mode, cli) => onOpenTerminal(task, mode, false, "", cli)} />
             <div className="menu-wrap" onClick={(e) => e.stopPropagation()}>
-              <button type="button" className="icon-btn" title="More" aria-label="Task actions" onClick={() => setMenu(!menu)}>⋯</button>
+              <button type="button" className="icon-btn" title="More task actions" aria-label="Task actions" aria-expanded={menu} onClick={() => setMenu(!menu)}>⋯</button>
               {menu && (
-                <div className="menu">
-                  <button type="button" className="menu-item" onClick={() => { setMenu(false); setShowLearnings(true); }}>
+                <div className="menu" role="menu">
+                  <button type="button" role="menuitem" className="menu-item" onClick={() => { setMenu(false); setShowAgentConfig(true); }}>
+                    ⚙ Task agent profiles…
+                  </button>
+                  <button type="button" role="menuitem" className="menu-item" onClick={() => { setMenu(false); setShowLearnings(true); }}>
                     ✦ Extract learnings…
                   </button>
-                  <button type="button" className="menu-item" onClick={() => { setMenu(false); run(async () => {
+                  {task.status !== "DONE" ? (
+                    <button type="button" role="menuitem" className="menu-item" onClick={() => { setMenu(false); setTaskStatus("DONE"); }}>
+                      ✓ Mark task Done
+                    </button>
+                  ) : (
+                    <button type="button" role="menuitem" className="menu-item" onClick={() => { setMenu(false); setTaskStatus("IN_PROGRESS"); }}>
+                      ↺ Reopen task
+                    </button>
+                  )}
+                  <button type="button" role="menuitem" className="menu-item" onClick={() => { setMenu(false); run(async () => {
                     await api.archiveTask(task.id, !task.archived);
                     if (!task.archived) onBack();
                     else setTask(await api.task(task.id));
                   }); }}>{task.archived ? "Unarchive task" : "Archive task"}</button>
-                  <button type="button" className="menu-item danger" onClick={() => { setMenu(false); run(async () => {
+                  <button type="button" role="menuitem" className="menu-item danger" onClick={() => { setMenu(false); run(async () => {
                     if (!(await dialog.confirm(`Delete task "${task.title}" and its subtasks?`, { danger: true, confirmText: "Delete" }))) return;
                     await api.deleteTask(task.id);
                     onDeleted();
@@ -353,29 +452,26 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
         </div>
         <div className="tabs task-tabs-bar" role="tablist" aria-label="Task sections">
           {tabBtn("subtasks", "Subtasks", subtaskTotal)}
+          {tabBtn("code", "Code & Review", subtaskCounts.IN_REVIEW)}
+          {tabBtn("docs", "Docs & Notes")}
           {tabBtn("activity", "Activity")}
-          {tabBtn("docs", "Documents")}
-          {tabBtn("notes", "Notes")}
-          {tabBtn("sessions", "Sessions")}
-          {tabBtn("git", "Git")}
-          {tabBtn("review", "Review", subtaskCounts.IN_REVIEW)}
-          {tabBtn("checkpoints", "Checkpoints")}
-          {tabBtn("details", "Details")}
-          {tabBtn("agent", "Agent context")}
+          {tabBtn("settings", "Settings")}
         </div>
       </div>
 
       <AutopilotStrip
         task={task}
         state={autopilotState}
+        bridgeNotice={bridgeNotice}
+        onClearBridgeNotice={() => setBridgeNotice("")}
         onRefresh={() => { loadAutopilot(); api.taskBoard(taskId).then(setBoard).catch(() => {}); }}
         onAttachSession={onAttachSession}
-        onOpenReview={(sid) => { if (sid) setReviewTarget(sid); setTab("review"); }}
+        onOpenReview={(sid) => { if (sid) setReviewTarget(sid); switchTab("code", setCodeSub, "review"); }}
         onOpenLearnings={() => setShowLearnings(true)}
         onError={onError}
       />
 
-      {pipeline && (
+      {pipeline && !activeAutopilotRun && (
         <div className="pipe-strip">
           <div className="pipe-info">
             <span className="badge badge-active">Pipeline</span>
@@ -392,7 +488,7 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
           <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
             {pipeline.stage === "approval" && (
               <>
-                <button type="button" className="btn small" onClick={() => { setReviewTarget(pipeline.subtaskId); setTab("review"); }}>Review code</button>
+                <button type="button" className="btn small" onClick={() => { setReviewTarget(pipeline.subtaskId); switchTab("code", setCodeSub, "review"); }}>Review code</button>
                 <button type="button" className="btn small good" onClick={() => run(() => api.approve(pipeline.subtaskId))}>✓ Approve</button>
               </>
             )}
@@ -416,6 +512,7 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
           onAdd={(title) => run(() => api.createSubtask(task.id, { title }))}
           onOpen={(t) => openSubtask(t.id)}
           onMove={move}
+          isMoveDisabled={(t, target) => target === "DONE" && t.status !== "IN_REVIEW"}
           renderCard={(t) => (
             <>
               <div className="title">{t.title}</div>
@@ -429,29 +526,117 @@ export default function TaskView({ taskId, initialDoc, initialSubtask, reviewId,
                 <span>#{t.id}</span>
               </div>
               {t.status === "BLOCKED" && t.blocked_reason && <div className="blocked-reason">{t.blocked_reason}</div>}
-              {t.status === "IN_REVIEW" && (
-                <div className="row" style={{ marginTop: 8 }}>
-                  <button type="button" className="btn small" onClick={(e) => { e.stopPropagation(); setReviewTarget(t.id); setTab("review"); }}>Review code</button>
-                  <button type="button" className="btn good small" onClick={(e) => { e.stopPropagation(); run(() => api.approve(t.id)); }}>Approve</button>
-                </div>
-              )}
             </>
           )}
+          renderActions={(t) => t.status === "IN_REVIEW" ? (
+            <>
+              <button type="button" className="btn small" onClick={() => { setReviewTarget(t.id); switchTab("code", setCodeSub, "review"); }}>Review code</button>
+              <button type="button" className="btn good small" onClick={() => run(() => api.approve(t.id))}>Approve</button>
+            </>
+          ) : null}
         />
       )}
-      {tab === "activity" && <ActivityFeed scope="task" taskId={task.id} projectId={project.id} version={version} onError={onError} />}
-      {tab === "docs" && <DocsView task={task} initialDoc={initialDoc} projectId={project.id} version={version} onOpenTask={onOpenTask}
-        onPlan={(name) => onOpenTerminal(task, "planner", true, name)} onError={onError} />}
-      {tab === "notes" && <NotesView taskId={task.id} version={version} onError={onError} />}
-      {tab === "sessions" && <SessionsView taskId={task.id} version={version} onReopen={onReopenTerminal}
-        onStartTerminal={() => onOpenTerminal(task, "executor", false, "")} onError={onError} />}
-      {tab === "git" && <GitView task={task} version={version} onError={onError} />}
-      {tab === "checkpoints" && <Checkpoints key={task.id} taskId={task.id} version={version} onError={onError} />}
-      {tab === "review" && <ReviewView task={task} subtasks={allSubtasks} target={reviewTarget} onSelect={setReviewTarget}
-        onReview={() => onOpenTerminal(task, "reviewer", true)}
-        version={version} onError={onError} onDecision={() => api.taskBoard(taskId).then(setBoard)} />}
-      {tab === "details" && <Details key={task.updated_at} task={task} project={project} repos={repos} version={version} onError={onError} />}
-      {tab === "agent" && <AgentContext taskId={task.id} version={version} onError={onError} />}
+
+      {tab === "code" && (
+        <>
+          <div className="task-subbar">
+            <div className="seg" role="tablist" aria-label="Code and review views">
+              <button type="button" role="tab" aria-selected={codeSub === "review"} className={codeSub === "review" ? "on" : ""}
+                onClick={() => switchSub(codeSub, "review", setCodeSub)}>
+                Review{subtaskCounts.IN_REVIEW ? ` (${subtaskCounts.IN_REVIEW})` : ""}
+              </button>
+              <button type="button" role="tab" aria-selected={codeSub === "git"} className={codeSub === "git" ? "on" : ""}
+                onClick={() => switchSub(codeSub, "git", setCodeSub)}>
+                Git
+              </button>
+              <button type="button" role="tab" aria-selected={codeSub === "checkpoints"} className={codeSub === "checkpoints" ? "on" : ""}
+                onClick={() => switchSub(codeSub, "checkpoints", setCodeSub)}>
+                Checkpoints
+              </button>
+            </div>
+          </div>
+          {codeSub === "review" && (
+            <ReviewView
+              task={task}
+              subtasks={allSubtasks}
+              target={reviewTarget}
+              onSelect={setReviewTarget}
+              onReview={() => onOpenTerminal(task, "reviewer", true)}
+              onOpenGit={() => setCodeSub("git")}
+              version={version}
+              onError={onError}
+              onDecision={() => api.taskBoard(taskId).then(setBoard)}
+            />
+          )}
+          {codeSub === "git" && <GitView task={task} version={version} onError={onError} />}
+          {codeSub === "checkpoints" && <Checkpoints key={task.id} taskId={task.id} version={version} onError={onError} />}
+        </>
+      )}
+
+      {tab === "docs" && (
+        <>
+          <div className="task-subbar">
+            <div className="seg" role="tablist" aria-label="Documents and notes">
+              <button type="button" role="tab" aria-selected={docsSub === "docs"} className={docsSub === "docs" ? "on" : ""}
+                onClick={() => switchSub(docsSub, "docs", setDocsSub)}>
+                Documents
+              </button>
+              <button type="button" role="tab" aria-selected={docsSub === "notes"} className={docsSub === "notes" ? "on" : ""}
+                onClick={() => switchSub(docsSub, "notes", setDocsSub)}>
+                Notes
+              </button>
+            </div>
+          </div>
+          {docsSub === "docs" && (
+            <DocsView task={task} initialDoc={initialDoc} projectId={project.id} version={version} onOpenTask={onOpenTask}
+              onPlan={(name) => onOpenTerminal(task, "planner", true, name)} onDirtyChange={setDirty} onError={onError} />
+          )}
+          {docsSub === "notes" && <NotesView taskId={task.id} version={version} onError={onError} />}
+        </>
+      )}
+
+      {tab === "activity" && (
+        <>
+          <div className="task-subbar">
+            <div className="seg" role="tablist" aria-label="Activity and sessions">
+              <button type="button" role="tab" aria-selected={activitySub === "timeline"} className={activitySub === "timeline" ? "on" : ""}
+                onClick={() => switchSub(activitySub, "timeline", setActivitySub)}>
+                Timeline
+              </button>
+              <button type="button" role="tab" aria-selected={activitySub === "sessions"} className={activitySub === "sessions" ? "on" : ""}
+                onClick={() => switchSub(activitySub, "sessions", setActivitySub)}>
+                Sessions
+              </button>
+            </div>
+          </div>
+          {activitySub === "timeline" && <ActivityFeed scope="task" taskId={task.id} projectId={project.id} version={version} onError={onError} />}
+          {activitySub === "sessions" && (
+            <SessionsView taskId={task.id} version={version} onReopen={onReopenTerminal}
+              onStartTerminal={() => onOpenTerminal(task, "executor", false, "")} onError={onError} />
+          )}
+        </>
+      )}
+
+      {tab === "settings" && (
+        <>
+          <div className="task-subbar">
+            <div className="seg" role="tablist" aria-label="Task settings">
+              <button type="button" role="tab" aria-selected={settingsSub === "details"} className={settingsSub === "details" ? "on" : ""}
+                onClick={() => switchSub(settingsSub, "details", setSettingsSub)}>
+                Details
+              </button>
+              <button type="button" role="tab" aria-selected={settingsSub === "agent"} className={settingsSub === "agent" ? "on" : ""}
+                onClick={() => switchSub(settingsSub, "agent", setSettingsSub)}>
+                Agent context
+              </button>
+            </div>
+          </div>
+          {settingsSub === "details" && (
+            <Details task={task} project={project} repos={repos} version={version} onDirtyChange={setDirty} onError={onError} />
+          )}
+          {settingsSub === "agent" && <AgentContext taskId={task.id} version={version} onError={onError} />}
+        </>
+      )}
 
       <AnimatePresence mode="wait">
         {allSubtasks.some((s) => s.id === initialSubtask) && <SubtaskDrawer key={initialSubtask} subtaskId={initialSubtask}
